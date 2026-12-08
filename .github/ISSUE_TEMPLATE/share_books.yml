@@ -1,0 +1,19 @@
+name: Share my books
+description: Hand over adventures and books copied from Retold (Feedback > Share books), to help the built-in writer get better.
+title: "Books for the writer"
+labels: ["books"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In the game: right-click the Retold button, **Feedback**, **Share books**, then **Copy my books**.
+        Paste what it copied into the box below and press **Create**. If the game gave you more parts, paste each one as a comment under your issue.
+        This page is public: everyone can read what you paste. Retold already left out whispers, out-of-character chat and your journal, and swapped other players' names unless you chose to keep them.
+  - type: textarea
+    id: books
+    attributes:
+      label: Your books
+      description: Click here and press Ctrl+V.
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,12 @@
+package-as: Retold
+
+# Left out of the zip players download. LICENSE and CREDITS.md stay in:
+# the code's license and the font and library licenses travel with it.
+ignore:
+  - README.md
+  - .github
+  - .gitignore
+  - .pkgmeta
+  - docs
+  - "*.pdf"
+  - Export_Stories.bat

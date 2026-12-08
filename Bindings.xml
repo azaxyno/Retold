@@ -1,0 +1,23 @@
+<Bindings>
+    <Binding name="RETOLD_OPEN" header="RETOLD" category="ADDONS">
+        Retold_Toggle()
+    </Binding>
+    <Binding name="RETOLD_QUICK" category="ADDONS">
+        Retold_QuickCopy()
+    </Binding>
+    <Binding name="RETOLD_CAPTURE" category="ADDONS">
+        Retold_CaptureTarget()
+    </Binding>
+    <Binding name="RETOLD_MARK" category="ADDONS">
+        Retold_MarkMoment()
+    </Binding>
+    <Binding name="RETOLD_RUN_START" category="ADDONS">
+        Retold_StartRun()
+    </Binding>
+    <Binding name="RETOLD_RUN_PAUSE" category="ADDONS">
+        Retold_ToggleRunPause()
+    </Binding>
+    <Binding name="RETOLD_RUN_END" category="ADDONS">
+        Retold_EndRun()
+    </Binding>
+</Bindings>

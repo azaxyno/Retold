@@ -1,0 +1,472 @@
+local ADDON_NAME, ns = ...
+
+-- =========================================================
+-- Characters (0.8.3): whose is it. Every run and every book belongs to
+-- one character of the account, its owner: the one who recorded it, or
+-- the one who was given it by a friend. Each character sees only its own
+-- runs, books and Journal, a live run goes on only for the character
+-- that recorded it, and each character has its own first run (the
+-- letter, the guide, the tips). Settings stay for the whole account.
+--
+--   rec.owner   written on a friend's book (its char is the friend) and
+--               where saved-data step 17 had to guess; otherwise a run or
+--               book belongs to its recorder, rec.char
+--   RetoldDB.chars[name] = { setupVersion, setupOffers, guideDone,
+--               guideOffers, hints }: each character's first run;
+--               signature (1.0.1): the name written on the letter
+--
+-- The UI never filters saved data itself: it asks ns.MyRuns() and
+-- ns.GetStories() (Stories.lua), which already hold only this
+-- character's. ns.IsMine(rec) answers for one record.
+-- =========================================================
+
+-- This character's full name ("Aloria Sunwhisper"), or nil while the
+-- game can't tell yet
+function ns.Me()
+    local n = ns.PlayerName and ns.PlayerName() or nil
+    if type(n) ~= "string" or n == "" or n == "You" or n == UNKNOWNOBJECT then return nil end
+    return n
+end
+
+local function Key(name)
+    local s = type(name) == "string" and ns.StripRealm(name) or nil
+    return s and s:lower() or nil
+end
+
+-- One character, whatever the case and the realm part
+function ns.SameCharacter(a, b)
+    local ka, kb = Key(a), Key(b)
+    return ka ~= nil and ka == kb
+end
+
+-- The character a run or book belongs to, or nil when nobody can tell
+function ns.OwnerOf(rec)
+    if type(rec) ~= "table" then return nil end
+    if type(rec.owner) == "string" and rec.owner ~= "" then return rec.owner end
+    if rec.shared then return nil end
+    return type(rec.char) == "string" and rec.char ~= "" and rec.char or nil
+end
+
+-- True when the record belongs to `who` (default: this character). A
+-- record nobody can place, or a moment when the game can't name you,
+-- counts as yours; the guide's example book is everyone's.
+function ns.BelongsTo(rec, who)
+    if type(rec) ~= "table" then return false end
+    if rec.example then return true end
+    who = who or ns.Me()
+    local owner = ns.OwnerOf(rec)
+    if not who or not owner then return true end
+    return ns.SameCharacter(owner, who)
+end
+
+function ns.IsMine(rec)
+    return ns.BelongsTo(rec, nil)
+end
+
+-- This character's saved runs, newest first (the live run is
+-- ns.GetActiveAdventure(), always this character's)
+function ns.MyRuns()
+    local out = {}
+    for _, adv in ipairs((RetoldDB and RetoldDB.adventures) or {}) do
+        if type(adv) == "table" and ns.IsMine(adv) then out[#out + 1] = adv end
+    end
+    return out
+end
+
+-- =========================================================
+-- Each character's first run
+-- =========================================================
+ns.FIRST_RUN_KEYS = { "setupVersion", "setupOffers", "guideDone", "guideOffers", "hints" }
+
+local spare = {}   -- (while the game can't name you: kept for this session only)
+
+-- This character's own table in RetoldDB.chars. The first character
+-- to log in after the upgrade takes the account's old first-run state
+-- when step 17 could not tell whose it was (db.firstRunInherit).
+function ns.CharState()
+    local db = RetoldDB
+    local me = ns.Me()
+    if type(db) ~= "table" or not me then return spare end
+    db.chars = type(db.chars) == "table" and db.chars or {}
+    local t = db.chars[me]
+    if type(t) ~= "table" then
+        t = {}
+        if type(db.firstRunInherit) == "table" then
+            for k, v in pairs(db.firstRunInherit) do t[k] = v end
+            db.firstRunInherit = nil
+        end
+        db.chars[me] = t
+    end
+    return t
+end
+
+function ns.CharGet(key)
+    return ns.CharState()[key]
+end
+
+function ns.CharSet(key, v)
+    ns.CharState()[key] = v
+end
+
+-- A name as written on a signature line: no colours, links or bars, one
+-- line, at most 40 letters; nil when nothing is left
+function ns.CleanSignature(s)
+    s = tostring(s or ""):gsub("||", "|"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|", "")
+    s = s:gsub("%c", ""):match("^%s*(.-)%s*$")
+    if #s > 40 then s = s:sub(1, 40) end
+    return s ~= "" and s or nil
+end
+
+-- 1.0.1 (the author 5 Dec): a signature drawn by hand (UI_SignPad.lua), kept
+-- as strokes of points on a 1000 x 1000 grid over the pad: "x,y x,y;x,y"
+-- (one stroke between semicolons). The caps keep it small enough to send
+-- with a book.
+ns.SIGN_MAX_STROKES, ns.SIGN_MAX_POINTS = 40, 600
+-- (the pad itself takes the hand's every move, up to SIGN_PAD_POINTS;
+-- ns.SimplifySign brings that under SIGN_MAX_POINTS for keeping)
+ns.SIGN_PAD_POINTS = 6000
+
+-- 1.0.1 (the author 5 Dec: "why my signature looks like that"): the pad took a
+-- point only every few pixels and stopped at SIGN_MAX_POINTS, so a name
+-- written in one go ran out half way and the rest came out as a few long
+-- straight lines. The pad now keeps every move, and what is kept is the
+-- same line with the points it does not need left out (Ramer-Douglas-
+-- Peucker), as loose as needed to fit, never joining two strokes.
+local function Keep(st, a, b, tol, out)
+    local ax, ay, bx, by = st[a][1], st[a][2], st[b][1], st[b][2]
+    local dx, dy = bx - ax, by - ay
+    local len = math.sqrt(dx * dx + dy * dy)
+    local far, at = -1, nil
+    for i = a + 1, b - 1 do
+        local px, py = st[i][1] - ax, st[i][2] - ay
+        local d = len > 0 and math.abs(px * dy - py * dx) / len or math.sqrt(px * px + py * py)
+        if d > far then far, at = d, i end
+    end
+    if at and far > tol then
+        Keep(st, a, at, tol, out)
+        out[#out + 1] = st[at]
+        Keep(st, at, b, tol, out)
+    end
+end
+function ns.SimplifySign(strokes, limit)
+    limit = limit or ns.SIGN_MAX_POINTS
+    local list = {}
+    for _, st in ipairs(type(strokes) == "table" and strokes or {}) do
+        if type(st) == "table" and #st > 0 and #list < ns.SIGN_MAX_STROKES then list[#list + 1] = st end
+    end
+    local tol = 1
+    while true do
+        local res, n = {}, 0
+        for _, st in ipairs(list) do
+            local out = { st[1] }
+            if #st > 1 then
+                Keep(st, 1, #st, tol, out)
+                out[#out + 1] = st[#st]
+            end
+            res[#res + 1] = out
+            n = n + #out
+        end
+        if n <= limit or tol > 64 then return res end
+        tol = tol * 1.4
+    end
+end
+function ns.EncodeSignStrokes(strokes)
+    strokes = ns.SimplifySign(strokes)
+    local out, n = {}, 0
+    for _, st in ipairs(type(strokes) == "table" and strokes or {}) do
+        local pts = {}
+        for _, p in ipairs(type(st) == "table" and st or {}) do
+            local x, y = tonumber(p[1]), tonumber(p[2])
+            if x and y and n < ns.SIGN_MAX_POINTS then
+                n = n + 1
+                pts[#pts + 1] = math.floor(math.max(0, math.min(1000, x)) + 0.5) .. "," .. math.floor(math.max(0, math.min(1000, y)) + 0.5)
+            end
+        end
+        if #pts > 0 and #out < ns.SIGN_MAX_STROKES then out[#out + 1] = table.concat(pts, " ") end
+    end
+    return #out > 0 and table.concat(out, ";") or nil
+end
+-- The strokes of a kept (or received) code, checked; nil when none
+function ns.SignStrokes(code)
+    if type(code) ~= "string" or code == "" or #code > 8000 then return nil end
+    local list, n = {}, 0
+    for part in code:gmatch("[^;]+") do
+        local st = {}
+        for x, y in part:gmatch("(%d+),(%d+)") do
+            x, y = tonumber(x), tonumber(y)
+            if x <= 1000 and y <= 1000 and n < ns.SIGN_MAX_POINTS then
+                n = n + 1
+                st[#st + 1] = { x, y }
+            end
+        end
+        if #st > 0 and #list < ns.SIGN_MAX_STROKES then list[#list + 1] = st end
+    end
+    return #list > 0 and list or nil
+end
+-- The drawn signature at the end of a book (code), or nil: a friend's as
+-- it came with the gift, else its recorder's
+function ns.BookSignatureDrawn(st)
+    if type(st) ~= "table" or st.example then return nil end
+    if type(st.shared) == "table" then return ns.SignStrokes(st.shared.signDrawn) and st.shared.signDrawn or nil end
+    local owner = ns.OwnerOf(st)
+    local db = RetoldDB
+    local t
+    if owner and type(db) == "table" and type(db.chars) == "table" then
+        for name, c in pairs(db.chars) do
+            if type(c) == "table" and ns.SameCharacter(name, owner) then t = c end
+        end
+    end
+    t = t or (not owner and ns.CharState()) or nil
+    local code = t and t.signDrawn
+    return ns.SignStrokes(code) and code or nil
+end
+
+-- 1.0.1 (the author 5 Dec): with no signature written, a character signs with
+-- its first name and the first letter of its last ("Elaini S."), or the
+-- first name alone
+function ns.DefaultSignature(name)
+    name = ns.StripRealm and ns.StripRealm(name) or name
+    local first, last = tostring(name or ""):match("^%s*(%S+)%s+(%S+)")
+    if first then return first .. " " .. last:sub(1, 1):upper() .. "." end
+    local only = tostring(name or ""):match("^%s*(%S+)")
+    return only
+end
+
+-- The written signature at the end of a book: a friend's as it came with
+-- the gift, else the first name and last initial of the one who recorded
+-- it (1.0.1, the author 5 Dec: no name is typed any more; a hand-drawn one,
+-- ns.BookSignatureDrawn, signs in its place)
+function ns.BookSignature(st)
+    if type(st) ~= "table" or st.example then return nil end
+    if type(st.shared) == "table" then
+        return st.shared.signature or (st.shared.author and ns.DefaultSignature(st.shared.author)) or nil
+    end
+    local owner = ns.OwnerOf(st)
+    return (owner and ns.DefaultSignature(owner)) or ns.DefaultSignature(ns.Me())
+end
+
+-- =========================================================
+-- Records nobody could place (no recorder saved, and step 17 found no
+-- character near them in time) go to the first character that logs in
+-- =========================================================
+function ns.ClaimUnowned()
+    local me = ns.Me()
+    if not me or type(RetoldDB) ~= "table" then return 0 end
+    local n = 0
+    local function Claim(rec)
+        if type(rec) == "table" and not rec.example and not ns.OwnerOf(rec) then
+            rec.owner = me
+            n = n + 1
+        end
+    end
+    for _, adv in ipairs(type(RetoldDB.adventures) == "table" and RetoldDB.adventures or {}) do Claim(adv) end
+    for _, st in ipairs(type(RetoldDB.stories) == "table" and RetoldDB.stories or {}) do Claim(st) end
+    if n > 0 then ns.Debug("info", n .. " runs and books with no character now belong to " .. me) end
+    return n
+end
+
+-- =========================================================
+-- 0.8.3 test: companions and the people you met belong to one character
+-- (the author: "companions are kept from my other character"). The tables of
+-- the character logged in stay where every feature reads them
+-- (RetoldDB.players, .met, .metSeen); the other characters' wait in
+-- RetoldDB.chars[name].people and change places at login
+-- (RetoldDB.peopleOf: whose the loaded ones are).
+-- =========================================================
+-- (1.0: whom you passed over and your letters, Features/People/NearFriends.lua)
+ns.CHAR_PEOPLE = { "players", "met", "metSeen", "metPassed", "metLetters" }
+
+local function CharTable(db, name)
+    db.chars = type(db.chars) == "table" and db.chars or {}
+    for k, t in pairs(db.chars) do
+        if type(t) == "table" and ns.SameCharacter(k, name) then return t end
+    end
+    local t = {}
+    db.chars[name] = t
+    return t
+end
+
+function ns.UsePeopleOf(me, db)
+    db = db or RetoldDB
+    me = me or ns.Me()
+    if type(db) ~= "table" or not me then return false end
+    if db.peopleOf and ns.SameCharacter(db.peopleOf, me) then return false end
+    local loaded = {}
+    for _, key in ipairs(ns.CHAR_PEOPLE) do loaded[key] = type(db[key]) == "table" and db[key] or {} end
+    -- (whatever spelling of this character's name holds them)
+    local kept
+    for k, t in pairs(type(db.chars) == "table" and db.chars or {}) do
+        if type(t) == "table" and type(t.people) == "table" and ns.SameCharacter(k, me) then
+            kept = kept or t.people
+            t.people = nil
+        end
+    end
+    kept = kept or {}
+    if db.peopleOf then
+        -- the other character's go back to their place
+        CharTable(db, db.peopleOf).people = loaded
+    else
+        -- (nobody's yet: a file the step could not place, or a new one)
+        for _, key in ipairs(ns.CHAR_PEOPLE) do
+            kept[key] = type(kept[key]) == "table" and kept[key] or {}
+            for k, v in pairs(loaded[key]) do
+                if kept[key][k] == nil then kept[key][k] = v end
+            end
+        end
+    end
+    local n = 0
+    for _, key in ipairs(ns.CHAR_PEOPLE) do
+        db[key] = type(kept[key]) == "table" and kept[key] or {}
+    end
+    for _ in pairs(db.players) do n = n + 1 end
+    db.peopleOf = me
+    ns.Debug("info", string.format("character %s: %d companions are theirs", me, n))
+    return true
+end
+
+-- Step 22: whose is each companion and each person met. The characters a
+-- met record names (its "chars", first names), else those who recorded a
+-- run with them, else the character with the most runs. Someone two of
+-- your characters met is kept by both.
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copy(x) end
+    return t
+end
+
+function ns.SplitPeople(db)
+    local chars = ns.AccountCharacters(db)
+    if #chars == 0 then return end
+    local runsOf, main = {}, nil
+    for _, adv in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+        local who = type(adv) == "table" and ns.OwnerOf(adv)
+        if who then runsOf[who] = (runsOf[who] or 0) + 1 end
+    end
+    for _, c in ipairs(chars) do
+        if not main or (runsOf[c] or 0) > (runsOf[main] or 0) then main = c end
+    end
+    local function First(name) return (ns.StripRealm(name) or name):match("^(%S+)") end
+    local function Short(name) return type(name) == "string" and (ns.StripRealm(name) or name):lower() or nil end
+    -- who recorded a run with whom
+    local metIn = {}
+    for _, adv in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+        local who = type(adv) == "table" and ns.OwnerOf(adv)
+        if who and type(adv.participants) == "table" then
+            for _, p in ipairs(adv.participants) do
+                local k = Short(type(p) == "table" and p.name or p)
+                if k then
+                    metIn[k] = metIn[k] or {}
+                    metIn[k][who] = true
+                end
+            end
+        end
+    end
+    local met = type(db.met) == "table" and db.met or {}
+    -- data already in the new shape: the people on top belong to the
+    -- character they were taken out for (db.peopleOf), never guessed
+    local holder = type(db.peopleOf) == "string" and db.peopleOf ~= "" and db.peopleOf or nil
+    local function Owners(name)
+        if holder then return { holder } end
+        local out, seen = {}, {}
+        local function Add(c) if c and not seen[c] then seen[c] = true out[#out + 1] = c end end
+        local rec = ns.UnpackMet and type(met[name]) == "string" and ns.UnpackMet(met[name]) or nil
+        for _, f in ipairs(rec and rec.chars or {}) do
+            for _, c in ipairs(chars) do
+                if First(c):lower() == tostring(f):lower() then Add(c) end
+            end
+        end
+        if #out == 0 then
+            for c in pairs(metIn[Short(name)] or {}) do
+                for _, known in ipairs(chars) do if ns.SameCharacter(known, c) then Add(known) end end
+            end
+        end
+        if #out == 0 then Add(main) end
+        return out
+    end
+    local placed = 0
+    for _, key in ipairs(ns.CHAR_PEOPLE) do
+        for name, v in pairs(type(db[key]) == "table" and db[key] or {}) do
+            local look = (key == "players" and type(v) == "table" and v.name) or name
+            for i, c in ipairs(Owners(type(look) == "string" and look or name)) do
+                local t = CharTable(db, c)
+                t.people = type(t.people) == "table" and t.people or {}
+                t.people[key] = type(t.people[key]) == "table" and t.people[key] or {}
+                t.people[key][name] = i == 1 and v or Copy(v)
+            end
+            placed = placed + 1
+        end
+        db[key] = {}
+    end
+    db.peopleOf = nil
+    if ns.Debug then ns.Debug("info", "saved data: " .. placed .. " companions and people placed with their characters") end
+end
+
+ns.On("PLAYER_LOGIN", function()
+    ns.EnsureDB()
+    ns.UsePeopleOf()
+    ns.ClaimUnowned()
+    -- (the session report says whose Library this login shows)
+    local all = type(RetoldDB.adventures) == "table" and #RetoldDB.adventures or 0
+    ns.Debug("info", string.format("character %s: %d of %d runs and %d books are theirs",
+        tostring(ns.Me() or "?"), #ns.MyRuns(), all, ns.GetStories and #ns.GetStories() or 0))
+end)
+
+-- =========================================================
+-- Step 17's guess: whose is a record that never saved its recorder
+-- (runs from before 0.6.3, a book with no run, a friend's book): the
+-- character whose own record is nearest to it in time
+-- =========================================================
+local function When(rec)
+    return tonumber(rec.startTime) or tonumber(rec.importedAt)
+        or (type(rec.shared) == "table" and tonumber(rec.shared.at)) or tonumber(rec.lastSeen)
+end
+
+function ns.GuessOwners(db)
+    local known = {}
+    local function Known(rec)
+        local owner, t = ns.OwnerOf(rec), When(rec)
+        if owner and t then known[#known + 1] = { owner = owner, t = t } end
+    end
+    local runs = type(db.adventures) == "table" and db.adventures or {}
+    local stories = type(db.stories) == "table" and db.stories or {}
+    for _, adv in ipairs(runs) do if type(adv) == "table" then Known(adv) end end
+    for _, st in ipairs(stories) do if type(st) == "table" then Known(st) end end
+    local byId = {}
+    for _, adv in ipairs(runs) do if type(adv) == "table" and adv.id then byId[adv.id] = adv end end
+    local function Nearest(t)
+        local best, gap
+        for _, k in ipairs(known) do
+            local g = math.abs(k.t - t)
+            if not gap or g < gap then best, gap = k.owner, g end
+        end
+        return best
+    end
+    local function Place(rec)
+        if type(rec) ~= "table" or rec.example or ns.OwnerOf(rec) then return end
+        local run = rec.runId and byId[rec.runId]
+        local owner = run and not rec.shared and ns.OwnerOf(run) or nil
+        local t = When(rec)
+        owner = owner or (t and Nearest(t)) or nil
+        if owner then rec.owner = owner end
+    end
+    for _, adv in ipairs(runs) do Place(adv) end
+    for _, st in ipairs(stories) do Place(st) end
+end
+
+-- The account's characters: everyone who recorded a run or wrote a book
+function ns.AccountCharacters(db)
+    local set, list = {}, {}
+    local function Add(name)
+        local k = Key(name)
+        if k and not set[k] then set[k] = name; list[#list + 1] = name end
+    end
+    for _, adv in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+        if type(adv) == "table" then Add(adv.char) end
+    end
+    for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do
+        if type(st) == "table" and not st.shared then Add(st.char) end
+    end
+    if type(db.activeRun) == "table" then Add(db.activeRun.char) end
+    return list, set
+end

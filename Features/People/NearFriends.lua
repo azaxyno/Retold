@@ -1,0 +1,354 @@
+local ADDON_NAME, ns = ...
+
+-- =========================================================
+-- Near-friends (1.0): the people you met who are not companions, read
+-- from the met record (MetPeople.lua) as the way into the Companions
+-- book. Nothing new is recorded from the game here: only what the met
+-- record already counts, and the player's own choices.
+--
+-- 1.0 (the author, 4 Dec): the people in your own books and runs count too
+-- (Bonds.lua), and the letters come in the order of how much you shared
+-- (books together first), not who you saw last.
+-- The hidden bar (never shown, never worded, no numbers in Options):
+--   close   on the list: a boss killed together, 10 minutes grouped, a
+--           real conversation, a big trade, a gift, a duel, crafting, or
+--           any book or run together
+--   ready   a letter (1.0, the author 4 Dec): three different kinds of moment
+--           from your runs together add up, over two evenings or more, or
+--           in one evening with two big ones (Moments.lua). One ordinary
+--           dungeon, a rez, a save, a boss or loot is never enough.
+-- Words the player never sees: requirement, almost, score, qualified.
+--
+-- Each character's own (Core/Characters.lua swaps them at login):
+--   RetoldDB.metPassed[key] = time   passed over ("Not this one")
+--   RetoldDB.metLetters = {
+--     ready = { [key] = time first ready }, read = { [key] = time read },
+--     remindAt = time of the last reminder, reminded = how many shown }
+-- Data only: the Companions wall, the study table and the note listen
+-- (signals metChanged and lettersChanged; "openLetters" asks the UI to
+-- open the letters).
+-- =========================================================
+
+local DAY = 86400
+ns.LETTER_REMIND_MIN = 8        -- more than this many letters unread ...
+ns.LETTER_REMIND_AGE = DAY      -- ... for this long, and at most once in it (the author 4 Dec: a day)
+ns.LETTER_LINK_SHOWS = 5        -- the reminder's "don't remind me" link, the first times
+
+local function Now() return time and time() or 0 end
+
+local function Passed()
+    if type(RetoldDB) ~= "table" then return {} end
+    RetoldDB.metPassed = type(RetoldDB.metPassed) == "table" and RetoldDB.metPassed or {}
+    return RetoldDB.metPassed
+end
+
+local function Letters()
+    if type(RetoldDB) ~= "table" then return { ready = {}, read = {} } end
+    local l = type(RetoldDB.metLetters) == "table" and RetoldDB.metLetters or {}
+    l.ready = type(l.ready) == "table" and l.ready or {}
+    l.read = type(l.read) == "table" and l.read or {}
+    RetoldDB.metLetters = l
+    return l
+end
+
+-- one of your own characters is never a near-friend
+local function Mine(key)
+    local chars = type(RetoldDB) == "table" and type(RetoldDB.chars) == "table" and RetoldDB.chars or {}
+    for name in pairs(chars) do if ns.SameCharacter(name, key) then return true end end
+    return ns.SameCharacter(ns.Me and ns.Me(), key)
+end
+
+-- How close someone was: "ready" (a letter), "close" (on the list) or nil
+function ns.NearFriendBar(rec)
+    if type(rec) ~= "table" then return nil end
+    local close = (rec.bosses or 0) > 0 or (rec.groups or 0) > 0 or (rec.talks or 0) > 0 or (rec.trades or 0) > 0
+        or (rec.gifts or 0) > 0 or (rec.duels or 0) > 0 or (rec.crafts or 0) > 0 or (rec.whole or 0) > 0
+    if not close then return nil end
+    -- (1.0, the author 4 Dec: a letter comes only from what your runs show,
+    -- Moments.lua; the met record alone puts someone on the list)
+    return "close"
+end
+
+-- How close the books and runs say someone was (Bonds.lua)
+function ns.BondBar(b)
+    if type(b) ~= "table" then return nil end
+    if ns.MomentsReady(b) then return "ready" end
+    if (b.books or 0) > 0 or (b.runs or 0) > 0 or (b.evenings or 0) > 0 then return "close" end
+    return nil
+end
+
+-- A met-record-shaped line for someone only your books know (the list
+-- words it like any other face)
+local function RecFromBond(b)
+    local rec = ns.UnpackMet("") or {}
+    rec.first, rec.last = b.first or 0, b.last or 0
+    -- (the first and last place you were together, dungeon or road)
+    local first, last
+    for _, list in ipairs({ b.dungeons, b.places or {} }) do
+        for _, x in ipairs(list) do
+            if not first or x.at < first.at then first = x end
+            if not last or x.at >= last.at then last = x end
+        end
+    end
+    rec.firstZone = first and first.name or ""
+    rec.lastZone = last and last.name or ""
+    rec.classFile, rec.race, rec.level, rec.role = b.classFile or "", b.race or "", b.level or 0, b.role or ""
+    rec.runs = b.runs or 0
+    rec.dungeons = {}
+    for _, x in ipairs(b.dungeons) do rec.dungeons[#rec.dungeons + 1] = x.name end
+    rec.whole, rec.evenings = b.whole or 0, b.evenings or 0
+    return rec
+end
+ns.RecFromBond = RecFromBond
+
+-- What the met record alone weighs (only for the order)
+local function MetWeight(rec)
+    return (rec.whole or 0) * 50 + (rec.runs or 0) * 30 + (rec.bosses or 0) * 2 + (rec.evenings or 0) * 15
+        + ((rec.talks or 0) + (rec.gifts or 0) + (rec.duels or 0) + (rec.trades or 0) + (rec.crafts or 0)) * 10
+end
+
+local RANK = { ready = 2, close = 1 }
+
+-- The near-friends, letters first, then the ones you shared the most with:
+-- { { key, rec, bond, ready = true|false, letter = true|false, read = true|false, weight } }
+function ns.NearFriends()
+    local out, at = {}, {}
+    local passed, letters = Passed(), Letters()
+    local suggest = ns.Get("suggestFriends")
+    local function Take(key, rec, bond)
+        if not key or passed[key] or Mine(key) or (ns.CompanionByName and ns.CompanionByName(key)) then return end
+        local bar = ns.NearFriendBar(rec)
+        local bb = ns.BondBar(bond)
+        if bb and (not bar or RANK[bb] > RANK[bar]) then bar = bb end
+        if not bar then return end
+        local ready = bar == "ready"
+        local e = at[key:lower()]
+        if not e then
+            e = { key = key }
+            at[key:lower()] = e
+            out[#out + 1] = e
+        end
+        e.rec = e.rec or rec
+        e.bond = e.bond or bond
+        e.ready = e.ready or ready
+        e.letter = e.ready and suggest and true or false
+        e.read = letters.read[key] ~= nil
+        e.weight = (e.rec and MetWeight(e.rec) or 0) + ns.BondWeight(e.bond)
+    end
+    for _, m in ipairs(ns.MetList()) do Take(m.key, m.rec, ns.Bond and ns.Bond(m.key) or nil) end
+    for key, b in pairs(ns.Bonds and ns.Bonds() or {}) do
+        local mk = ns.MetKey(key)
+        if not (mk and at[mk:lower()]) and not at[key:lower()] then Take(key, RecFromBond(b), b) end
+    end
+    table.sort(out, function(a, b)
+        if a.letter ~= b.letter then return a.letter end
+        if a.weight ~= b.weight then return a.weight > b.weight end
+        if a.rec.last ~= b.rec.last then return a.rec.last > b.rec.last end
+        return a.key < b.key
+    end)
+    return out
+end
+
+-- The letters waiting on the Companions book (none while Suggest new
+-- companions is off): a list of keys, and how many are unread
+function ns.WaitingLetters()
+    local keys, unread = {}, 0
+    for _, f in ipairs(ns.NearFriends()) do
+        if f.letter then
+            keys[#keys + 1] = f.key
+            if not f.read then unread = unread + 1 end
+        end
+    end
+    return keys, unread
+end
+
+-- Stamps when each letter first came (the reminder waits on it). Runs
+-- when the met record changes and at login.
+function ns.RefreshLetters()
+    if not RetoldDB then return 0 end
+    local letters, now = Letters(), Now()
+    local keys = ns.WaitingLetters()
+    local waiting = {}
+    for _, key in ipairs(keys) do
+        waiting[key] = true
+        if not letters.ready[key] then letters.ready[key] = now end
+    end
+    -- (someone added, passed over or forgotten takes their stamps along)
+    for key in pairs(letters.ready) do if not waiting[key] then letters.ready[key] = nil letters.read[key] = nil end end
+    ns.Notify("lettersChanged", #keys)
+    return #keys
+end
+
+-- Opening the letters window counts as read
+function ns.ReadLetters()
+    local letters, now = Letters(), Now()
+    for _, key in ipairs((ns.WaitingLetters())) do
+        if not letters.read[key] then letters.read[key] = now end
+    end
+    ns.Notify("lettersChanged", #(ns.WaitingLetters()))
+end
+
+-- "Not this one": gone from the list and the letters for good (the book
+-- still remembers they were in the run); Options brings them back
+function ns.PassOver(key)
+    if type(key) ~= "string" or key == "" then return false end
+    Passed()[key] = Now()
+    ns.Notify("metChanged", key)
+    return true
+end
+
+-- A new companion known only from your books takes what the books knew
+-- of them (class, race, body, level), so their portrait is drawn
+function ns.FillFromBond(k, key)
+    local e = RetoldDB.players and RetoldDB.players[k]
+    local b = ns.Bond and ns.Bond(key)
+    if type(e) ~= "table" or not b then return end
+    if (e.classFile or "") == "" and b.classFile then e.classFile = b.classFile end
+    if (e.class or "") == "" and b.classFile and LOCALIZED_CLASS_NAMES_MALE then e.class = LOCALIZED_CLASS_NAMES_MALE[b.classFile] or e.class end
+    if (e.race or "") == "" and b.race then e.race = b.race end
+    if not tonumber(e.raceId) and b.raceId then e.raceId = b.raceId end
+    if not tonumber(e.sex) and b.sex then e.sex = b.sex end
+    if (tonumber(e.level) or 0) == 0 and b.level then e.level = tostring(b.level) end
+end
+
+-- "Accept" (1.0; was "Hang their portrait"): a near-friend becomes a companion (what you
+-- met them through comes along). Returns the companion's key.
+function ns.HangPortrait(key)
+    if type(key) ~= "string" or key == "" or not ns.SaveOrUpdatePlayer then return nil end
+    local k = ns.SaveOrUpdatePlayer(key, nil, "letter")
+    if k then
+        ns.FillFromBond(k, key)
+        ns.Debug("info", "near-friends: " .. tostring(k) .. " hung on the wall")
+        pcall(ns.RefreshLetters)
+    end
+    return k
+end
+
+-- "Accept all N": every letter waiting at once; returns the keys added
+function ns.HangAllLetters()
+    local added = {}
+    for _, key in ipairs((ns.WaitingLetters())) do
+        local k = ns.SaveOrUpdatePlayer(key, nil, "letter")
+        if k then ns.FillFromBond(k, key) added[#added + 1] = k end
+    end
+    if #added > 0 then
+        ns.Debug("info", "near-friends: " .. #added .. " hung on the wall at once")
+        pcall(ns.RefreshLetters)
+    end
+    return added
+end
+
+function ns.BringBack(key)
+    local passed = Passed()
+    if key then passed[key] = nil else for k in pairs(passed) do passed[k] = nil end end
+    ns.Notify("metChanged", key)
+end
+
+-- The people passed over, newest first: { { key, at } }
+function ns.PassedOver()
+    local out = {}
+    for key, at in pairs(Passed()) do out[#out + 1] = { key = key, at = tonumber(at) or 0 } end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.key < b.key end)
+    return out
+end
+
+-- =========================================================
+-- What a letter holds, as plain facts (the Companions book words them;
+-- in a later Full RP telling the level and role read in character):
+-- { key, name, level, race, classFile, role, firstAt, firstZone,
+--   lastAt, lastZone, ready, sex, raceId, bond (Bonds.lua, or nil),
+--   moments = { { kind = "dungeon" | "road",
+--   where, at, bosses, fell (true when the record says someone fell),
+--   whole } }, talks, trades, gifts, duels, crafts }
+-- =========================================================
+local function InRun(adv, key)
+    for _, p in ipairs(type(adv.participants) == "table" and adv.participants or {}) do
+        local n = type(p) == "table" and p.name or p
+        if ns.SameCharacter(n, key) then return true end
+    end
+    return false
+end
+
+function ns.LetterFacts(key)
+    local bond = ns.Bond and ns.Bond(key) or nil
+    local rec = ns.MetRecord(key) or (bond and ns.RecFromBond(bond))
+    if not rec then return nil end
+    local function Or(a, b) if a == nil or a == "" or a == 0 then return b end return a end
+    local f = { key = key, name = key, level = Or(rec.level, bond and bond.level), race = Or(rec.race, bond and bond.race),
+        classFile = Or(rec.classFile, bond and bond.classFile), role = Or(rec.role, bond and bond.role),
+        sex = bond and bond.sex, raceId = bond and bond.raceId, bond = bond,
+        firstAt = rec.first, firstZone = rec.firstZone, lastAt = rec.last, lastZone = rec.lastZone,
+        ready = ns.NearFriendBar(rec) == "ready" or ns.BondBar(bond) == "ready", talks = rec.talks, trades = rec.trades, gifts = rec.gifts,
+        duels = rec.duels, crafts = rec.crafts, dungeons = rec.dungeons, moments = {} }
+    for _, adv in ipairs(ns.MyRuns and ns.MyRuns() or {}) do
+        if InRun(adv, key) and #f.moments < 6 then
+            local dungeon = adv.kind == "dungeon" or adv.kind == "raid"
+            -- (true or false only when the run says how many fell:
+            -- "nobody fell" is never guessed)
+            local fell
+            if adv.deaths ~= nil then fell = (tonumber(adv.deaths) or 0) > 0 end
+            f.moments[#f.moments + 1] = {
+                kind = dungeon and "dungeon" or "road",
+                where = dungeon and (adv.instanceName or adv.title) or adv.zone,
+                at = tonumber(adv.startTime),
+                bosses = type(adv.bossKills) == "table" and #adv.bossKills or 0,
+                fell = fell,
+                wipes = tonumber(adv.wipes) or 0,
+            }
+        end
+    end
+    return f
+end
+
+-- =========================================================
+-- The reminder (the usual note; it asks nothing): more than eight letters
+-- unread for a day, at most once a day, out of combat
+-- and outside instances. Its "don't remind me" link shows the first five
+-- times; after that the switch stays in Options only.
+-- =========================================================
+local REMIND_DEF = { head = "Letters",
+    dontAsk = { label = "Don't remind me about letters", key = "letterReminder", value = false,
+        word = "letter reminders", where = "Options > Notifications" } }
+ns.RegisterMessage("letters", REMIND_DEF)
+
+function ns.LettersToRemind(now)
+    now = now or Now()
+    local letters = Letters()
+    local n = 0
+    for _, key in ipairs((ns.WaitingLetters())) do
+        local since = tonumber(letters.ready[key])
+        if not letters.read[key] and since and now - since >= ns.LETTER_REMIND_AGE then n = n + 1 end
+    end
+    return n
+end
+
+function ns.CheckLetterReminder()
+    if not RetoldDB or not ns.Get("letterReminder") or not ns.Get("suggestFriends") then return false end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    local _, inside = ns.InstanceKind()
+    if inside then return false end
+    local letters, now = Letters(), Now()
+    if now - (tonumber(letters.remindAt) or 0) < ns.LETTER_REMIND_AGE then return false end
+    local n = ns.LettersToRemind(now)
+    if n <= ns.LETTER_REMIND_MIN then return false end
+    letters.remindAt = now
+    letters.reminded = (tonumber(letters.reminded) or 0) + 1
+    local W = ns.NarratorWords and ns.NarratorWords()
+    local count = W and W.Cap(W.Number(n)) or tostring(n)
+    ns.Tell({ kind = "letters",
+        say = count .. " people from your travels wait on your Companions book.",
+        def = letters.reminded <= ns.LETTER_LINK_SHOWS and REMIND_DEF or { head = REMIND_DEF.head },
+        buttons = { { label = "Open", fn = function() ns.Notify("openLetters") end } } })
+    return true
+end
+
+ns.Listen("metChanged", function()
+    if RetoldDB and not ns.refreshingLetters then
+        ns.refreshingLetters = true
+        pcall(ns.RefreshLetters)
+        ns.refreshingLetters = nil
+    end
+end)
+ns.Listen("setting", function(key)
+    if key == "suggestFriends" and RetoldDB then ns.RefreshLetters() end
+end)

@@ -1,0 +1,36 @@
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Raw art sources (the shipped art is the cut PNG files in Media/)
+*.psd
+*.xcf
+*.ai
+*.aseprite
+*.kra
+
+# Local backups and test leftovers
+backup/
+*.bak
+*.tmp
+*.orig
+*.zip
+__pycache__/
+node_modules/
+
+# Saved game data never belongs here
+WTF/
+SavedVariables/
+
+# Internal notes and packets
+docs/ARCHITECTURE.md
+DIAGNOSTIC_PACKET.*
+WRITER_DIAGNOSTIC_PACKET.*
+*.pdf
