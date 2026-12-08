@@ -2,13 +2,16 @@
 
 <p align="center"><b>Your adventures with friends, bound as books.</b></p>
 
-<!-- SCREENSHOTS AND LINKS: placeholders, replace before publishing -->
 <p align="center">
   <a href="https://www.curseforge.com/wow/addons/rpchronicler"><b>Download on CurseForge</b></a>
-  &nbsp;|&nbsp; Wago: <i>link to come</i>
 </p>
 
-<p align="center"><i>[ screenshot or GIF: the study ]</i> &nbsp; <i>[ screenshot or GIF: a short tale ]</i> &nbsp; <i>[ screenshot or GIF: an open book ]</i></p>
+<p align="center"><img src="docs/the-study.jpg" width="720" alt="The study: a bookcase of your books, a round table with a journal and a quill, an armchair and a fireplace"></p>
+
+<p align="center">
+  <img src="docs/the-library.jpg" width="355" alt="The Library: your books on wooden shelves, sorted by place">
+  <img src="docs/the-book.jpg" width="355" alt="An open book: a chapter of a dungeon story with the party's names in colour">
+</p>
 
 ---
 
