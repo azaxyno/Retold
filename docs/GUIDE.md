@@ -4,7 +4,7 @@
 
 <p align="center"><b>Your adventures with friends, bound as books.</b></p>
 
-<p align="center"><a href="https://www.curseforge.com/wow/addons/rpchronicler"><b>Download Retold on CurseForge</b></a></p>
+<p align="center"><a href="https://www.curseforge.com/wow/search?search=Retold"><b>Download Retold on CurseForge</b></a></p>
 
 Retold remembers your adventures the way you lived them: who was there, what was said, why the wipe happened. It tells them back as illustrated books, with your party's figures and chapter emblems, that you read by the fire at home and share with the friends who were there.
 
@@ -131,7 +131,7 @@ The skill answers with five options, one per mood, ready to paste into `/p`:
 - **Show the guide again** is in **Options > About** and in the book button's right-click menu, whenever you want it.
 - **One-line tips.** A few tips show as one line at the foot of the page they belong to (the room's objects, dragging a book, Make the book, adding a companion). Each one leaves for good once you have done what it speaks of.
 - **Each character has its own.** Every character of your account has its own Library, Journal and first visit: a new character gets the sealed letter, the guide and the tips, and sees only the books and runs it made itself (a book a friend gave goes to the character who took it). Settings stay the same for all your characters. A recording belongs only to the character that made it: if you change characters while one records, it is saved, cut short, and the next time that character logs in it is offered to pick it up again. Recordings made with a version before 0.8.3 say so quietly on their Journal line and in their book's small print, as they hold less detail than new ones.
-- **What's new.** After an update, the first time you open the window a page of paper lists what changed in that version. It shows once per version and never on a fresh install. From 1.0.1 the Study opens on it by itself the first time you play after the update (**Options > Notifications > After an update** can make it a note first, or nothing); the 1.0.1 letter has a pad on it to sign your books by hand. For 1.0 it was a letter, **Ink & Ember 1.0**, with a red wax seal: **Show me** walks one small note through each new thing (your road, the letters, the map, your books, and reading by the fire your way), and **Close** or Escape just closes it. **Options > About > What's new page** opens it again.
+- **What's new.** After an update, the first time you open the window a page of paper lists what changed in that version. It shows once per version and never on a fresh install. From 1.0.1 the Study opens on it by itself the first time you play after the update (**Options > Notifications > After an update** can make it a note first, or nothing); the 1.0.1 letter has a pad on it to sign your books by hand. For 1.0 it was a letter, **1.0**, with a red wax seal: **Show me** walks one small note through each new thing (your road, the letters, the map, your books, and reading by the fire your way), and **Close** or Escape just closes it. **Options > About > What's new page** opens it again.
 
 ---
 
@@ -480,7 +480,7 @@ Every run shows its own icon (in the Journal, and on a story's title page when s
 - **Finding the pictures:** the page finds each screenshot by the file name the game gave it, whatever time zone your browser reports (Firefox's privacy mode reports UTC). A picture it can't find shows a note with its file name instead of a blank.
 - **Timeline.** Above each story, a bar shows the run's big moments (bosses, wipes, deaths, quests, levels, places, shots and notes). Drag along it, or click **Play** to step through them with the screenshots.
 - **Screenshot format:** browsers show the game's default JPG screenshots. If your game saves TGA, the Book menu offers **Use JPG screenshots**.
-- **Power users:** the full source also has `Export_Stories.bat`, which writes every story, its plain text and its Full Log to `_forever_\Ink and Ember Stories\` in one go (Windows PowerShell).
+- **Power users:** the full source also has `Export_Stories.bat`, which writes every story, its plain text and its Full Log to `_forever_\Retold Stories\` in one go (Windows PowerShell).
 
 The one-line viewer tip at the bottom of the shelf can be closed (bring it back in **Options > Stories**).
 
@@ -538,7 +538,7 @@ Give a finished story to a friend who also has Retold 0.7.0 or newer. It arrives
 
 | Command | What it does |
 |---|---|
-| `/retold` (also `/inkember`, and `/ink` unless another addon has it) | Open the Retold window |
+| `/retold` (also `/ink` unless another addon has it) | Open the Retold window |
 | `/retold <instruction>` | Open the window with a one-time instruction for the AI added to the snapshot |
 | `/retold quick` | Quick-copy the last used slice |
 | `/retold capture` | Save or update your target (player, NPC or pet), or mouseover, or last whisperer, as a companion |
@@ -606,7 +606,7 @@ If the game shows a "blocked from an action" popup, `Logs\taint.log` in your gam
 
 ## Installation
 
-1. Download Retold from [CurseForge](https://www.curseforge.com/wow/addons/rpchronicler) (the CurseForge app installs it for you), or download the zip there and unzip it into your AddOns folder, so the folder is named exactly `Retold`:
+1. Download Retold from [CurseForge](https://www.curseforge.com/wow/search?search=Retold) (the CurseForge app installs it for you), or download the zip there and unzip it into your AddOns folder, so the folder is named exactly `Retold`:
    ```
    World of Warcraft\_forever_\Interface\AddOns\Retold\Retold.toc
    ```

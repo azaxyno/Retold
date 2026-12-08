@@ -3,7 +3,7 @@
 <p align="center"><b>Your adventures with friends, bound as books.</b></p>
 
 <p align="center">
-  <a href="https://www.curseforge.com/wow/addons/rpchronicler"><b>Download on CurseForge</b></a>
+  <a href="https://www.curseforge.com/wow/search?search=Retold"><b>Download on CurseForge</b></a>
 </p>
 
 <p align="center"><img src="docs/the-study.jpg" width="720" alt="The study: a bookcase of your books, a round table with a journal and a quill, an armchair and a fireplace"></p>
@@ -57,11 +57,9 @@ The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and i
 2. Restart the game and enable **Retold** on the character select AddOns screen.
 3. Log in. A short setup opens once. Then type `/retold`.
 
-If you still have an old `RPChronicler` folder in AddOns, delete it.
-
 ## Slash commands
 
-`/retold` also answers to `/inkember`, and to `/ink` when no other addon uses it.
+`/retold` also answers to `/ink` when no other addon uses it.
 
 | Command | What it does |
 |---|---|
