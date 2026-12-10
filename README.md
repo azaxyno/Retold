@@ -6,11 +6,18 @@
   <a href="https://www.curseforge.com/wow/search?search=Retold"><b>Download on CurseForge</b></a>
 </p>
 
-<p align="center"><img src="docs/the-study.jpg" width="720" alt="The study: a bookcase of your books, a round table with a journal and a quill, an armchair and a fireplace"></p>
+<p align="center"><img src="docs/curseforge/shot-hearth.png" width="720" alt="The study: a bookcase of your books, a reading stand, a round table with a journal and a quill, an armchair and a fireplace"></p>
+
+<p align="center"><img src="docs/curseforge/shot-short-tale.png" width="720" alt="The short tale: the story of the run on the left, the way of the run, its lords and its finds on the right"></p>
 
 <p align="center">
-  <img src="docs/the-library.jpg" width="355" alt="The Library: your books on wooden shelves, sorted by place">
-  <img src="docs/the-book.jpg" width="355" alt="An open book: a chapter of a dungeon story with the party's names in colour">
+  <img src="docs/curseforge/shot-library.png" width="355" alt="The Library: your books on wooden shelves, sorted by place">
+  <img src="docs/curseforge/shot-full-book.png" width="355" alt="An open book: a chapter of a dungeon story with the party's names in colour">
+</p>
+
+<p align="center">
+  <img src="docs/curseforge/shot-companions.png" width="355" alt="Companions: the people you travel with, your story together and the books you share">
+  <img src="docs/curseforge/shot-letters.png" width="355" alt="A letter from a companion, recalling the runs you went through together">
 </p>
 
 ---
