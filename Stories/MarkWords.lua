@@ -6,7 +6,7 @@ local ADDON_NAME, ns = ...
 -- marks themselves are facts (Recording/Marks.lua); every word of a mark
 -- line comes from NarratorWords ("mark.*"), so a telling in character
 -- swaps those lines only. Quotes are cleaned as the built-in writer
--- cleans them (no swearing, no OOC, never a whisper).
+-- cleans them (no OOC, never a whisper; the words stay as typed).
 -- =========================================================
 
 -- A mark from before 0.8.3 that is still a line of text (a shared book
@@ -45,13 +45,6 @@ local function Clean(text)
     local S = ns.narratorSpeech
     text = ns.StripColors(tostring(text or "")):gsub("||", "|")
     if ns.IsOocText(text) then return nil end
-    if S then
-        if S.HasSwear and S.HasSwear(text) then
-            local ok, tidy = pcall(S.Tidy, text, 160)
-            if not ok or not tidy or tidy == "" or S.HasSwear(tidy) then return nil end
-            text = tidy
-        end
-    end
     text = text:match("^%s*(.-)%s*$")
     if text == "" then return nil end
     if #text > 160 then text = (text:sub(1, 157):match("^(.*)%s") or text:sub(1, 157)) .. "..." end

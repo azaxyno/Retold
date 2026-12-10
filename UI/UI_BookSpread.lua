@@ -280,6 +280,9 @@ local function WriteList(st, onePage)
                 -- 0.8.3: one book, two writers
                 R("Write it again with the built-in writer", function() B.WriteAgain(st) end)
                 R("Tell it richer with your own AI", function() B.TellRicher(st) end)
+            elseif st.seasonId then
+                -- (1.1.0: a season's book has no run, only its visits)
+                R("Tell it richer with your own AI", function() B.TellRicher(st) end)
             end
         end
         R("Delete story", function() B.DeleteStory(st) end, "danger")

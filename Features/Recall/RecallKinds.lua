@@ -1,0 +1,491 @@
+local ADDON_NAME, ns = ...
+
+-- =========================================================
+-- MEMORIES (1.1.0): the kinds of memory and how each is read
+-- A kind is one entry:
+--
+--   ns.RegisterRecallKind(kind, {
+--       read = fn(story, run, ctx) -> { memory, ... }
+--       live = fn(memory, story) -> group, facts      (optional) what is
+--              true of it NOW (the find is still worn, the player has
+--              grown), looked at only when it is about to be shown
+--   })
+--
+-- A memory as a kind returns it: { tier = "silver" | "gold", id = what
+-- makes it this memory and no other (hashed into its key), group = the
+-- bank group that words it, facts, slots, who = whose it is, person = the
+-- friend it is about (for the rest between two memories of one person),
+-- quote = true and text for spoken words, moment = where it stands in
+-- the book: { words = { plain words to look for in the book's pages, the
+-- best first }, level = a level the book marks } (UI_Recall.lua opens the
+-- book at the first page that holds one; none found, the front) }.
+-- The moment is only kept while the memory shows: never saved.
+--
+-- `story` is the saved book with its own facts; `run` is its recording
+-- when it still exists (a recording can be deleted while the book stays),
+-- else nil. ctx is what every kind may need of the run, read once:
+-- { events, chats, marks, party, me, known, judged }.
+-- A kind reads saved facts and the run's log only. It NEVER reads the
+-- book's text: a book told by an AI or freely told paraphrases.
+-- Another kind is one more entry here; nothing else changes.
+-- =========================================================
+local RECALL = ns.RECALL
+local Rc = ns.recall
+local Talk = Rc.talk
+
+function ns.RegisterRecallKind(kind, def)
+    if type(kind) ~= "string" or type(def) ~= "table" or type(def.read) ~= "function" then return false end
+    if not Rc.kinds[kind] then Rc.kindOrder[#Rc.kindOrder + 1] = kind end
+    Rc.kinds[kind] = def
+    return true
+end
+
+local function First(full) return Rc.First(full) end
+local function Bare(item) return (ns.StripColors(tostring(item or "")):gsub("^%[", ""):gsub("%]$", ""):gsub("%s*[xX]%d+$", "")) end
+-- "the Emberstone Staff", "Smite's Reaver": a find inside a sentence, and opening one
+local function ItemSlots(name, slots)
+    local W = ns.NarratorWords and ns.NarratorWords()
+    slots.item = W and W.The and W.The(name) or name
+    slots.Item = slots.item:gsub("^%l", string.upper)
+    return slots
+end
+local function NumberWord(n)
+    local num = ns.NarratorLexicon and ns.NarratorLexicon().numberWord or {}
+    return num[tonumber(n) or 0] or tostring(n)
+end
+local function IsMe(ctx, name)
+    return ctx.me and name and (ns.SameCharacter(name, ctx.me) or First(name) == First(ctx.me)) or false
+end
+local function IsBoss(story, name)
+    if not name then return false end
+    if type(story.bossInfo) == "table" and story.bossInfo[name] then return true end
+    for _, b in ipairs(type(story.bossKills) == "table" and story.bossKills or {}) do
+        if b == name then return true end
+    end
+    return false
+end
+
+-- ---------------------------------------------------------
+-- What every kind may need of one book, read once
+-- ---------------------------------------------------------
+function Rc.Context(story, run, o)
+    local ctx = { me = ns.OwnerOf(story) or ns.Me(), party = {}, chats = {}, marks = {}, events = {}, person = o and o.person, personRole = o and o.personRole }
+    for _, p in ipairs(type(story.participants) == "table" and story.participants or {}) do
+        if type(p) == "table" and type(p.name) == "string" then
+            ctx.party[p.name] = true
+            ctx.size = (ctx.size or 0) + 1
+        end
+    end
+    ctx.known = function(name)
+        if ns.CompanionByName and ns.CompanionByName(name) then return true end
+        return ((Rc.booksWith or {})[tostring(name):lower()] or 0) >= 2
+    end
+    if run and ns.narrator and ns.narrator.Events then
+        local ok, events = pcall(ns.narrator.Events, run)
+        if ok and type(events) == "table" then ctx.events = events end
+    end
+    for _, e in ipairs(ctx.events) do
+        if e.kind == "chat" then ctx.chats[#ctx.chats + 1] = e
+        elseif e.kind == "highlight" and e.own and e.fromT then ctx.marks[#ctx.marks + 1] = e end
+    end
+    -- every party line judged once (RecallTalk.lua); owned and quote share it
+    ctx.judged = {}
+    local had = {}
+    local function Judge(u)
+        local key = tostring(u.who) .. "|" .. tostring(u.text)
+        if had[key] then return end
+        had[key] = true
+        local ok, j = pcall(Talk.Judge, u, ctx)
+        if ok and type(j) == "table" then ctx.judged[#ctx.judged + 1] = { u = u, j = j } end
+    end
+    for _, u in ipairs(ctx.chats) do Judge(u) end
+    -- the player's own marked moments and the talk the book's short tale
+    -- kept stay with the book when the recording is gone
+    for _, h in ipairs(type(story.highlights) == "table" and story.highlights or {}) do
+        if type(h) == "table" and h.own then
+            for _, l in ipairs(type(h.lines) == "table" and h.lines or {}) do
+                if type(l) == "table" and l.who and l.text and l.ch ~= "Emote" then Judge({ who = l.who, text = l.text, marked = true }) end
+            end
+        end
+    end
+    for _, sc in ipairs(type(story.taleScenes) == "table" and story.taleScenes or {}) do
+        for _, card in ipairs(type(sc) == "table" and type(sc.talk) == "table" and sc.talk or {}) do
+            for _, l in ipairs(type(card) == "table" and type(card.lines) == "table" and card.lines or {}) do
+                if type(l) == "table" and l.who and l.text then Judge({ who = l.who, text = l.text, card = true }) end
+            end
+        end
+    end
+    return ctx
+end
+
+-- A book of some kind may hold its memories to a bar of its own (a raid
+-- night: RecallRaid.lua). fn(story, run, ctx) returns nil when the book
+-- is not its business, false when the book tells no memory at all, or a
+-- function(memory) that says which memories pass.
+Rc.bars = {}
+function ns.RegisterRecallBar(fn)
+    if type(fn) == "function" then Rc.bars[#Rc.bars + 1] = fn end
+end
+
+-- Every memory of a book that passes the bar, each with its key
+function Rc.Read(story, run, o)
+    local ctx = Rc.Context(story, run, o)
+    local out, had = {}, {}
+    local pass = {}
+    for _, fn in ipairs(Rc.bars) do
+        local ok, bar = pcall(fn, story, run, ctx)
+        if ok and bar == false then return out, ctx end
+        if ok and type(bar) == "function" then pass[#pass + 1] = bar end
+    end
+    local function Passes(m)
+        for _, bar in ipairs(pass) do
+            local ok, yes = pcall(bar, m)
+            if not ok or not yes then return false end
+        end
+        return true
+    end
+    for _, kind in ipairs(Rc.kindOrder) do
+        local ok, list = pcall(Rc.kinds[kind].read, story, run, ctx)
+        if not ok then
+            ns.Debug("error", "memory kind " .. kind .. ": " .. tostring(list))
+        else
+            for _, m in ipairs(type(list) == "table" and list or {}) do
+                if m.tier and m.group then
+                    m.kind, m.storyId = kind, story.id
+                    m.key = tostring(story.id) .. ":" .. kind .. ":" .. Rc.Hash(tostring(m.id))
+                    if not had[m.key] and Passes(m) then
+                        had[m.key] = true
+                        out[#out + 1] = m
+                    end
+                end
+            end
+        end
+    end
+    return out, ctx
+end
+
+-- ---------------------------------------------------------
+-- owned: a friend owning up to a slip
+-- ---------------------------------------------------------
+ns.RegisterRecallKind("owned", { read = function(story, run, ctx)
+    local out = {}
+    for _, x in ipairs(ctx.judged) do
+        local j, u = x.j, x.u
+        if j.owned and j.tier and not j.own then
+            local m = { tier = j.tied and ((j.said or 0) >= RECALL.talk.ownedGold and "gold" or "silver") or j.tier, id = u.who .. "|" .. u.text, quote = true, text = j.text,
+                who = u.who, person = u.who, score = j.score,
+                group = (j.tied == "wipe" and "owned.wipe") or (j.tied == "fall" and "owned.fall") or "owned.plain",
+                facts = { quote = true, [j.tied or "plain"] = true }, slots = {}, moment = { words = { j.text } } }
+            -- (after a wipe: what laid them low, and how many they were)
+            if j.tied == "wipe" then
+                if j.tiedFoe then m.facts.foe, m.slots.foe = true, j.tiedFoe m.moment.words[2] = j.tiedFoe end
+                if (ctx.size or 0) >= 2 then m.facts.size, m.slots.size = true, NumberWord(ctx.size) end
+            end
+            out[#out + 1] = m
+        end
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- quote: a party line; a chant with what it was answered with
+-- ---------------------------------------------------------
+ns.RegisterRecallKind("quote", { read = function(story, run, ctx)
+    local out = {}
+    local Ex = ns.narratorExchanges
+    for _, x in ipairs(ctx.judged) do
+        local j, u = x.j, x.u
+        if j.tier and not (j.owned and not j.own) then
+            local m = { tier = j.tier, id = u.who .. "|" .. u.text, quote = true, text = j.text, who = u.who,
+                person = (not j.own) and u.who or nil, score = j.score, facts = { quote = true }, slots = {}, moment = { words = { j.text } } }
+            if j.chant then
+                m.group = j.own and "chant.own" or "chant.other"
+                -- what the next voice answered it with
+                if u.t and Ex and Ex.ReplyOf then
+                    for _, c in ipairs(ctx.chats) do
+                        if c.t and c.t > u.t and c.t - u.t <= RECALL.talk.laughWithin and c.who ~= u.who then
+                            local ok, r = pcall(Ex.ReplyOf, { text = c.text })
+                            if ok and r then
+                                m.group, m.facts.answered, m.slots.replier = "chant.answered", true, First(c.who)
+                            end
+                            break
+                        end
+                    end
+                end
+            elseif j.own then m.group = "quote.own"
+            elseif ctx.known(u.who) then m.group = "quote.companion"
+            else m.group = "quote.stranger" end
+            out[#out + 1] = m
+        end
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- find: a rare find that is gear, or the item of the run
+-- ---------------------------------------------------------
+local GEAR = { [2] = true, [4] = true }     -- the game's item classes: weapon, armor
+
+local function Equipped(id)
+    local fn = (C_Item and C_Item.IsEquippedItem) or IsEquippedItem
+    if not fn then return nil end
+    local ok, v = pcall(fn, id)
+    if not ok then return nil end
+    return ns.SafeBool(v) and true or false
+end
+local function Carried(id)
+    local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if not fn then return nil end
+    local ok, n = pcall(fn, id, true)
+    n = ok and ns.SafeNum(n) or nil
+    if not n then return nil end
+    return n > 0
+end
+
+-- Did the player choose Need on it and lose it to someone else? The Full
+-- Log keeps "won roll; <name> chose Need" in the source of a win.
+local function LostNeed(ctx, source)
+    local rest = type(source) == "string" and source:match("^won[^;]*;%s*(.+)$")
+    if not rest then return false end
+    for part in (rest .. ","):gmatch("%s*([^,]-)%s*,") do
+        local who = part:match("^(.-) chose Need$")
+        if who and IsMe(ctx, who) then return true end
+    end
+    return false
+end
+
+-- One find a book, at most: what the player still wears, then the item
+-- of the run, then a companion's drop. The rest are not remembered.
+ns.RegisterRecallKind("find", {
+    read = function(story, run, ctx)
+        local list = {}
+        local best = ns.narrator and ns.narrator.BestItem and ns.narrator.BestItem(story)
+        for n, it in ipairs(type(story.keyLoot) == "table" and story.keyLoot or {}) do
+            if type(it) == "table" then
+                local name = Bare(it.plain or it.colored)
+                local q = tonumber(it.q) or 0
+                local gear = q >= 3 and GEAR[tonumber(it.cls) or 0]
+                local isBest = best and best.name == name and GEAR[tonumber(it.cls) or 0]
+                local foe = type(it.source) == "string" and it.source:match("^from (.+)$") or nil
+                local boss = IsBoss(story, foe)
+                -- (worth a memory: worn when the book was written, rare or better, or a boss's drop;
+                -- never the item of the run that was only a plain uncommon)
+                local worthy = it.worn or q >= RECALL.goneQuality or boss
+                if name ~= "" and (gear or isBest) and worthy then
+                    local mine = IsMe(ctx, it.looter)
+                    -- (a friend's find is told only of a companion: kept, or in two books or more)
+                    local friend = (not mine) and (it.looter or "") ~= "" and ctx.known(it.looter)
+                    if mine or friend then
+                        local lost = (not mine) and LostNeed(ctx, it.source) or nil
+                        local m = { tier = (mine and it.worn and boss) and "gold" or "silver", id = tostring(it.id or name) .. "|" .. tostring(it.looter),
+                            who = it.looter, person = (not mine) and it.looter or nil,
+                            group = mine and "find.plain" or "find.friend",
+                            slots = ItemSlots(name, { foe = foe }), item = tonumber(it.id), mine = mine, q = q,
+                            facts = { item = true, foe = foe and true or nil, boss = boss or nil, lostRoll = lost or nil },
+                            moment = { words = { name, foe } } }
+                        local rank = (mine and it.worn and 1) or (isBest and 2) or (boss and 3) or (lost and 3) or 4
+                        list[#list + 1] = { m = m, rank = rank, q = q, n = n }
+                    end
+                end
+            end
+        end
+        table.sort(list, function(a, b)
+            if a.rank ~= b.rank then return a.rank < b.rank end
+            if a.q ~= b.q then return a.q > b.q end
+            return a.n < b.n
+        end)
+        return list[1] and { list[1].m } or {}
+    end,
+    -- what became of it: worn now, kept in the bags or the bank, or gone.
+    -- A book from before the item's id was kept never speaks of now.
+    -- A find that is gone is told only if it was worth it (rare or better, or a boss's drop)
+    -- or the book is old: otherwise false, and the memory is dropped.
+    live = function(m, story)
+        if not (m.mine and m.item) then return nil end
+        local worn = Equipped(m.item)
+        local f = {}
+        for k, v in pairs(m.facts) do f[k] = v end
+        if worn then f.worn = true return "find.worn", f end
+        local kept = Carried(m.item)
+        if kept then f.kept = true return "find.kept", f end
+        if worn == false and kept == false then
+            local ended = story and (tonumber(story.endTime) or tonumber(story.lastSeen) or tonumber(story.startTime))
+            local old = ended and time() - ended > RECALL.goneAge
+            if not ((tonumber(m.q) or 0) >= RECALL.goneQuality or m.facts.boss or old) then return false end
+            f.gone = true
+            return "find.gone", f
+        end
+        return nil
+    end,
+})
+
+-- ---------------------------------------------------------
+-- left: loot nobody took
+-- ---------------------------------------------------------
+ns.RegisterRecallKind("left", { read = function(story, run, ctx)
+    local out, taken = {}, {}
+    for _, it in ipairs(type(story.keyLoot) == "table" and story.keyLoot or {}) do
+        if type(it) == "table" then taken[Bare(it.plain or it.colored)] = true end
+    end
+    for _, e in ipairs(ctx.events) do
+        -- (an item somebody took after all is no longer left behind)
+        if e.kind == "left" and e.item and not taken[Bare(e.item)] then
+            out[#out + 1] = { tier = "silver", id = Bare(e.item), group = "left.behind", facts = { item = true },
+                slots = ItemSlots(Bare(e.item), { foe = e.foe }), moment = { words = { Bare(e.item), e.foe } } }
+        end
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- wall: a wipe and whether the foe fell after; the hardest fight
+-- ---------------------------------------------------------
+RECALL.hardestSecs = 90   -- seconds a fight must hold out to be "the hard one" (a wipe makes it one too)
+
+ns.RegisterRecallKind("wall", { read = function(story, run, ctx)
+    local out, had = {}, {}
+    for i, e in ipairs(ctx.events) do
+        if e.kind == "wipe" and e.foe and not had[e.foe] then
+            had[e.foe] = true
+            local won = false
+            for k = i + 1, #ctx.events do
+                if ctx.events[k].kind == "bosskill" and ctx.events[k].foe == e.foe then won = true break end
+            end
+            out[#out + 1] = { tier = won and "gold" or "silver", id = "wipe|" .. e.foe, group = won and "wall.won" or "wall.lost",
+                facts = { foe = true, won = won or nil }, slots = { foe = e.foe, size = NumberWord(ctx.size or 0) }, moment = { words = { e.foe } } }
+        end
+    end
+    local R = ns.narrator
+    if R and R.Bosses and R.Hardest and #ctx.events > 0 then
+        local ok, hard = pcall(function() return R.Hardest(R.Bosses(ctx.events)) end)
+        -- (the hardest fight is told only when it was one: it held out over
+        -- a minute and a half, or it cost a death or a wipe)
+        local long = ok and type(hard) == "table" and ((tonumber(hard.dur) or 0) > RECALL.hardestSecs or (hard.failed or 0) > 0)
+        if long and hard.foe and hard.killed and not had[hard.foe] then
+            out[#out + 1] = { tier = "silver", id = "hardest|" .. hard.foe, group = "wall.hardest", facts = { foe = true },
+                slots = { foe = hard.foe }, moment = { words = { hard.foe } } }
+        end
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- clear: a dungeon seen through
+-- ---------------------------------------------------------
+RECALL.clearMin = 3     -- bosses down for a dungeon to count as seen through
+
+ns.RegisterRecallKind("clear", { read = function(story, run, ctx)
+    local kills = type(story.bossKills) == "table" and story.bossKills or {}
+    if story.kind ~= "dungeon" or #kills < RECALL.clearMin then return {} end
+    local clean = (tonumber(story.deaths) or 0) == 0 and (tonumber(story.wipes) or 0) == 0
+    return { { tier = clean and "gold" or "silver", id = "clear", group = clean and "clear.clean" or "clear.rough",
+        facts = { bosses = true }, slots = { n = NumberWord(#kills), last = kills[#kills], size = NumberWord(ctx.size or 0) },
+        moment = { words = { kills[#kills] } } } }
+end })
+
+-- ---------------------------------------------------------
+-- fall: alone, laid low by a foe with a name
+-- ---------------------------------------------------------
+RECALL.grown = 5        -- levels on for "it would not, now"
+RECALL.steps = 2        -- a book tells of growing stronger from this many steps up
+
+ns.RegisterRecallKind("fall", {
+    read = function(story, run, ctx)
+        local out = {}
+        if (ctx.size or 0) > 1 then return out end
+        for _, e in ipairs(ctx.events) do
+            if e.kind == "death" and e.foe and IsMe(ctx, e.who) then
+                out[#out + 1] = { tier = "silver", id = "fall|" .. e.foe, group = "fall.plain", facts = { foe = true },
+                    slots = { foe = ns.NarratorWords and ns.NarratorWords().A(e.foe) or e.foe, level = story.levelStart },
+                    level = tonumber(story.levelStart), moment = { words = { e.foe } } }
+            end
+        end
+        return out
+    end,
+    live = function(m)
+        local now = UnitLevel and ns.SafeNum(UnitLevel("player")) or nil
+        if m.level and now and now >= m.level + RECALL.grown then
+            return "fall.grown", { foe = true, grown = true }
+        end
+        return nil
+    end,
+})
+
+-- ---------------------------------------------------------
+-- first: a pet named, a feat, a step up
+-- ---------------------------------------------------------
+ns.RegisterRecallKind("first", { read = function(story, run, ctx)
+    local out = {}
+    for _, text in ipairs(type(story.milestones) == "table" and story.milestones or {}) do
+        if type(text) == "string" then
+            local old, new = text:match(" renamed a pet: (.-) is now (.+)$")
+            local pet = text:match(" tamed a new pet: (.+)$")
+            local feat = text:match(" earned the achievement (.+)$")
+            if old then
+                out[#out + 1] = { tier = "gold", id = "renamed|" .. new, group = "first.renamed", facts = { pet = true },
+                    slots = { old = old, pet = new }, moment = { words = { new } } }
+            elseif pet then
+                out[#out + 1] = { tier = "gold", id = "pet|" .. pet, group = "first.pet", facts = { pet = true },
+                    slots = { pet = (pet:gsub("%s*%(.-%)$", "")) }, moment = { words = { (pet:gsub("%s*%(.-%)$", "")) } } }
+            elseif feat then
+                out[#out + 1] = { tier = "silver", id = "feat|" .. feat, group = "first.feat", facts = { feat = true }, slots = { feat = feat },
+                    moment = { words = { feat } } }
+            end
+        end
+    end
+    local from, to = tonumber(story.levelStart), tonumber(story.levelEnd)
+    -- (one step up is every other book: only a book that left the player
+    -- clearly stronger tells of it, and the count is said as a word)
+    if from and to and to - from >= RECALL.steps then
+        out[#out + 1] = { tier = "silver", id = "step|" .. to, group = "first.step", facts = { step = true, company = (ctx.size or 0) > 1 or nil },
+            slots = { steps = NumberWord(to - from) }, moment = { level = to } }
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- world: what a great foe of that run said
+-- ---------------------------------------------------------
+-- A nameless voice of a fight is "a Forest Spirit", never a bare name; a
+-- title or an article already says it ("Lord Serpent", "The Warden"), and
+-- a name of one word is somebody's own ("Chol'aruk")
+RECALL.voiceTitles = { the = true, lord = true, lady = true, captain = true, archmage = true, high = true, overlord = true, chief = true,
+    deathstalker = true, commander = true, general = true, king = true, queen = true, prince = true, princess = true, baron = true,
+    baroness = true, warlord = true, elder = true, sergeant = true, lieutenant = true, marshal = true, sir = true, magistrate = true }
+local function Voice(name)
+    name = tostring(name or "")
+    local first = (name:match("^(%a+)") or ""):lower()
+    if RECALL.voiceTitles[first] or not name:find("%s") then return name end
+    local W = ns.NarratorWords and ns.NarratorWords()
+    return W and W.A and W.A(name) or name
+end
+
+ns.RegisterRecallKind("world", { read = function(story, run, ctx)
+    local out, had = {}, {}
+    local S = ns.narratorSpeech
+    for _, e in ipairs(ctx.events) do
+        -- (a great foe of the run, or a voice raised in a fight: never the
+        -- talk of a town)
+        if e.kind == "npc" and e.who and e.text and not had[e.who] and (IsBoss(story, e.who) or e.combat) then
+            local text = S and S.Clean(e.text) or e.text
+            local words = select(2, text:gsub("[%w']+", ""))
+            if words >= RECALL.talk.minWords and #text <= RECALL.talk.maxLetters then
+                had[e.who] = true
+                local boss = IsBoss(story, e.who)
+                out[#out + 1] = { tier = "silver", id = e.who .. "|" .. e.text, quote = true, text = Talk.Tidy(text), who = e.who,
+                    group = boss and "world.boss" or "world.voice", facts = { quote = true, boss = boss or nil, voice = (not boss) or nil }, slots = { who = boss and e.who or Voice(e.who) },
+                    moment = { words = { Talk.Tidy(text), e.who } } }
+            end
+        end
+    end
+    return out
+end })
+
+-- ---------------------------------------------------------
+-- person: a reunion; the last book shared, or where they first met
+-- ---------------------------------------------------------
+ns.RegisterRecallKind("person", { read = function(story, run, ctx)
+    if not (ctx.person and ctx.personRole) then return {} end
+    return { { tier = "silver", id = "person|" .. ctx.personRole .. "|" .. tostring(ctx.person):lower(), who = ctx.person, person = ctx.person,
+        group = "person." .. ctx.personRole, facts = { person = true }, slots = { who = First(ctx.person) } } }
+end })

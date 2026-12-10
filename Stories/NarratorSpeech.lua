@@ -3,7 +3,7 @@
 -- is (owning up, a need, a request, a plan, giving up ...), how to retell
 -- it in the narrator's own words ("I forgot my keys" -> "she had
 -- forgotten her keys"), in which tongue it was said, and whether it may
--- be quoted and how (cleaned; never a swear word, never a throwaway
+-- be quoted and how (as typed, since 1.1.0 never filtered; never a throwaway
 -- line). All by rule from NarratorLexicon.lua: where no rule fits, the
 -- line is quoted clean or left out. It never guesses.
 -- Pure text work: no saved data, no game calls. NarratorMoments.lua
@@ -103,95 +103,59 @@ function S.HasLaugh(text)
     return low:find(":'?%-?[dD%)]") ~= nil
 end
 
-function S.HasSwear(text)
-    local L = Lex()
-    for w in tostring(text or ""):lower():gmatch("[%a']+") do
-        if L.swear[w] then return true end
-        for _, stem in ipairs(L.swearStem) do if w:find(stem, 1, true) then return true end end
-    end
-    return false
-end
-
--- An outcry at the edge of a line goes; the line keeps its rest
--- ("sry probably my pet danm" -> "sry probably my pet")
-local function NoEdgeSwears(text)
-    local L = Lex()
-    for _ = 1, 2 do
-        local first, rest = text:match("^([%a']+)[,!%.%s]+(.+)$")
-        if first and L.swearEdge[first:lower()] then text = rest else break end
-    end
-    for _ = 1, 2 do
-        local rest, last, mark = text:match("^(.-)[,%s]+([%a']+)([%.!%?]*)$")
-        if last and L.swearEdge[last:lower()] then text = rest .. mark else break end
-    end
-    return text
-end
-S.NoEdgeSwears = NoEdgeSwears
-
 -- =========================================================
--- A quote: the speaker's own words, cleaned. Sentences with a swear word
--- are left out, smileys and filler go, missing apostrophes come back,
--- shouting is set in sentence case. Returns the text and { words, short,
--- shouted }, or nil when nothing worth quoting is left. cap(word) gives a
--- known name its capital.
+-- A quote: the speaker's own words, exactly as typed (1.1.0, the
+-- zero-censorship rule). Only the game's own codes go (colours, links,
+-- textures: S.Clean) and spaces are evened out. No word is ever dropped,
+-- softened, respelled or recased: slang, typos, shouting and swearing
+-- are the speaker's voice. Returns the text and { words, short,
+-- shouted }, or nil when the line is a throwaway ("ok", "lol") or a bare
+-- link. `cap` is kept for callers and no longer used.
 -- =========================================================
 function S.Tidy(text, cap)
-    local L = Lex()
-    text = NoEdgeSwears(NoSmileys(S.Clean(text)))
-    local keep = {}
-    for sentence in text:gmatch("[^%.!%?]+[%.!%?]*") do
-        if S.HasSwear(sentence) then
-            local body, mark = sentence:match("^(.-)([%.!%?]*)$")
-            local parts = {}
-            for clause in body:gmatch("[^,]+") do
-                if not S.HasSwear(clause) and Count(clause, "%a+") >= 2 then parts[#parts + 1] = Trim(clause) end
-            end
-            if #parts > 0 then keep[#keep + 1] = table.concat(parts, ", ") .. (mark ~= "" and mark or ".") end
-        elseif Trim(sentence) ~= "" then
-            keep[#keep + 1] = Trim(sentence)
-        end
-    end
-    text = table.concat(keep, " ")
-    -- filler at the start and the end
-    for _ = 1, 3 do
-        local first, rest = text:match("^([%a']+)[,%s%.!]+(.+)$")
-        if first and L.fillerLead[first:lower()] then text = rest else break end
-    end
-    for _ = 1, 3 do
-        local rest, last, mark = text:match("^(.-)[,%s]+([%a']+)([%.!%?]*)$")
-        if last and L.fillerTail[last:lower()] then text = rest .. mark else break end
-    end
+    text = S.Clean(text)
     local _, throwaway = S.Kind(text)
     -- a throwaway line and a bare link are no quote
     if throwaway or not text:gsub("%b[]", ""):find("%a%a") then return nil end
-    text = text:gsub("(%a)%1%1%1+", "%1%1%1"):gsub("%.%.+", "...")
     local letters, caps = Count(text, "%a"), Count(text, "%u")
     local shouted = letters >= 6 and caps / letters > 0.8
-    if shouted then text = text:lower() end
-    text = text:gsub("[%a']+", function(w)
-        local low = w:lower()
-        local named = cap and cap(low)
-        if named then return named end
-        local fixed = L.apostrophe[low] or L.typo[low]
-        -- a last letter hit twice ("heree")
-        if not fixed and not L.common[low] and low:match("(%a)%1$") and L.common[low:sub(1, -2)] then fixed = low:sub(1, -2) end
-        if fixed then return (w:sub(1, 1) ~= low:sub(1, 1)) and (fixed:gsub("^%l", string.upper)) or fixed end
-        if low == "i" or low:match("^i'") then return "I" .. w:sub(2) end
-        return nil
-    end)
-    -- "its fine" is "it's fine"; a small number alone is written out
-    text = text:gsub("(%f[%a][Ii]t)s(%s+)([%w']+)", function(it, gap, nxt)
-        if L.itsIs[nxt:lower()] or nxt:find("^%d") then return it .. "'s" .. gap .. nxt end
-        return nil
-    end)
-    text = (" " .. text):gsub("(%s)(%d%d?)%f[%s%.!%?,%z]", function(gap, n)
-        local word = L.numberWord[tonumber(n)]
-        return word and (gap .. word) or nil
-    end):sub(2)
-    text = Trim(text:gsub("%s+([%?%!%.,])", "%1"):gsub("%s+", " "):gsub("^[,%s]+", ""))
-    text = text:gsub("^%l", string.upper):gsub("([%.!%?]%s+)(%l)", function(x, y) return x .. y:upper() end)
     local words = Count(text, "[%w']+")
     return text, { words = words, short = words <= 3 and not text:find("[%.!%?,].") and true or false, shouted = shouted }
+end
+
+-- =========================================================
+-- A slip of the hand the speaker put right themselves: a follow-up line
+-- that is one word with a star ("shortcut*" or "*shortcut"). S.Mend(line,
+-- fix) gives the earlier line with the word the star stands for put in
+-- place of its nearest word, or nil when no word of the line is near
+-- enough. This is the only change a quote ever gets.
+-- =========================================================
+function S.StarFix(text)
+    local t = Trim(S.Clean(text))
+    local w = t:match("^%*%s*([%a'][%a'%-]*)$") or t:match("^([%a'][%a'%-]*)%s*%*$")
+    return w
+end
+
+function S.Mend(line, fix)
+    if type(line) ~= "string" or type(fix) ~= "string" or #fix < 3 then return nil end
+    local low = fix:lower()
+    local bestS, bestE, bestD
+    local pos = 1
+    while true do
+        local s, e = line:find("[%a'][%a'%-]*", pos)
+        if not s then break end
+        local w = line:sub(s, e):lower()
+        if w == low then return nil end
+        for d = 1, (#low >= 6 and 2 or 1) do
+            if S.Near(w, low, d) then
+                if not bestD or d < bestD then bestS, bestE, bestD = s, e, d end
+                break
+            end
+        end
+        pos = e + 1
+    end
+    if not bestS then return nil end
+    return line:sub(1, bestS - 1) .. fix .. line:sub(bestE + 1)
 end
 
 -- =========================================================
@@ -205,7 +169,8 @@ local tongueIndex
 local function TongueIndex()
     local L = Lex()
     if tongueIndex and tongueIndex.of == L then return tongueIndex end
-    local idx = { of = L, exact = {}, list = {} }
+    -- (near: what a run of letters turned out to be, asked once; a long night says the same words often)
+    local idx = { of = L, exact = {}, list = {}, near = {}, nearN = 0 }
     for _, tongue in ipairs(L.tongues) do
         for _, p in ipairs(tongue.phrases) do
             local key = p[1]:lower():gsub("[^%a]", "")
@@ -253,10 +218,18 @@ function S.Tongue(text, hint)
             if not hit then
                 local key = table.concat(words, "", i, i + n - 1)
                 if #key >= 6 then
-                    local slack = #key >= 10 and 2 or 1
-                    for _, e in ipairs(idx.list) do
-                        if e.lang == lang and not e.weak and #e.key >= 6 and S.Near(key, e.key, slack) then hit = e break end
+                    local memo = lang .. "|" .. key
+                    local known = idx.near[memo]
+                    if known == nil then
+                        local slack = #key >= 10 and 2 or 1
+                        known = false
+                        for _, e in ipairs(idx.list) do
+                            if e.lang == lang and not e.weak and #e.key >= 6 and S.Near(key, e.key, slack) then known = e break end
+                        end
+                        if idx.nearN >= 4000 then idx.near, idx.nearN = {}, 0 end
+                        idx.near[memo], idx.nearN = known, idx.nearN + 1
                     end
+                    hit = known or nil
                 end
             end
             if hit then used = n break end
@@ -302,8 +275,8 @@ function S.Report(clause, P, opts)
     if type(P) ~= "table" then return nil end
     local L = Lex()
     local G = L.report
-    local text = NoEdgeSwears(NoSmileys(S.Clean(clause)))
-    if text == "" or text:find("%?") or S.HasSwear(text) then return nil end
+    local text = NoSmileys(S.Clean(clause))
+    if text == "" or text:find("%?") then return nil end
     text = text:gsub("[%.!,;:%s]+$", ""):gsub("%.%.+", ","):gsub("%s*[%.!]+%s+", ", ")
     -- a word of thanks, doubt or laughter the line ends on is no part of it
     for _ = 1, 2 do
@@ -435,7 +408,7 @@ end
 --   other        who spoke just before (the one a "you" most likely means)
 --   hint         the tongue the talk is in, if any
 -- Acts: laugh noise agree deny ready thanks greet bye back pause praise
--- sorry unsure coming | tongue giveup curse ownup forgot request offer
+-- sorry unsure coming | tongue giveup curse ownup cause forgot request offer
 -- askhave askmind askway way mana tell plan need think say ask.
 -- A clause is the retelling; an act without one is quoted or left out.
 -- =========================================================
@@ -445,7 +418,7 @@ local JOIN_PREV = { ["and"] = true, but = true, ["for"] = true, with = true, so 
 local JOIN_ALWAYS = { because = true, cause = true, cuz = true, bc = true }
 -- small words a line may open on
 local SOFT = { ["and"] = true, but = true, so = true, well = true, also = true, ["then"] = true, ["or"] = true, btw = true,
-    yeah = true, yea = true, ye = true, yes = true, yep = true, yup = true, ok = true, okay = true, oh = true, ah = true, eh = true,
+    yeah = true, yea = true, yeh = true, ye = true, yes = true, yep = true, yup = true, ok = true, okay = true, oh = true, ah = true, eh = true,
     hm = true, hmm = true, lol = true, haha = true, dude = true, man = true, guys = true, hey = true, uh = true, ow = true, wow = true }
 local NO_ORDER = { think = true, know = true, believe = true, see = true, have = true, need = true, want = true, care = true,
     mind = true, remember = true, understand = true, like = true, get = true }
@@ -471,16 +444,46 @@ local function Addressee(low, ctx)
     return nil, low
 end
 
+-- Game words the narrator never says in its own voice (their plurals
+-- too). The speaker's own words in quotes may hold them. The narrative
+-- linter (Dev/writer/narrative_lint.lua) reads the same list.
+S.GAME_WORDS = { "level", "xp", "aggro", "dps", "mob", "loot", "quest", "raid", "npc", "boss", "oom", "afk", "pull" }
+-- (the three of them the narrator has a word of its own for)
+S.GAME_SAID = { mob = "foe", mobs = "foes", quest = "errand", quests = "errands", boss = "great foe", bosses = "great foes" }
+-- 1.1.0: the narrator's word for a game word keeps its grammar: "a quest"
+-- is "an errand", "these quest" "these errands"
+function S.FixGameWords(text)
+    text = tostring(text or "")
+    text = text:gsub("%f[%a]([Aa]) (errands?%f[%A])", "%1n %2")
+    text = text:gsub("%f[%a]([Tt]hese) errand%f[%A]", "%1 errands"):gsub("%f[%a]([Tt]hose) errand%f[%A]", "%1 errands")
+    text = text:gsub("%f[%a]([Tt]his) errands%f[%A]", "%1 errand"):gsub("%f[%a]([Aa]n) errands%f[%A]", "%1 errand")
+    return text
+end
+function S.GameWord(text)
+    local low = " " .. tostring(text or ""):lower():gsub("[^%a']", "  ") .. " "
+    for _, w in ipairs(S.GAME_WORDS) do
+        if low:find("[^%a']" .. w .. "e?s?[^%a']") then return w end
+    end
+    return nil
+end
+
 local function One(segment, ctx)
     local L = Lex()
     local G = L.report
-    local text = NoEdgeSwears(NoSmileys(S.Clean(segment)))
+    local text = NoSmileys(S.Clean(segment))
     local act = { text = text }
     local P = ctx.P and ctx.P(ctx.speaker)
+    -- (phase 6: a retold clause is the narrator's own sentence, so a
+    -- game word in it is not retold: the line is quoted or left out)
     local function Rep(clause, opts)
         opts = opts or {}
         opts.cap = ctx.Cap
-        return S.Report(clause, P, opts)
+        local told, verb = S.Report(clause, P, opts)
+        if told and S.GameWord(told) then
+            told = S.FixGameWords(told:gsub("%f[%a][%a']+%f[^%a']", function(w) return S.GAME_SAID[w:lower()] end))
+            if S.GameWord(told) then return nil end
+        end
+        return told, verb
     end
     local kind, throwaway = S.Kind(text)
     local low = text:lower()
@@ -493,10 +496,9 @@ local function One(segment, ctx)
     end
     if throwaway then act.act = kind return act end
     if Any(low, L.giveUp) then
-        act.act, act.cursing = "giveup", S.HasSwear(low)
+        act.act = "giveup"
         return act
     end
-    if S.HasSwear(low) and not S.Tidy(text) then act.act = "curse" return act end
     -- a small word the line opens on ("yeah i know" -> "i know")
     for _ = 1, 2 do
         local first, comma, rest = text:match("^([%a']+)([,%.!]*)%s+(.+)$")
@@ -533,7 +535,7 @@ local function One(segment, ctx)
         if forgot then
             local told = Rep(forgot, { short = true })
             act.clause, act.forgot = told and ("had forgotten " .. told) or nil, true
-        elseif thing and not L.swear[thing] then
+        elseif thing then
             act.thing = thing
         elseif toFor and P then
             local told = Rep(toFor, { you = G.group, short = true })
@@ -546,6 +548,29 @@ local function One(segment, ctx)
             if told and verb and (told:find("^" .. (P and P.sub or "?") .. " ") or told:find("^they ")) then act.clause = told end
         end
         return act
+    end
+    -- 1.1.0: what brought the trouble, as someone who saw it says it
+    -- ("huge pulled by pet", "the pet pulled", "a runner pulled more").
+    -- Only the things L.cause knows; anything else stays an ordinary line.
+    if not question then
+        local by
+        local after = low:match("%f[%a]pull?ed by%s+(.+)$")
+        if after then
+            local n = 0
+            for w in after:gmatch("%a+") do
+                n = n + 1
+                if n > 3 then break end
+                if L.cause[w] then by = w break end
+            end
+        end
+        if not by then
+            local w = low:match("%f[%a](%a+) pull?ed%f[%A]")
+            if w and L.cause[w] then by = w end
+        end
+        if by then
+            act.act, act.cause, act.pet = "cause", L.cause[by], L.causePet[by] or nil
+            return act
+        end
     end
     local forgot = low:match("^i forgot%s+(.+)$") or low:match("^forgot%s+(.+)$") or low:match("^i totally forgot%s+(.+)$")
     if forgot or low == "i forgot" or low == "forgot" then
@@ -585,7 +610,7 @@ local function One(segment, ctx)
         act.to = thing and (to or ctx.other) or nil
         act.thing = (thing or anyone or offer):gsub("%s+i can get$", ""):gsub("^some%s+", ""):gsub("^an?%s+", ""):gsub("^any%s+", "")
         if ctx.Cap then act.thing = act.thing:gsub("[%a']+", function(w) return ctx.Cap(w) end) end
-        if act.thing == "" or Count(act.thing, "%S+") > 5 or S.HasSwear(act.thing) then act.act, act.thing = "ask", nil end
+        if act.thing == "" or Count(act.thing, "%S+") > 5 then act.act, act.thing = "ask", nil end
         return act
     end
     local mind = low:match("^does any ?one mind%s*(.-)%s*%?*$") or low:match("^any ?one mind%s*(.-)%s*%?*$") or low:match("^mind if%s+(.-)%s*%?*$")
@@ -681,6 +706,17 @@ end
 -- The things one utterance says. `parts` are its lines as they were
 -- typed (lines a breath apart are one utterance); a line that only names
 -- someone, or opens on "when"/"for"/"and", belongs to its neighbour.
+-- 1.1.0: a line that goes on from the one before it loses its capital
+-- ("manuscript In the water" -> "manuscript in the water"), unless it is
+-- "I", a name (cap) or shouted
+function S.Decap(seg, cap)
+    local first = tostring(seg or ""):match("^([%a']+)")
+    if not first or not first:match("^%u%l") or first == "I" or first:find("^I'") then return seg end
+    if first:match("%u", 2) then return seg end
+    if cap and cap(first:lower()) then return seg end
+    return seg:sub(1, 1):lower() .. seg:sub(2)
+end
+
 function S.Understand(parts, ctx)
     if type(parts) == "string" then parts = { parts } end
     -- another tongue is read over the whole utterance ("tas" + "kete kore")
@@ -711,9 +747,9 @@ function S.Understand(parts, ctx)
         local vocative = single and ((person and person ~= ctx.speaker) or first == "guys" or first == "all")
         local lead = single and seg:find("%?$") and (first == "maybe" or first == "or" or first == "and" or first == "so")
         if #joined > 0 and first and (JOIN_ALWAYS[first] or (JOIN_PREV[first] and not joined[#joined]:find("%?$"))) then
-            joined[#joined] = joined[#joined]:gsub("[%.!]+$", "") .. " " .. seg
+            joined[#joined] = joined[#joined]:gsub("[%.!]+$", "") .. " " .. S.Decap(seg, ctx.Cap)
         elseif segs[i + 1] and ((first and JOIN_NEXT[first] and not seg:find("[%.!%?]$")) or vocative or lead) then
-            segs[i + 1] = seg:gsub("[%.!%?]+$", "") .. ((vocative or lead) and " " or ", ") .. segs[i + 1]
+            segs[i + 1] = seg:gsub("[%.!%?]+$", "") .. ((vocative or lead) and " " or ", ") .. ((vocative or lead) and segs[i + 1] or S.Decap(segs[i + 1], ctx.Cap))
         elseif not (vocative and #joined > 0) then
             joined[#joined + 1] = seg
         end

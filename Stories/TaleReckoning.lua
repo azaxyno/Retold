@@ -1,13 +1,14 @@
 local _, ns = ...
 
 -- =========================================================
--- The short tale, the reckoning (1.0.4, from TaleBuild.lua): the rows of
+-- The short tale, the reckoning (1.1.0, from TaleBuild.lua): the rows of
 -- the right page ({ key, label, value }, values in words, never a
 -- figure), what each tells under the mouse, the rows a player can choose
 -- in Options, and the one italic line under the title.
 -- =========================================================
 local Tale = ns.tale
-local Count, Cap, First, BossFirst = Tale.Count, Tale.Cap, Tale.First, Tale.BossFirst
+local Count, Cap, First, BossName = Tale.Count, Tale.Cap, Tale.First, Tale.BossName
+local Trim = Tale.Trim
 
 -- The reckoning: rows of { key, label, value } (values in words), laid
 -- out two by two as in the design (the author 5 Dec: all of it, as the mockup):
@@ -46,7 +47,21 @@ ns.TALE_ROWS = {
     { key = "foes", label = "Foes beaten", on = false, tip = "How many foes fell, in words." },
     { key = "new", label = "New ground", on = false, tip = "A place you had never been before." },
     { key = "finds", label = "Finds kept", on = false, tip = "How many finds were worth keeping." },
+    -- (1.1.0, the endgame highlights: not reckoning rows and not counted in the pick;
+    -- on at first and shown first when they hold, unticked they never show)
+    { key = "set_full", endgame = true, label = "Set completed", on = true, tip = "The armor set you made whole on this run." },
+    { key = "first_kill", endgame = true, label = "First kill", on = true, tip = "A raid lord your party downed for the first time." },
+    { key = "set_piece", endgame = true, label = "Set piece", on = true, tip = "A piece of an armor set that dropped on this run." },
+    { key = "epic_drop", endgame = true, label = "Epic drop", on = true, tip = "The epic find of the run." },
 }
+-- the reckoning rows a player picks from (endgame = false) or the endgame highlights (true)
+function ns.TaleRowsOf(endgame)
+    local out = {}
+    for _, d in ipairs(ns.TALE_ROWS) do
+        if (d.endgame and true or false) == endgame then out[#out + 1] = d end
+    end
+    return out
+end
 -- (the author 5 Dec: "what happens if you select all the options") The
 -- reckoning holds Tale.ROWS_MAX rows and its own come first, so a player
 -- chooses at most this many; Options greys out the rest
@@ -66,7 +81,7 @@ Tale.ROW_VALUE = {
         local R = ns.narrator
         local b = ev and R and R.Hardest and R.Hardest((R.Bosses(ev)))
         if not b then return nil end
-        return BossFirst(b.foe) .. ((b.failed or 0) > 0 and ", tried again" or ", the longest")
+        return BossName(b.foe) .. ((b.failed or 0) > 0 and ", tried again" or ", the longest")
     end,
     close = function(st, ev)
         local who, low
@@ -147,11 +162,11 @@ Tale.ROW_MORE = {
     end,
     crown = function(st, ev)
         local names = {}
-        for _, e in ipairs(ev or {}) do if e.kind == "bosskill" and e.foe then names[#names + 1] = BossFirst(e.foe) end end
+        for _, e in ipairs(ev or {}) do if e.kind == "bosskill" and e.foe then names[#names + 1] = BossName(e.foe) end end
         if #names == 0 then
             for _, b in ipairs(type(st.bossKills) == "table" and st.bossKills or {}) do
                 local n = type(b) == "table" and (b.name or b.foe) or b
-                if type(n) == "string" then names[#names + 1] = First(n) end
+                if type(n) == "string" then names[#names + 1] = BossName(n) end
             end
         end
         if #names == 0 then return { "No lord of the place fell." } end
@@ -164,14 +179,19 @@ Tale.ROW_MORE = {
                 out[#out + 1] = First(e.who) .. (e.foe and e.foe ~= "" and (", to " .. e.foe) or "") .. "."
             end
         end
-        if #out == 0 then out[1] = (tonumber(st.deaths) or 0) > 0 and "Some fell, and rose again." or "Nobody fell." end
+        -- (no line says to whom: the names alone, from the same count as the row)
+        local falls = Tale.Falls(st, ev)
+        if #out == 0 then
+            for _, f in ipairs(falls.who) do if #out < 4 then out[#out + 1] = f .. "." end end
+        end
+        if #out == 0 then out[1] = falls.n > 0 and "Some fell, and rose again." or "Nobody fell." end
         return out
     end,
     down = function(st, ev)
         local out = {}
         for _, e in ipairs(ev or {}) do
             if (e.kind == "reset" or (e.kind == "wipe" and e.foe)) and e.foe and #out < 3 then
-                out[#out + 1] = "Driven back by " .. BossFirst(e.foe) .. ", and they came again."
+                out[#out + 1] = "Driven back by " .. BossName(e.foe) .. ", and they came again."
             end
         end
         if #out == 0 then out[1] = "Driven back, and they came again." end
@@ -180,7 +200,7 @@ Tale.ROW_MORE = {
     up = function(st, ev, tale)
         local out, last = {}, nil
         for _, e in ipairs(ev or {}) do
-            if e.kind == "bosskill" and e.foe then last = BossFirst(e.foe) end
+            if e.kind == "bosskill" and e.foe then last = BossName(e.foe) end
             if e.kind == "level" and e.who and #out < 4 then
                 out[#out + 1] = First(e.who) .. " grew stronger" .. (last and (", after " .. last .. " fell") or ", on the way in") .. "."
             end
@@ -198,7 +218,7 @@ Tale.ROW_MORE = {
         local R = ns.narrator
         local b = ev and R and R.Hardest and R.Hardest((R.Bosses(ev)))
         if not b then return nil end
-        local out = { BossFirst(b.foe) .. " held out the longest of them." }
+        local out = { BossName(b.foe) .. " held out the longest of them." }
         if (b.failed or 0) > 0 then out[#out + 1] = "They were driven back " .. Times(b.failed) .. " before it fell." end
         if b.dur then out[#out + 1] = "The fight lasted " .. ((b.dur < 60 and "under a minute") or (b.dur < 180 and "a few minutes") or "a long while") .. "." end
         return out
@@ -288,18 +308,66 @@ Tale.ROW_MORE = {
 function Tale.RowMore(st, key, tale)
     local fn = Tale.ROW_MORE[key]
     if not fn or type(st) ~= "table" then return nil end
-    local ev
-    local run = ns.StoryRun and ns.StoryRun(st) or nil
-    if run and ns.narrator and ns.narrator.Events then
-        local ok, list = pcall(ns.narrator.Events, run)
-        ev = ok and list or nil
-    end
+    local ev = Tale.Events(st)
     local ok, out = pcall(fn, st, ev, tale)
     if not ok or type(out) ~= "table" then return nil end
     local clean = {}
     for _, l in ipairs(out) do if type(l) == "string" and l ~= "" then clean[#clean + 1] = (l:gsub("%d+", function(d) return Count(tonumber(d)) end)) end end
     return #clean > 0 and clean or nil
 end
+-- (the two-page overhaul) Who fell, counted once for both pages. Page 1
+-- tells a fall from the run's own lines (a [DEATH] line, or a marked
+-- moment that found someone lying fallen); the saved count and the
+-- book's footer may say less (a fall while the recording was paused, an
+-- AI's footer). The pages take the most that any of them knows, so the
+-- reckoning never says "none" beside a fall in the prose.
+-- Returns { n = how many falls, who = { first names, in the order they fell } }
+function Tale.Falls(st, ev)
+    if type(st) ~= "table" then return { n = 0, who = {} } end
+    if ev == nil then ev = Tale.Events(st) end
+    local party, open = {}, true
+    for _, p in ipairs(Tale.Party(st)) do party[p.first], open = true, false end
+    local who, seen, n = {}, {}, 0
+    local function Name(full)
+        local f = First(full)
+        if f == "" or not (open or party[f]) then return false end
+        if not seen[f] then seen[f] = true who[#who + 1] = f end
+        return true
+    end
+    -- (1.1.0: an older log can hold one fall twice in the same second, by
+    -- the first name and by the full one. It is one fall; the saved counts
+    -- and a footer written from them counted it twice too, so they give
+    -- back as many as the lines did.)
+    local twice, at = 0, {}
+    for _, e in ipairs(ev or {}) do
+        if e.kind == "death" and e.who then
+            local key = First(e.who) .. "\0" .. tostring(e.t)
+            if at[key] then
+                if open or party[First(e.who)] then twice = twice + 1 end
+            elseif Name(e.who) then n = n + 1 end
+            at[key] = true
+        elseif e.kind == "highlight" then
+            for _, ps in ipairs(type(e.party) == "table" and e.party or {}) do
+                if type(ps) == "table" and ps.state == "fallen" and ps.who then Name(ps.who) end
+            end
+        end
+    end
+    local run = ns.StoryRun and ns.StoryRun(st) or nil
+    local by, extra = {}, 0
+    -- (1.1.0: one person under one name, also on runs saved with both shapes)
+    local falls = run and type(run.deathsBy) == "table" and run.deathsBy or {}
+    if ns.FoldNameCounts then falls = ns.FoldNameCounts(falls, run) or falls end
+    for name, k in pairs(falls) do
+        by[#by + 1] = tostring(name)
+        extra = extra + (tonumber(k) or 0)
+    end
+    table.sort(by)
+    for _, name in ipairs(by) do Name(name) end
+    local foot = type(st.book) == "table" and tonumber(st.book.deaths) or 0
+    n = math.max(n, #who, extra - twice, (tonumber(st.deaths) or 0) - twice, (foot or 0) - twice)
+    return { n = n, who = who }
+end
+
 Tale.ROWS_MAX = 8
 function Tale.Reckoning(st)
     local rows = {}
@@ -313,7 +381,8 @@ function Tale.Reckoning(st)
     if deep then
         rows[#rows + 1] = { key = "crown", label = "Lords of the place", value = kills > 0 and (Count(kills) .. " fell") or "none fell", total = kills }
     end
-    local deaths = tonumber(st.deaths) or 0
+    local ev = Tale.Events(st)
+    local deaths = Tale.Falls(st, ev).n
     rows[#rows + 1] = { key = "death", label = "Falls", value = (deaths == 0 and "none") or (deaths == 1 and "one") or Count(deaths) }
     -- (the author 5 Dec: a row with nothing to say is left out: driven back only
     -- after a wipe)
@@ -332,16 +401,10 @@ function Tale.Reckoning(st)
     end
     if #grew > 0 then rows[#rows + 1] = { key = "up", label = "Grew stronger", value = table.concat(grew, ", ") } end
     -- the chosen rows, from the run's lines when its recording is kept
-    local run = ns.StoryRun and ns.StoryRun(st) or nil
-    local ev
-    if run and ns.narrator and ns.narrator.Events then
-        local ok, list = pcall(ns.narrator.Events, run)
-        ev = ok and list or nil
-    end
     local picked = 0
     for _, d in ipairs(ns.TALE_ROWS) do
         if #rows >= Tale.ROWS_MAX or picked >= ns.TALE_ROWS_PICK then break end
-        if ns.TaleRowOn(d.key) then
+        if not d.endgame and ns.TaleRowOn(d.key) then
             picked = picked + 1
             local ok, v = pcall(Tale.ROW_VALUE[d.key], st, ev)
             if ok and v and v ~= "" then rows[#rows + 1] = { key = d.key, label = d.label, value = v } end
@@ -400,8 +463,480 @@ function Tale.Fact(st, party)
     if kills > 1 then bits[#bits + 1] = (Pick(F.lords, seed .. "k"):gsub("{k}", Count(kills)))
     elseif kills == 1 then bits[#bits + 1] = Pick(F.lord, seed .. "k")
     elseif inside then bits[#bits + 1] = Pick(F.none, seed .. "k") end
-    local deaths, wipes = tonumber(st.deaths) or 0, tonumber(st.wipes) or 0
+    local deaths, wipes = Tale.Falls(st).n, tonumber(st.wipes) or 0
     local last = Pick((wipes > 0 and F.wipe) or (deaths == 0 and F.safe) or (deaths == 1 and F.one) or F.some, seed .. "d")
     if #bits == 0 then return last end
     return table.concat(bits, "; ") .. ". " .. last
+end
+
+-- =========================================================
+-- The run ledger (1.1.0, Page 2 Ledger v2, Neon's spec of 10 Dec): what
+-- Page 2 of a dungeon shows, as plain numbers ("1% HP", "2m 48s",
+-- "3 rezzes"): Page 2 keeps real numbers by the approved spec; the
+-- in-character telling stays on Page 1. Built when the tale is opened,
+-- never saved. In character each would read as a clerk's tally in the
+-- margin ("came back from a breath", "the longest of the fights").
+--   tale.ledger = { vitals, pace, highlights, hero }, and on each of the
+--   company p.tag, p.tagLines and p.badges.
+-- =========================================================
+local function Nth(n)
+    n = tonumber(n) or 0
+    local last, tens = n % 10, n % 100
+    if tens >= 11 and tens <= 13 then return n .. "th" end
+    return n .. ((last == 1 and "st") or (last == 2 and "nd") or (last == 3 and "rd") or "th")
+end
+local function Num(n, one, many) n = tonumber(n) or 0 return n .. " " .. (n == 1 and one or many) end
+local function Span(secs) return Tale.Span(secs) end
+-- the scene a moment belongs to: the scene whose time span holds it
+-- (sc.startT to sc.endT, Mor's ruling of 10 Dec: by time overlap), else
+-- the ribbon's beat of that kind at that moment, else the nearest beat
+-- before it that has a scene
+Tale.SCENE_SLACK = 5
+local ledgerScenes
+local function SceneAt(ribbon, t, kind)
+    t = tonumber(t)
+    if not t then return nil end
+    for i, sc in ipairs(type(ledgerScenes) == "table" and ledgerScenes or {}) do
+        local a, b = tonumber(sc.startT), tonumber(sc.endT)
+        if a and b and t >= a - Tale.SCENE_SLACK and t <= b + Tale.SCENE_SLACK then return i end
+    end
+    local near, gap
+    for _, b in ipairs(type(ribbon) == "table" and ribbon or {}) do
+        local bt = tonumber(b.t)
+        if bt and b.scene then
+            if kind and b.kind == kind and math.abs(bt - t) < 1 then return b.scene, b end
+            if bt <= t + 1 and (not gap or t - bt < gap) then near, gap = b.scene, t - bt end
+        end
+    end
+    return near
+end
+Tale.SceneAt = SceneAt
+-- the short label under a bar: the whole name when short, else its last word
+Tale.SHORT_NAME = 10
+function Tale.ShortName(name)
+    name = tostring(name or "")
+    if #name <= Tale.SHORT_NAME then return name end
+    return name:match("(%S+)$") or name
+end
+
+-- ---------------------------------------------------------
+-- The vital strip: 1h 47m, 6/6 Bosses, 1 Wipe, 5 Falls, 3 Level-Ups
+-- ---------------------------------------------------------
+-- (1.1.0, level 60 and old books) where no step in growing came, the fifth
+-- cell is the next that holds: notable drops, set pieces, quests
+function Tale.VitalFill(out, c)
+    if #out >= 5 or type(c) ~= "table" then return out end
+    for _, v in ipairs(out) do if v.key == "levels" then return out end end
+    local drops = #(c.spoils or {}) + #(c.rest or {})
+    local sets = 0
+    for _, ms in ipairs(type(c.st.setMilestones) == "table" and c.st.setMilestones or {}) do
+        if type(ms) == "table" and tonumber(ms.count) then sets = sets + 1 end
+    end
+    local quests = tonumber(c.st.questsDone) or 0
+    for _, v in ipairs(out) do if v.key == "quests" then quests = 0 end end
+    if drops > 0 then out[#out + 1] = { key = "drops", text = Num(drops, "Drop", "Drops") }
+    elseif sets > 0 then out[#out + 1] = { key = "sets", text = Num(sets, "Set Piece", "Set Pieces") }
+    elseif quests > 0 then out[#out + 1] = { key = "quests", text = Num(quests, "Quest", "Quests") } end
+    return out
+end
+function Tale.Vitals(st, ev, fights, tally, secs)
+    local out = {}
+    secs = tonumber(secs) or tonumber(st.duration)
+    if secs and secs > 0 then out[#out + 1] = { key = "time", text = Span(secs) } end
+    local killed, order = 0, {}
+    for _, f in ipairs(fights or {}) do
+        if f.killed then
+            killed = killed + 1
+            order[#order + 1] = killed .. ". " .. f.name .. ((f.dur or 0) > 0 and (", " .. Span(f.dur)) or "")
+        end
+    end
+    if killed == 0 then
+        for i, b in ipairs(type(st.bossKills) == "table" and st.bossKills or {}) do
+            local n = type(b) == "table" and (b.name or b.foe) or b
+            if type(n) == "string" then killed = killed + 1 order[#order + 1] = i .. ". " .. BossName(n) end
+        end
+    end
+    local total = tonumber(st.totalBosses) or (ns.JournalBossCount and ns.JournalBossCount(st.instanceName)) or nil
+    if total and total < killed then total = nil end
+    if killed > 0 or total then
+        out[#out + 1] = { key = "bosses", text = (total and (killed .. "/" .. total) or tostring(killed)) .. (((total or killed) == 1) and " Boss" or " Bosses"),
+            title = "Boss kill order", lines = #order > 0 and order or { "No boss fell." } }
+    end
+    local wipes = tonumber(st.wipes) or 0
+    if wipes == 0 then for _, e in ipairs(ev or {}) do if e.kind == "wipe" then wipes = wipes + 1 end end end
+    if wipes > 0 then out[#out + 1] = { key = "wipes", text = Num(wipes, "Wipe", "Wipes") } end
+    local falls = tally and tally.falls or 0
+    if falls > 0 or killed >= 3 then out[#out + 1] = { key = "falls", text = Num(falls, "Fall", "Falls") } end
+    local ups = 0
+    for _, e in ipairs(ev or {}) do if e.kind == "level" and e.who then ups = ups + 1 end end
+    if ups > 0 then out[#out + 1] = { key = "levels", text = Num(ups, "Level-Up", "Level-Ups") } end
+    return out
+end
+
+-- ---------------------------------------------------------
+-- The encounter pace: a bar for each boss that fell, at its moment
+-- ---------------------------------------------------------
+Tale.LEVEL_AFTER = 15
+-- the words beside a boss row's star: "Lv 25", "Elaini 25, Mushram 25" or "3 leveled"
+function Tale.LevelWords(list, room)
+    if type(list) ~= "table" or #list == 0 then return nil end
+    if #list == 1 then return list[1].n and ("Lv " .. list[1].n) or "Lv up" end
+    local names = {}
+    for _, l in ipairs(list) do names[#names + 1] = l.who .. (l.n and (" " .. l.n) or "") end
+    local all = table.concat(names, ", ")
+    if #all <= (room or 22) then return all end
+    return #list .. " leveled"
+end
+function Tale.Pace(st, ev, fights, secs, ribbon)
+    secs = tonumber(secs) or 0
+    local pace = { secs = secs, bars = {}, wipes = {}, levels = {} }
+    if secs <= 0 then return pace end
+    Tale.PaceBars(pace, fights, ribbon)
+    Tale.PaceEvents(pace, ev, ribbon, true)
+    return pace
+end
+-- a bar for each boss that fell at a known moment
+function Tale.PaceBars(pace, fights, ribbon)
+    for _, f in ipairs(fights or {}) do
+        if f.killed and tonumber(f.t) then
+            local scene = SceneAt(ribbon, f.t, "boss")
+            pace.bars[#pace.bars + 1] = { name = f.name, short = Tale.ShortName(f.name), dur = (f.dur or 0) > 0 and f.dur or nil,
+                t = tonumber(f.t), outcome = f.outcome, final = f.outcome == "final", falls = f.falls or 0,
+                title = f.name, lines = Tale.FightLines(f), scene = scene, kind = "boss" }
+        end
+    end
+end
+-- the wipes (when `wipes`) and the steps in growing, each step on the bar
+-- of the fight it came in (any kind of bar: a raid's lords, a road's places)
+function Tale.PaceEvents(pace, ev, ribbon, wipes)
+    for i, e in ipairs(ev or {}) do
+        if wipes and e.kind == "wipe" and tonumber(e.t) then
+            local scene, beat = SceneAt(ribbon, e.t, "wipe")
+            local foe = Tale.WipeFoe(ev, e)
+            local lines = beat and type(beat.lines) == "table" and beat.lines
+                or { foe and ("By " .. foe) or "Everyone fell", Tale.Into(e.t) }
+            pace.wipes[#pace.wipes + 1] = { t = tonumber(e.t), name = foe, title = "Wipe" .. (foe and (": " .. foe) or ""),
+                lines = lines, scene = scene, kind = "wipe", i = i }
+        elseif e.kind == "level" and e.who and tonumber(e.t) then
+            -- (10 Dec) a step in growing stands on a boss row only when it came
+            -- in that fight or within LEVEL_AFTER seconds of the kill; the
+            -- others are told by the strip, the company and Page 1
+            local t, bar = tonumber(e.t), nil
+            for k, b in ipairs(pace.bars) do
+                if b.t and b.kind ~= "place" and t >= b.t - (b.dur or 5) - 2 and t <= b.t + Tale.LEVEL_AFTER then bar = k break end
+            end
+            if bar then
+                local scene, beat = SceneAt(ribbon, e.t, "level")
+                local who = First(e.who)
+                local lv = { t = t, who = who, n = tonumber(e.n), scene = scene, kind = "level", bar = bar,
+                    title = who .. (tonumber(e.n) and (", level " .. e.n) or " grew"),
+                    lines = beat and type(beat.lines) == "table" and beat.lines or { Tale.Into(e.t) } }
+                pace.levels[#pace.levels + 1] = lv
+                local b = pace.bars[bar]
+                b.levels = b.levels or {}
+                b.levels[#b.levels + 1] = lv
+            end
+        end
+    end
+end
+
+-- ---------------------------------------------------------
+-- The run highlights: a pool of nine, in this order; the first six
+-- that hold are shown (a stat the player pinned in Options comes first,
+-- one they turned off never shows). Each: { key, label, icon, name, num,
+-- title, lines, t, scene }
+-- ---------------------------------------------------------
+Tale.HIGHLIGHTS_MAX = 6
+Tale.HIGHLIGHT_TRIGGER = { closest = 25, said = 3, loot = 2, quickest = 2, clean = 3 }
+-- the Options row (ns.TALE_ROWS) each stat answers to; a stat with none is always in the pool
+Tale.HIGHLIGHT_OPTION = { closest = "close", hardest = "fight", revives = "back", quests = "flag", said = "said",
+    loot = "finds", roads = "roads", clean = "roads", foes = "foes", new = "new",
+    set_full = "set_full", first_kill = "first_kill", set_piece = "set_piece", epic_drop = "epic_drop" }
+local function OwnerFirst(st) return First(st.owner or st.char or (ns.PlayerName and ns.PlayerName()) or "") end
+local function Shared(st, name)
+    local key = ns.CompanionByName and ns.CompanionByName(name)
+    if not (key and ns.CompanionSharedAdventures) then return nil end
+    local n, upto = 0, tostring(st.startDate or "")
+    for _, r in ipairs(ns.CompanionSharedAdventures(key) or {}) do
+        if r.storyId or r.runId then
+            if upto == "" or tostring(r.date or "") <= upto then n = n + 1 end
+        end
+    end
+    return n, key
+end
+Tale.LedgerShared = Shared
+-- (1.1.0, the endgame pool: thirteen stats in this order; the set, first
+-- kill and epic stats register from TaleSets, TaleRaidWire and TaleSpoils,
+-- the old-book ones from TaleFailover. Tale.AddHighlight(def) puts one in.)
+Tale.HIGHLIGHT_ORDER = { "set_full", "first_kill", "set_piece", "closest", "hardest", "epic_drop", "deadliest", "revives",
+    "quickest", "quests", "said", "loot", "clean", "roads", "foes", "new" }
+Tale.HIGHLIGHT_STATS = Tale.HIGHLIGHT_STATS or {}
+function Tale.AddHighlight(def)
+    if type(def) == "table" and def.key and type(def.fn) == "function" then Tale.HIGHLIGHT_STATS[def.key] = def end
+end
+-- the pool as it stands, in its order (a stat nobody registered is skipped)
+function Tale.HighlightPool()
+    local out = {}
+    for _, key in ipairs(Tale.HIGHLIGHT_ORDER) do
+        if Tale.HIGHLIGHT_STATS[key] then out[#out + 1] = Tale.HIGHLIGHT_STATS[key] end
+    end
+    return out
+end
+for _, def in ipairs({
+    { key = "closest", label = "Closest Call", icon = "ink-down.png", fn = function(c)
+        local run = c.run
+        local near = run and type(run.nearest) == "table" and run.nearest
+            or (run and type(run.closest) == "table" and run.closest) or nil
+        local who, pct, foe, by = near and near.who, near and tonumber(near.pct), near and near.foe, near and near.by
+        if not who then
+            for _, e in ipairs(c.ev or {}) do
+                if e.kind == "danger" and e.who and tonumber(e.pct) and (not pct or e.pct < pct) then who, pct = e.who, e.pct end
+            end
+        end
+        if not (who and pct and pct > 0 and pct < Tale.HIGHLIGHT_TRIGGER.closest) then return nil end
+        local f = First(who)
+        local lines = { f .. " dropped to " .. pct .. "% HP and stood" }
+        if foe and foe ~= "" then lines[#lines + 1] = "Fighting " .. BossName(foe) end
+        if not by then
+            for _, e in ipairs(c.ev or {}) do
+                if e.kind == "saved" and e.who and First(e.who) == f and e.by then by = e.by break end
+            end
+        end
+        if by and First(by) ~= f then lines[#lines + 1] = "Saved by " .. First(by) end
+        return { name = f, num = pct .. "% HP", lines = lines }
+    end },
+    { key = "hardest", label = "Hardest Fight", icon = "ink-boss-hardest.png", fn = function(c)
+        local best
+        for _, f in ipairs(c.fights or {}) do
+            if f.killed then
+                if not best or (f.failed or 0) > (best.failed or 0)
+                    or ((f.failed or 0) == (best.failed or 0) and (f.dur or 0) > (best.dur or 0)) then best = f end
+            end
+        end
+        if not best then return nil end
+        -- (a lord that drove them back twice or more and then fell: the wall broken)
+        if (best.failed or 0) >= 2 then
+            return { label = "Wall Broken", name = best.name, num = (best.failed + 1) .. " tries", lines = Tale.FightLines(best), t = best.t }
+        end
+        local num = (best.dur or 0) > 0 and Span(best.dur) or ((best.failed or 0) > 0 and Num(best.failed, "wipe", "wipes")) or "1st try"
+        return { name = best.name, num = num, lines = Tale.FightLines(best), t = best.t }
+    end },
+    { key = "deadliest", label = "Deadliest Foe", icon = "ink-death.png", fn = function(c)
+        local d = c.tally and c.tally.deadliestFoe
+        if not (d and d.n > 0) then return nil end
+        return { name = d.foe, num = Num(d.n, "fall", "falls"), t = d.t,
+            lines = { "Who fell to it: " .. table.concat(d.who, ", "), d.t and ("First fall: " .. Tale.Into(d.t)) or nil } }
+    end },
+    { key = "revives", label = "Clutch Revives", icon = "ink-up.png", fn = function(c)
+        local r = c.tally and c.tally.topRez
+        if not (r and r.n > 0) then return nil end
+        return { name = r.who, num = Num(r.n, "rez", "rezzes"),
+            lines = { #r.targets > 0 and ("Raised " .. table.concat(r.targets, ", ")) or (r.who .. " raised the fallen") } }
+    end },
+    { key = "quickest", label = "Quickest Kill", icon = "ink-time.png", fn = function(c)
+        local timed, quick, sum = 0, nil, 0
+        for _, f in ipairs(c.fights or {}) do
+            if f.killed and (f.dur or 0) > 0 then
+                timed, sum = timed + 1, sum + f.dur
+                if not quick or f.dur < quick.dur then quick = f end
+            end
+        end
+        if timed < Tale.HIGHLIGHT_TRIGGER.quickest then return nil end
+        local lines = Tale.FightLines(quick)
+        lines[#lines + 1] = "Average boss fight " .. Span(math.floor(sum / timed + 0.5))
+        return { name = quick.name, num = Span(quick.dur), lines = lines, t = quick.t }
+    end },
+    { key = "quests", label = "Quests Done", icon = "ink-flag.png", fn = function(c)
+        local n = tonumber(c.st.questsDone) or 0
+        if n <= 0 then return nil end
+        local lines, seen = {}, {}
+        for _, e in ipairs(c.ev or {}) do
+            if e.kind == "quest" and e.name and not seen[e.name] and #lines < 6 then seen[e.name] = true lines[#lines + 1] = e.name end
+        end
+        if #lines == 0 then lines[1] = OwnerFirst(c.st) .. "'s own quests" end
+        return { name = nil, num = Num(n, "quest", "quests"), lines = lines }
+    end },
+    { key = "said", label = "Most to Say", icon = "ink-speech.png", fn = function(c)
+        local top
+        for _, p in ipairs(c.party or {}) do if (p.said or 0) > 0 and (not top or p.said > top.said) then top = p end end
+        if not (top and top.said >= Tale.HIGHLIGHT_TRIGGER.said) then return nil end
+        return { name = top.first, num = Num(top.said, "line", "lines"), lines = { top.bestLine or (top.first .. " said the most") } }
+    end },
+    { key = "loot", label = "Loot Haul", icon = "ink-loot.png", fn = function(c)
+        local all = {}
+        for _, it in ipairs(c.spoils or {}) do all[#all + 1] = it end
+        for _, it in ipairs(c.rest or {}) do all[#all + 1] = it end
+        if #all < Tale.HIGHLIGHT_TRIGGER.loot then return nil end
+        local by = {}
+        for _, it in ipairs(all) do local q = tonumber(it.q) or 1 by[q] = (by[q] or 0) + 1 end
+        local NAMES = { [5] = "legendary", [4] = "epic", [3] = "rare", [2] = "uncommon", [1] = "common" }
+        local lines = {}
+        for q = 5, 1, -1 do
+            if by[q] then
+                local hex = ns.QUALITY_HEX and ns.QUALITY_HEX[q]
+                local w = by[q] .. " " .. NAMES[q]
+                lines[#lines + 1] = hex and ("|cff" .. hex .. w .. "|r") or w
+            end
+        end
+        return { name = nil, num = Num(#all, "notable drop", "notable drops"), lines = lines }
+    end },
+    { key = "clean", label = "Clean Sweep", icon = "ink-boss-clean.png", fn = function(c)
+        local killed = 0
+        for _, f in ipairs(c.fights or {}) do if f.killed then killed = killed + 1 end end
+        if (c.tally and c.tally.falls or 0) > 0 or killed < Tale.HIGHLIGHT_TRIGGER.clean then return nil end
+        local total = tonumber(c.st.totalBosses) or (ns.JournalBossCount and ns.JournalBossCount(c.st.instanceName)) or killed
+        if total < killed then total = killed end
+        return { name = "0 falls", num = killed .. "/" .. total .. " clean", lines = { "Every boss fell and nobody fell with them" } }
+    end },
+    { key = "roads", label = "Roads Together", icon = "ink-bond.png", fn = function(c)
+        local best, most
+        local me = OwnerFirst(c.st)
+        for _, p in ipairs(c.party or {}) do
+            if p.first ~= me then
+                local n = Shared(c.st, p.name)
+                if n and n > 1 and (not most or n > most) then best, most = p, n end
+            end
+        end
+        if not best then return nil end
+        return { name = best.first, num = Nth(most) .. " run", lines = { Nth(most) .. " run together with " .. best.first } }
+    end },
+}) do Tale.AddHighlight(def) end
+-- the Options row's own default (ns.TALE_ROWS)
+local function RowDefault(opt)
+    for _, d in ipairs(ns.TALE_ROWS) do if d.key == opt then return d.on end end
+    return false
+end
+-- pinned: a row the player turned on that is off at first; off: a row
+-- on at first that they turned off. A row off at first and left off is
+-- neither: its stat takes its place in the order like any other.
+function Tale.HighlightPin(key)
+    local opt = Tale.HIGHLIGHT_OPTION[key]
+    if not opt then return false, false end
+    local on, first = ns.TaleRowOn(opt), RowDefault(opt)
+    return on and not first, first and not on
+end
+function Tale.Highlights(c)
+    local pinned, rest = {}, {}
+    local cleanShown = false
+    for _, d in ipairs(Tale.HighlightPool()) do
+        local pin, off = Tale.HighlightPin(d.key)
+        -- (slot nine is Clean Sweep or Roads Together, never both)
+        if not off and not (d.key == "roads" and cleanShown) then
+            local ok, h = pcall(d.fn, c)
+            if not ok and ns.Debug then ns.Debug("ui", "tale highlight " .. d.key .. ": " .. tostring(h)) end
+            if ok and type(h) == "table" then
+                h.key, h.label, h.icon = d.key, h.label or d.label, h.icon or d.icon
+                h.title = h.title or h.label
+                if h.t and c.ribbon then h.scene = SceneAt(c.ribbon, h.t) end
+                if d.key == "clean" then cleanShown = true end
+                table.insert(pin and pinned or rest, h)
+            end
+        end
+    end
+    local out = {}
+    for _, h in ipairs(pinned) do if #out < Tale.HIGHLIGHTS_MAX then out[#out + 1] = h end end
+    for _, h in ipairs(rest) do if #out < Tale.HIGHLIGHTS_MAX then out[#out + 1] = h end end
+    return out
+end
+
+-- ---------------------------------------------------------
+-- The company's rows: one factual tag each, and the small counts
+-- ---------------------------------------------------------
+local function MetTonight(st, name)
+    local key = ns.CompanionByName and ns.CompanionByName(name)
+    local e = key and RetoldDB and RetoldDB.players and RetoldDB.players[key]
+    local met = e and ns.StampTime and ns.StampTime(e.firstMet)
+    local t0 = ns.StampTime and ns.StampTime(st.startDate)
+    return met and t0 and met >= t0 - 600 or false
+end
+function Tale.RosterTags(c)
+    local me = OwnerFirst(c.st)
+    local found, savedBy = {}, {}
+    for _, it in ipairs(c.spoils or {}) do if it.who then found[it.who] = (found[it.who] or 0) + 1 end end
+    for _, it in ipairs(c.rest or {}) do if it.who then found[it.who] = (found[it.who] or 0) + 1 end end
+    for _, e in ipairs(c.ev or {}) do
+        if e.kind == "saved" and e.by and e.who and First(e.by) ~= First(e.who) then
+            local b = First(e.by)
+            if not savedBy[b] or (tonumber(e.pct) or 101) < (savedBy[b].pct or 101) then savedBy[b] = { who = First(e.who), pct = tonumber(e.pct) } end
+        end
+    end
+    local near = c.run and type(c.run.nearest) == "table" and c.run.nearest
+    if near and near.by and near.who and First(near.by) ~= First(near.who) then
+        local b = First(near.by)
+        if not savedBy[b] or (tonumber(near.pct) or 101) < (savedBy[b].pct or 101) then savedBy[b] = { who = First(near.who), pct = tonumber(near.pct) } end
+    end
+    local deep = c.st.kind == "dungeon" or c.st.kind == "raid"
+    for _, p in ipairs(c.party or {}) do
+        local tag, lines
+        -- (10 Dec, every row says something: you; a road shared; a deed;
+        -- a first meeting or a first run together)
+        local n = p.first ~= me and Shared(c.st, p.name) or nil
+        local sv = savedBy[p.first]
+        local othersFell = (c.tally and c.tally.falls or 0) - (p.falls or 0) > 0
+        local function Deed()
+            if (p.rezzes or 0) > 0 then return "Rezzed " .. p.rezzes, { "Raised the fallen " .. Num(p.rezzes, "time", "times") } end
+            if sv then
+                return "Saved " .. sv.who .. (sv.pct and (" at " .. sv.pct .. "%") or ""),
+                    { "Pulled " .. sv.who .. " back" .. (sv.pct and (" from " .. sv.pct .. "% HP") or "") }
+            end
+            -- (10 Dec: a day in the world earns it too)
+            if (p.falls or 0) == 0 and othersFell then return "0 falls", { deep and "Never fell on this run" or "Never fell that day" } end
+        end
+        if p.first == me then
+            tag, lines = Deed()
+            if not tag then tag, lines = "You", { "The one who kept this book" } end
+        elseif n and n >= 2 then
+            tag, lines = Nth(n) .. " run together", { Nth(n) .. " run together, counting this one" }
+        else
+            tag, lines = Deed()
+            if not tag and MetTonight(c.st, p.name) then tag, lines = "Met tonight", { "First met on this run" }
+            elseif not tag then tag, lines = "First run together", { "The first run you kept together" } end
+        end
+        p.tag, p.tagLines = tag, lines
+        local lv
+        for _, l in ipairs(type(p.levels) == "table" and p.levels or {}) do if l.n and (not lv or l.n > lv) then lv = l.n end end
+        p.badges = { level = lv, falls = (p.falls or 0) > 0 and p.falls or nil, finds = found[p.first],
+            said = (p.said or 0) > 0 and p.said or nil }
+    end
+    return c.party
+end
+
+-- All of it, for a dungeon's Page 2; nil when the run's lines are not kept
+function Tale.Ledger(st, ev, party, fights, spoils, rest, falls, ribbon, secs, scenes)
+    if type(st) ~= "table" then return nil end
+    ledgerScenes = scenes
+    local c = { st = st, ev = ev, party = party, fights = fights or {}, spoils = spoils, rest = rest, ribbon = ribbon, scenes = scenes, secs = secs,
+        run = ns.StoryRun and ns.StoryRun(st) or nil }
+    c.tally = Tale.Tallies(st, ev, party, falls)
+    c.mode = Tale.Mode(st)
+    Tale.RosterTags(c)
+    local out = {
+        vitals = Tale.Vitals(st, ev, c.fights, c.tally, secs),
+        pace = Tale.Pace(st, ev, c.fights, secs, ribbon),
+        tally = c.tally, mode = c.mode,
+    }
+    -- (1.1.0: a day in the world and an old book reshape it before the
+    -- highlights are chosen; TaleWorld.lua, TaleFailover.lua. A raid night
+    -- reshapes it later, from its own facts: TaleRaidWire.lua)
+    for _, key in ipairs({ c.mode, "any" }) do
+        local fn = Tale.LedgerShapers[key]
+        if type(fn) == "function" then
+            local ok, err = pcall(fn, out, c)
+            if not ok and ns.Debug then ns.Debug("ui", "tale ledger " .. key .. ": " .. tostring(err)) end
+        end
+    end
+    Tale.VitalFill(out.vitals, c)
+    out.highlights = Tale.Highlights(c)
+    out.ctx = c
+    ledgerScenes = nil
+    return out
+end
+-- the hooks above (mode -> fn(ledger, c)); "any" runs for every kind
+Tale.LedgerShapers = Tale.LedgerShapers or {}
+-- the moment a ledger was made for, so a later shaper can place its pieces
+function Tale.LedgerSceneAt(scenes, ribbon, t, kind)
+    ledgerScenes = scenes
+    local a, b = SceneAt(ribbon, t, kind)
+    ledgerScenes = nil
+    return a, b
 end

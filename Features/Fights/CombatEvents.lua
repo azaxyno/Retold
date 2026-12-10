@@ -88,11 +88,13 @@ do
             local ok, r = pcall(UnitIsUnit, u, other)
             return ok and IsTrue(r)
         end
-        if Is("player") then return ns.StripRealm(UnitName("player")) end
-        if Is("pet") then return ns.SafeStr(UnitName("pet")) end
+        -- (1.1.0: a pet comes with its owner's name as a second value, a
+        -- party member with their unit token as a third)
+        if Is("player") then return ns.StripRealm(UnitName("player")), nil, "player" end
+        if Is("pet") then return ns.SafeStr(UnitName("pet")), ns.StripRealm(UnitName("player")) end
         for i = 1, 4 do
-            if Is("party" .. i) then return ns.StripRealm(UnitName("party" .. i)) end
-            if Is("partypet" .. i) then return ns.SafeStr(UnitName("partypet" .. i)) end
+            if Is("party" .. i) then return ns.StripRealm(UnitName("party" .. i)), nil, "party" .. i end
+            if Is("partypet" .. i) then return ns.SafeStr(UnitName("partypet" .. i)), ns.StripRealm(UnitName("party" .. i)) end
         end
         return nil
     end
@@ -137,8 +139,11 @@ do
         if seen[key] then return end
         seen[key] = true
 
-        local holder = GroupHolderName(u .. "target")
+        local holder, owner, holderUnit = GroupHolderName(u .. "target")
         if not holder then return end -- fleeing, stunned or targeting nobody: keep the last holder
+        -- a foe going for the tank is the tank's work, not a fact worth a line
+        local tank = holderUnit and ns.GetUnitRole and ns.GetUnitRole(holderUnit) == "TANK" or false
+        ns.FightNoteHolder(key, owner and holder or DisplayName(holder), owner and DisplayName(owner) or nil, tank)
         ns.RecordAdventureAggroSample(DisplayName(holder))
 
         local prev = mobTargets[key]

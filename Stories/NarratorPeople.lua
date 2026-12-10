@@ -78,9 +78,21 @@ local function TagText(tags)
     return table.concat(out, " ")
 end
 
+-- 1.1.0: what the player tagged them (Friend, Rival, Kin, Guild), one,
+-- the closest first; nil when untagged
+local TAG_ORDER = { "family", "friend", "rival", "guild" }
+local TAG_LINE = { family = "kin", friend = "friend", rival = "rival", guild = "guild" }
+local function Tag(tags)
+    if type(tags) ~= "table" then return nil end
+    local has = {}
+    for _, k in ipairs(tags) do has[tostring(k):lower()] = true end
+    for _, k in ipairs(TAG_ORDER) do if has[k] then return TAG_LINE[k] end end
+    return nil
+end
+
 -- the companion as the run saw them (adv.metCompanions), filled in from
 -- what is saved now; nil when they are not a companion
-local FIELDS = { "relationship", "tone", "note", "history", "epithet", "tags", "kind", "firstMet", "firstMetPlace" }
+local FIELDS = { "relationship", "tone", "note", "history", "epithet", "tags", "pinned", "kind", "firstMet", "firstMetPlace" }
 local function Companion(adv, full)
     local snap = type(adv.metCompanions) == "table" and adv.metCompanions[full] or nil
     local key = ns.CompanionByName and ns.CompanionByName(full)
@@ -261,6 +273,7 @@ function Pe.Read(read)
                 f.lens, f.rel = Lens(c)
                 f.traits, f.score, f.tone = Traits(c)
                 f.epithet = Printable(c.epithet)
+                f.tag, f.pinned = Tag(c.tags), c.pinned == true
                 f.firstMet, f.firstMetPlace = c.firstMet, c.firstMetPlace
             else
                 f.traits, f.score = {}, {}
@@ -292,6 +305,10 @@ function Pe.Read(read)
                     if not f.habits[habit] and PlaceOf(a) ~= here then f.habits[habit] = PlaceOf(a) end
                 end
             end
+            -- 1.1.0: where they last walked with the owner (a light callback)
+            local lastRun = together[#together]
+            f.lastPlace = lastRun and Dungeon(lastRun) and Zone(PlaceOf(lastRun)) or nil
+            f.sharedBefore = #together > 0
             out.by[full] = f
             out.list[#out.list + 1] = f
         end
@@ -361,12 +378,20 @@ end
 function Pe.Prepare(read, pen)
     pen.folk = Pe.Read(read)
     pen.folkLog = {}
-    pen.beats, pen.beaten, pen.povs = 0, {}, 0
+    pen.beats, pen.beaten, pen.povs, pen.calledBack = 0, {}, 0, false
     -- (1.0: what each friend's introduction will say, so the opening's
     -- lines about them don't say it twice)
     for _, f in ipairs(pen.folk.list) do f.apposKind = select(2, Pe.Appositive(pen, f.name)) end
     local promoted, seen = 0, {}
-    for _, u in ipairs(read.utts) do
+    -- 1.1.0: a pinned companion's moments are looked at first
+    local utts = {}
+    for _, pass in ipairs({ true, false }) do
+        for _, u in ipairs(read.utts) do
+            local f = pen.folk.by[read.people.Full(u.who)]
+            if (f and f.pinned == true) == pass then utts[#utts + 1] = u end
+        end
+    end
+    for _, u in ipairs(utts) do
         local f = pen.folk.by[read.people.Full(u.who)]
         if f and not u.picked and u.party and u.kind == "chat" and not u.throwaway and not seen[f.name] and promoted < BEAT_MAX then
             local moment = Pe.MomentOf(u)
@@ -410,14 +435,27 @@ function Pe.Intro(pen, read)
                 Can(f, "who.rel", 1, nil, true)
                 Can(f, "who.relOpen", 1)
             end
+            -- 1.1.0: what the two are to each other (the player's tag, as the
+            -- run saw it); a pinned companion weighs more
+            if f.tag and said ~= "rel" and not f.lens then Can(f, "who.tier." .. f.tag, f.pinned and 3 or 2, nil, true) end
+            if f.comp and f.sharedBefore and not pen.calledBack then
+                Can(f, f.lastPlace and "who.callback.last" or "who.callback", f.pinned and 2 or 1, { last = f.lastPlace and W.Place(f.lastPlace) or nil }, true)
+            end
             if f.title and said ~= "title" then Can(f, "who.title", 2) end
             if f.epithet and said ~= "epithet" then Can(f, "who.epithet", 1) end
             local nth = f.runs + 1
             if f.metToday and not f.lens then Can(f, (f.looks and said ~= "looks") and "who.metTodayLooks" or "who.metToday", 2, nil, true) end
+            -- (what a familiar face's introduction says of the history is
+            -- not said again; someone met once or twice before always
+            -- gets the nod)
+            local known, n0 = said == "known" and f.knownKey, #pool
             if not read.world and f.runs >= 1 and nth <= 10 then Can(f, "who.runs", 1, { nth = W.Nth(nth), times = W.Times(f.runs) }, true) end
             if not read.world and f.withHere then Can(f, "who.againWith", 1, { place = place }, true) end
-            if read.world and (f.roads + f.runs) >= 1 then Can(f, "who.runsWorld", 1, nil, true) end
-            if f.metZone and not f.lens and not f.metToday then Can(f, "who.metAt", 1, { place = W.Place(f.metZone) }, true) end
+            if read.world and (f.roads + f.runs) >= 1 and not (known == "many" or known == "before") then Can(f, "who.runsWorld", 1, nil, true) end
+            if f.metZone and not f.lens and not f.metToday and known ~= "met" then Can(f, "who.metAt", 1, { place = W.Place(f.metZone) }, true) end
+            if Pe.Tier(f) == "met" then
+                for k = n0 + 1, #pool do pool[k].must = true end
+            end
         end
     end
     if not read.world and folk.beenHere then Can(nil, "who.again", 1, { place = place }) end
@@ -443,13 +481,25 @@ function Pe.Intro(pen, read)
     end
     local out, used, said = {}, {}, 0
     pen.folkLater = {}
-    while said < want and #pool > 0 do
-        local total = 0
-        for _, c in ipairs(pool) do total = total + c.weight end
-        local at, pick = pen.Roll(total), nil
-        for i, c in ipairs(pool) do
-            at = at - c.weight
-            if at <= 0 then pick = table.remove(pool, i) break end
+    local nods = 0
+    while (said < want or nods < Pe.NODS) and #pool > 0 do
+        local pick
+        -- (first the nods the book owes, in the party's order)
+        if nods < Pe.NODS then
+            for i, c in ipairs(pool) do
+                if c.must and not used[c.f.name] then pick = table.remove(pool, i) break end
+            end
+            if pick then nods = nods + 1 else nods = Pe.NODS end
+        end
+        if not pick and said >= want then break end
+        if not pick then
+            local total = 0
+            for _, c in ipairs(pool) do total = total + c.weight end
+            local at = pen.Roll(total)
+            for i, c in ipairs(pool) do
+                at = at - c.weight
+                if at <= 0 then pick = table.remove(pool, i) break end
+            end
         end
         if not pick then break end
         local f = pick.f
@@ -459,6 +509,7 @@ function Pe.Intro(pen, read)
             local s = pen.Line(pick.key, t)
             if s then
                 if f then used[f.name] = true end
+                if pick.key:find("^who%.callback") then pen.calledBack = true end
                 -- half of what reads anywhere waits for that friend's
                 -- first words in the tale, so it is not always the opening
                 if f and pick.anywhere and speaks[f.name] and not f.comp and pen.Roll(2) == 1 then
@@ -472,7 +523,7 @@ function Pe.Intro(pen, read)
             end
         end
     end
-    if want == 0 then Note(pen, "intro: none this time") end
+    if want == 0 and #out == 0 then Note(pen, "intro: none this time") end
     if #out == 0 then return nil end
     return table.concat(out, " ")
 end
@@ -494,7 +545,11 @@ end
 -- history ("He had asked the way in Blackfathom Deeps too."). At most
 -- BEAT_MAX a book, one a person; never about the owner. nil when none.
 -- ---------------------------------------------------------
-local POV = { giveup = true, firstfall = true, ownup = true, forgot = true, joke = true, askway = true, mana = true }
+-- (1.1.0: only what the log shows from their side: a fall watched from
+-- the ground, a healer spent. A feeling or a thought nobody logged, "she
+-- hated letting the others down", "every turn looked the same", is
+-- never written)
+local POV = { firstfall = true, mana = true }
 function Pe.Beat(pen, who, moment)
     local folk = pen.folk
     if not folk or not moment or (pen.beats or 0) >= BEAT_MAX then return nil end
@@ -540,6 +595,34 @@ function Pe.Beat(pen, who, moment)
     return s
 end
 
+-- ---------------------------------------------------------
+-- Pe.LeadIn(pen, who, moment): the few words before a friend's moment,
+-- by what the two are to each other ("It was just like him:"), the
+-- sentence then opening on the moment itself. Once a book; never on a
+-- fall, a mistake or the owner; a stranger only when they are the one
+-- stranger of the party. nil when none.
+-- ---------------------------------------------------------
+local NO_LEAD = { firstfall = true, ownup = true, giveup = true, forgot = true }
+function Pe.LeadIn(pen, who, moment)
+    local folk = pen.folk
+    if not folk or pen.leadIn or (moment and NO_LEAD[moment]) then return nil end
+    local full = pen.P.Full(who)
+    local f = folk.by[full]
+    if not f or full == folk.you then return nil end
+    local kind = f.tag or (f.comp and "companion") or nil
+    if not kind and Pe.Tier(f) == "stranger" then
+        local n = 0
+        for _, o in ipairs(folk.list) do if Pe.Tier(o) == "stranger" then n = n + 1 end end
+        if n == 1 then kind = "stranger" end
+    end
+    if not kind then return nil end
+    local s = pen.Raw("beat.tier." .. kind, Slots(pen, f))
+    if not s then return nil end
+    pen.leadIn = true
+    Note(pen, "lead-in: " .. f.first .. " " .. kind)
+    return s
+end
+
 -- the verb of a line from someone whose tone the player set ("teased",
 -- "grumbled"), every other time at most; nil for the plain verb
 function Pe.ToneVerb(pen, who)
@@ -560,7 +643,38 @@ end
 -- earlier day is introduced from the Companions book (what they are to
 -- the author, their RP title or epithet); someone met that day, a
 -- stranger and the author by how they look ("a tauren shaman").
-function Pe.Appositive(pen, full)
+-- (phase 3 wrap-up, the architect's ruling) How well the book's owner
+-- knows someone, counted by the recorded runs and roads together:
+--   "stranger"  none before (or met today): told by their look;
+--   "met"       one or two before: their look once, and a nod to it;
+--   "familiar"  Pe.FAMILIAR or more, or a saved companion: never
+--               "X was a <race> <class>": told by what they are to the
+--               owner or by the history; the look stays on the cast
+--               line and the person card.
+Pe.FAMILIAR = 3
+Pe.NODS = 2                -- nods to a shared history one opening holds
+function Pe.Tier(f)
+    if not f then return "stranger" end
+    local shared = (f.runs or 0) + (f.roads or 0)
+    if (f.comp and not f.metToday) or shared >= Pe.FAMILIAR then return "familiar" end
+    if shared >= 1 and not f.metToday then return "met" end
+    return "stranger"
+end
+
+-- a familiar face in the words of the history: where they met, the
+-- roads shared, or that the owner keeps them among the companions
+local function Known(pen, f)
+    local W = pen.W
+    local t = Slots(pen, f)
+    t.owner = First(pen.P.you)
+    local shared = (f.runs or 0) + (f.roads or 0)
+    local key = (f.metZone and "met") or (shared >= Pe.FAMILIAR and "many") or (shared >= 1 and "before") or "comp"
+    t.place = f.metZone and W.Place(f.metZone) or nil
+    f.knownKey = key
+    return pen.Raw("appos.known." .. key, t), "known"
+end
+
+function Pe.Appositive(pen, full, cast)
     local P, W = pen.P, pen.W
     full = P.Full(full)
     local f = pen.folk and pen.folk.by[full]
@@ -574,6 +688,8 @@ function Pe.Appositive(pen, full)
         local phrase = top and W.lines["appos.trait." .. top] and pen.Raw("appos.trait." .. top, Slots(pen, f))
         if phrase then return phrase, "trait" end
     end
+    -- (cast: the cast line of the back cover keeps the look)
+    if f and not cast and Pe.Tier(f) == "familiar" then return Known(pen, f) end
     local looks = (f and f.looks) or Looks(P.by[full])
     if looks then return looks, "looks" end
     return nil
@@ -583,7 +699,7 @@ end
 -- verb follows it ("Oshan laughed."), never inside a list or after "of"
 local function GoodSpot(text, a, b)
     -- (the opening's place for introduction lines is no word)
-    -- (1.0.4: nor are the marks the sentences of a paragraph carry)
+    -- (1.1.0: nor are the marks the sentences of a paragraph carry)
     local before, after = text:sub(1, a - 1):gsub("[\1-\4]", ""), text:sub(b + 1)
     -- (1.0: or at the end of a sentence, "Then came Booms Baby.")
     if after:find("^[%.!]") and before:find("%a%s+$") and not before:find("[%.!%?:;]%s+$") then return "end" end
@@ -641,7 +757,12 @@ function Pe.Introduce(pen, out, paras)
             end
             if not done then
                 local name = pen.Ink(hex, full)
-                if named then extra[#extra + 1] = pen.Line("intro.was", { name = name, who = appos })
+                local f = pen.folk and pen.folk.by[P.Full(full)]
+                if named and f and f.apposKind == "known" then
+                    -- (a familiar face is never "X was a <race> <class>")
+                    extra[#extra + 1] = pen.Line("intro.known." .. (f.knownKey or "comp"),
+                        { name = name, owner = First(P.you), place = f.metZone and pen.W.Place(f.metZone) or nil })
+                elseif named then extra[#extra + 1] = pen.Line("intro.was", { name = name, who = appos })
                 else unseen[#unseen + 1] = { name = name, who = appos } end
                 Note(pen, "intro line: " .. First(full))
             else

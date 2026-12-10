@@ -25,7 +25,7 @@ function UI.UpdateOverrideBindings()
     end
 end
 
--- 1.0.4: the keys players put on the RPCHRONICLER_* actions were dropped
+-- 1.1.0: the keys players put on the RPCHRONICLER_* actions were dropped
 -- when the actions became RETOLD_* (1.0.3). Once, out of combat: for each
 -- action with no key yet, whatever key the old name still has is put on
 -- the new one. If the game no longer knows the old names this finds
@@ -119,14 +119,17 @@ function UI.OpenFeedback()
         "|cffb0bac5Ideas and bugs go in an issue on the public feedback page on GitHub (copy the link). " ..
         "For a bug, paste the bug report into it (it holds no chat).|r",
         "Feedback", function()
-            UI.AskLineCopy("|cffffd100Feedback link|r", ns.FEEDBACK_URL)
+            UI.AskLineCopy("|cffffd100Feedback link|r", ns.FEEDBACK_URL, {
+                line = "Real adventures help the built-in writer most: you choose which and paste them yourself.",
+                label = "Share books",
+                fn = function() UI.OpenSendBooks() end,
+            })
         end,
         "Copy bug report", function()
             UI.ShowCopyBox("|cffffd100Bug report|r",
                 "|cffb0bac5Selected. Press Ctrl+C and paste it into your issue on GitHub.|r",
                 ns.BuildDebugReport())
         end,
-        "Share books", function() UI.OpenSendBooks() end,
         "Close", nil)
 end
 
@@ -627,9 +630,8 @@ end
 -- =========================================================
 -- Slash commands
 -- =========================================================
--- /retold and /inkember always; /ink too unless another addon already took it
+-- /retold always; /ink too unless another addon already took it
 SLASH_RETOLD1 = "/retold"
-SLASH_RETOLD2 = "/inkember"
 do
     local taken = false
     for key in pairs(SlashCmdList or {}) do
@@ -638,7 +640,7 @@ do
             if type(cmd) == "string" and cmd:lower() == "/ink" then taken = true end
         end
     end
-    if not taken then SLASH_RETOLD3 = "/ink" end
+    if not taken then SLASH_RETOLD2 = "/ink" end
 end
 -- 1.0: one entry per command (its words and what it does), in place of
 -- a long if-chain; a word that is no command opens the window on it
@@ -664,8 +666,15 @@ local COMMANDS = {
     { { "adventures", "runs" }, function() Retold_Open("", "ADVENTURES") end },
     { { "start" }, function() Retold_StartRun() end },
     { { "book", "stories" }, function() UI.OpenStoryBook() end },
+    -- 1.1.0: one memory from your old books now (Options > Notifications > Memories has the same)
+    { { "memory", "memories" }, function() if UI.recall then UI.recall.Preview() end end },
+    -- (if a chat link does not answer: the book of the last memory the chat line showed)
+    { { "memory book" }, function() if UI.recall then UI.recall.OpenChat() end end },
+    -- 1.1.0: the one player-facing way back is /retold welcome (Options > About
+    -- has the same button); setup, privacy, firstrun and newplayer stay as quiet aliases
+    { { "welcome" }, function() UI.ShowWelcome() end },
     { { "setup", "privacy" }, function() UI.OpenSetup(true) end },
-    -- the whole first run again, from the sealed letter
+    -- the whole first run again, from the welcome card
     { { "firstrun", "newplayer" }, function() ns.ResetFirstRun() UI.OpenSetup(false) end },
     { { "wipe" }, function()
         UI.ShowPrompt("|cffff6b6bDelete ALL Retold data?|r\nEvery recording, story, companion and setting is removed, then the UI reloads. This cannot be undone.",
@@ -683,119 +692,6 @@ local COMMANDS = {
         Say("Verbose debug log " .. (ns.debugVerbose and "on until you log out." or "off."))
     end },
     { { "debug clear" }, function() ns.ClearDebugData() Say("Debug log and saved error reports cleared.") end },
-    -- 1.1: export the auto-capture decision ledger (counts only, no chat)
-    { { "audit" }, function()
-        local text = ns.BuildCaptureAuditText and ns.BuildCaptureAuditText() or "No audit data."
-        if UI.ShowCopyBox then
-            UI.ShowCopyBox("|cffffd100Retold auto-capture audit|r",
-                "|cffb0bac5Select All, Ctrl+C, and share to review save/skip thresholds. It holds no chat.|r",
-                text)
-        else
-            local n = 0
-            for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-                n = n + 1
-                if n > 16 then break end
-                print(line)
-            end
-        end
-    end },
-    -- 1.1: test-build-only preview commands (only active in A builds)
-    { { "news", "whatsnew" }, function()
-        if UI.ShowNews then UI.ShowNews(true) end
-    end, testOnly = true },
-    -- 1.1: safe sample of the bookWritten parchment toast
-    { { "simtoast" }, function()
-        local st = (ns.GetStories and ns.GetStories() or {})[1]
-        local run = st and ns.StoryRun and ns.StoryRun(st) or { kind = "dungeon", wipes = 1 }
-        local title = st and ns.StripColors((ns.GetBookInfo and ns.GetBookInfo(st) and ns.GetBookInfo(st).name) or st.title or "Sample Adventure") or "The Caverns of Dusk"
-        local say = ns.BookWrittenSay and ns.BookWrittenSay(run, title)
-            or ("|cffeceff1" .. title .. "|r earned its binding, and now stands on your shelf.")
-        ns.Tell({ kind = "bookWritten", secs = 10,
-            say = say,
-            buttons = {
-                { label = "Open it", fn = function()
-                    local newest = (ns.GetStories and ns.GetStories() or {})[1]
-                    if newest then ns.Notify("openBook", newest.id)
-                    else Say("Test toast: no saved story to open yet.") end
-                end },
-                { label = "Tell it richer", fn = function()
-                    local newest = (ns.GetStories and ns.GetStories() or {})[1]
-                    local r = (newest and ns.StoryRun and ns.StoryRun(newest)) or (ns.MyRuns and ns.MyRuns()[1])
-                    if r then ns.Notify("tellRicher", r.id)
-                    else Say("Test toast: no saved run to tell richer yet.") end
-                end },
-                { label = "Forget", fn = function()
-                    print("|cffffd100Retold|r (Test toast) Forgot nothing - your stories are safe.")
-                end },
-            } })
-    end, testOnly = true },
-    -- 1.1: end-to-end simulation of a completed dungeon or party outing
-    { { "simdungeon" }, function()
-        ns.EnsureDB()
-        UI._simSeq = (UI._simSeq or 0) + 1
-        local now = time()
-        local me = (ns.Me and ns.Me()) or (ns.PlayerName and ns.PlayerName()) or "Adventurer"
-        local run = {
-            id = "sim_dng_" .. tostring(now) .. "_" .. tostring(UI._simSeq),
-            kind = "dungeon", isAuto = true, origin = "door", capture = "pending", isSimulated = true, addonVersion = ns.VERSION,
-            title = "The Deadmines", instanceName = "The Deadmines", instanceID = 36, zone = "Westfall",
-            char = me, startTime = now - 1440, endTime = now, duration = 1440,
-            startDate = (date and date("%Y-%m-%d %H:%M", now - 1440)) or "2026-12-06 20:00",
-            bossKills = { "Rhahk'Zor", "Edwin VanCleef" }, wipes = 1, deaths = 1,
-            keyLoot = { { plain = "[Cruel Barb]", q = 3, looter = me } },
-            participants = {
-                { name = me },
-                { name = "Thal Ironfist", class = "Warrior", classFile = "WARRIOR", role = "TANK" },
-                { name = "Mira Dawnsong", class = "Priest", classFile = "PRIEST", role = "HEALER" },
-            },
-            fullTimeline = {
-                "[20:00:00] Adventure began in The Deadmines",
-                "[20:05:00] [BOSS ENGAGED] Rhahk'Zor",
-                "[20:06:10] [BOSS KILL] Rhahk'Zor after 1:10",
-                "[20:12:00] [SAVED] " .. me .. " pulled back from 4% HP by Mira Dawnsong's Flash Heal, fighting Edwin VanCleef",
-                "[20:14:00] [Party] Thal Ironfist: Hold the deck, VanCleef is nearly down!",
-                "[20:18:00] [BOSS ENGAGED] Edwin VanCleef",
-                "[20:20:30] [BOSS KILL] Edwin VanCleef after 2:30",
-                "[20:20:40] [LOOT] " .. me .. " received [Cruel Barb] (rare, from Edwin VanCleef)",
-                "[20:22:00] [Party] Mira Dawnsong: Well fought, friends.",
-                "[20:24:00] Adventure ended (Left Instance)",
-            },
-        }
-        table.insert(RetoldDB.adventures, 1, run)
-        local res = ns.BookForEndedRun and ns.BookForEndedRun(run) or nil
-        pcall(UI.RefreshRunViews)
-        Say("Simulated dungeon run (" .. tostring(res or "skipped") .. "): use Forget on the note to clean it up.")
-    end, testOnly = true },
-    { { "simparty" }, function()
-        ns.EnsureDB()
-        UI._simSeq = (UI._simSeq or 0) + 1
-        local now = time()
-        local me = (ns.Me and ns.Me()) or (ns.PlayerName and ns.PlayerName()) or "Adventurer"
-        local run = {
-            id = "sim_pty_" .. tostring(now) .. "_" .. tostring(UI._simSeq),
-            kind = "world", isAuto = true, autoParty = true, origin = "party", capture = "pending", isSimulated = true, addonVersion = ns.VERSION,
-            title = "Westfall", zone = "Westfall",
-            char = me, startTime = now - 720, endTime = now, duration = 720,
-            startDate = (date and date("%Y-%m-%d %H:%M", now - 720)) or "2026-12-06 20:00",
-            foesDefeated = 10,
-            participants = {
-                { name = me },
-                { name = "Thal Ironfist", class = "Warrior", classFile = "WARRIOR" },
-            },
-            fullTimeline = {
-                "[20:00:00] Adventure began in Westfall",
-                "[20:02:00] [Party] Thal Ironfist: Watch the ridge ahead, Defias by the watchtower.",
-                "[20:04:00] [FIGHT] vs Defias Trapper, Defias Pillager (28s) - defeated",
-                "[20:08:00] [FIGHTS] 8x Defias Knuckleduster (20:05-20:08) - all defeated",
-                "[20:10:00] [Party] " .. me .. ": Ten of them down, the road to Sentinel Hill is clear.",
-                "[20:12:00] Adventure ended (Party Ended)",
-            },
-        }
-        table.insert(RetoldDB.adventures, 1, run)
-        local res = ns.BookForEndedRun and ns.BookForEndedRun(run) or nil
-        pcall(UI.RefreshRunViews)
-        Say("Simulated 12m party outing (" .. tostring(res or "skipped") .. "): use Forget on the note to clean it up.")
-    end, testOnly = true },
     -- 0.8.1 part 8: the way of the run that records, else the last one
     { { "map", "way" }, function() UI.OpenWay(ns.GetActiveAdventure() or ns.MyRuns()[1]) end },
     { { "pause", "resume" }, Pause },
@@ -816,9 +712,12 @@ SlashCmdList["RETOLD"] = function(msg)
     local trimmed = (msg or ""):match("^%s*(.-)%s*$")
     local low = trimmed:lower()
     local entry = BY_WORDS[low]
-    if entry and (not entry.testOnly or (ns.IsTestBuild and ns.IsTestBuild())) then
-        return entry[2](low)
-    end
+    if entry then return entry[2](low) end
+    -- 1.1.0: the tester commands (/retold test lists them) live only in
+    -- UI_TestCommands.lua, which a release never holds or loads
+    local test = UI.testCommands
+    local fn = test and ns.IsTestBuild and ns.IsTestBuild() and test.Find(low, trimmed)
+    if fn then return fn() end
     if low:match("^mark") or low:match("^note") then
         -- 0.8.3: a mark keeps the last half minute; words after it are
         -- your own, kept with it (/ink note is the same)

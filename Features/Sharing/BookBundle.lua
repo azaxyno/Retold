@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- Share my books for research (1.0.4). The player ticks adventures and
+-- Share my books for research (1.1.0). The player ticks adventures and
 -- copies them as plain text, then pastes it themselves (for example into
 -- an issue on the public feedback page). Nothing is sent: Retold has no
 -- internet access and this file only builds text on demand. Nothing is
@@ -309,7 +309,8 @@ local function Pack(piece, cap, out)
     for _, h in ipairs(half) do Pack(h, cap, out) end
 end
 
--- items: picked items; opts.names "swap" (default) or "keep"; opts.pack.
+-- items: picked items; opts.names "swap" (default) or "keep"; opts.pack;
+-- opts.recall adds the memories log (numbers only) as a last block.
 -- Returns the parts (each a ready text), and the names used (for the
 -- preview).
 function B.Build(items, opts)
@@ -321,6 +322,10 @@ function B.Build(items, opts)
     local blocks = {}
     for i, item in ipairs(items) do
         blocks[i] = keep and B.Block(item, i) or ApplyNames(B.Block(item, i), map)
+    end
+    if opts.recall and ns.RecallLogText then
+        local ok, txt = pcall(ns.RecallLogText)
+        if ok and type(txt) == "string" and txt ~= "" then blocks[#blocks + 1] = txt end
     end
     local bodies = {}
     if opts.pack then

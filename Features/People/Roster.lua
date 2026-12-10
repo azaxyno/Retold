@@ -116,6 +116,74 @@ function ns.RunHadCompany(run)
     return false
 end
 
+-- 1.1.0: one name per member. The game gives a member's first name alone
+-- at times (out of sight, inside a dungeon) and the full name a second
+-- later, so "Solbrasa" and "Solbrasa Gnomenator" are one person. A first
+-- name alone becomes the run's full name for it when exactly one member
+-- (or candidate) of the run has that first name; otherwise it is kept.
+local function RosterLists(run)
+    return { type(run.participants) == "table" and run.participants or {},
+             type(run.candidates) == "table" and run.candidates or {} }
+end
+function ns.RunMemberName(name, run)
+    run = run or ns.GetActiveAdventure()
+    if type(name) ~= "string" or name == "" or HasLastName(name) or type(run) ~= "table" then return name end
+    local first, hit, hits = FirstOf(name), nil, 0
+    for _, list in ipairs(RosterLists(run)) do
+        for _, p in ipairs(list) do
+            local n = type(p) == "table" and p.name
+            if type(n) == "string" and n ~= hit and HasLastName(n) and FirstOf(n) == first then hit, hits = n, hits + 1 end
+        end
+    end
+    return hits == 1 and hit or name
+end
+
+-- The run's name for a member found by GUID (live runs only: a finished
+-- run keeps no GUIDs), or nil
+function ns.RunMemberByGuid(guid, run)
+    run = run or ns.GetActiveAdventure()
+    if not guid or type(run) ~= "table" then return nil end
+    for _, list in ipairs(RosterLists(run)) do
+        for _, p in ipairs(list) do
+            if type(p) == "table" and p.guid == guid and type(p.name) == "string" then return p.name end
+        end
+    end
+    return nil
+end
+
+-- A count per name (deathsBy) with a first name alone folded into the
+-- full name it stands for: the one full name in the counts with that first
+-- name, else the run's roster. Read time only: the saved counts stay as
+-- they are, so runs recorded before 1.1.0 read right too. A new table.
+function ns.FoldNameCounts(counts, run)
+    local out, firsts = {}, {}
+    if type(counts) ~= "table" then return out end
+    for who in pairs(counts) do
+        if type(who) == "string" and HasLastName(who) then
+            local f = FirstOf(who)
+            firsts[f] = (firsts[f] == nil) and who or false -- false: two full names share it
+        end
+    end
+    for who, n in pairs(counts) do
+        local to = who
+        if type(who) == "string" and not HasLastName(who) then
+            local f = firsts[FirstOf(who)]
+            if f then to = f elseif f == nil then to = ns.RunMemberName(who, type(run) == "table" and run or {}) end
+        end
+        out[to] = (out[to] or 0) + (tonumber(n) or 0)
+    end
+    return out
+end
+
+-- 1.1.0: a feature may keep some people off a run's roster and look at it
+-- again after every sync (a raid names only the inner circle, and counts the
+-- rest). ns.RegisterRosterHook{ skip = fn(unit, name, guid, run) -> true to
+-- leave that person out, done = fn(run) }.
+local rosterHooks = {}
+function ns.RegisterRosterHook(def)
+    if type(def) == "table" then rosterHooks[#rosterHooks + 1] = def end
+end
+
 function ns.SyncAdventureRoster()
     local activeRun = ns.GetActiveAdventure()
     if not activeRun or activeRun.paused then return end
@@ -130,6 +198,14 @@ function ns.SyncAdventureRoster()
         local fullName = ns.GetUnitFullName(unit) or ns.StripRealm(UnitName(unit))
         if not fullName or fullName == "" then return end
         local guid = UnitGUID and ns.SafeStr(UnitGUID(unit)) or nil
+        if unit ~= "player" then
+            for _, h in ipairs(rosterHooks) do
+                if h.skip then
+                    local ok, left = pcall(h.skip, unit, fullName, guid, run)
+                    if ok and left then return end
+                end
+            end
+        end
 
         local p = FindMember(run.participants, guid, fullName)
         if not p then
@@ -227,6 +303,12 @@ function ns.SyncAdventureRoster()
             end
         end
     end
+    for _, h in ipairs(rosterHooks) do
+        if h.done then
+            local ok, err = pcall(h.done, run)
+            if not ok then ns.Debug("error", "roster hook: " .. tostring(err)) end
+        end
+    end
 end
 
 -- Run end: closes the clocks, drops members who were in the group under
@@ -315,7 +397,8 @@ function ns.LearnLooks(unit)
 end
 
 local function FinishRoster(run)
-    local now = time()
+    -- (a cut-short run closed at a later login counts time up to its own end)
+    local now = (ns.RunClosingAt and ns.RunClosingAt()) or time()
     local kept = {}
     for _, p in ipairs(run.participants or {}) do
         CountGroupTime(p, now, false)

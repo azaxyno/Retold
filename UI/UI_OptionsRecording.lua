@@ -19,12 +19,15 @@ do
     local p = NewPage("RECORDING", "Recording")
     local rows, y = SettingRows(p, -24, {
         { key = "instanceRecord", label = "Dungeons",
-          names = { ASK = "Ask on entry", AUTO = "Always record", OFF = "Never" },
-          tip = "Always record (default): a dungeon run starts by itself when you enter and ends when you leave. Ask on entry: entering a dungeon asks first. Never: you start every run yourself. Raids: coming soon (TBA)." },
+          names = { AUTO = "Always record", OFF = "Never" },
+          tip = "Always record (default): a dungeon run starts by itself when you enter and ends when you leave. Never: you start every run yourself." },
+        { key = "raidRecord", label = "Raids (Alpha)",
+          names = { AUTO = "Always record", OFF = "Never" },
+          tip = "Always record (default): a raid night starts by itself at the door and ends when you leave, one book for the night. It names the people close to you (companions, friends, your party, whoever whispered to you or saved you) and keeps the rest of the raid as a headcount only: never named, never remembered. Never: you start a raid yourself. Raids are in Alpha: the pages may shift as the raids are learned." },
         { key = "partyGear", label = "Record party gear",
-          tip = "On (default): while a run records, Retold inspects each party member once, out of combat and in range, like the game's own Inspect, and keeps the gear they wore with the run (on your PC only). Their character window then lists it and their model wears it. Off: nobody is inspected." },
+          tip = "On (default): while a run records, Retold inspects each party member once, out of combat and in range, like the game's own Inspect, and keeps the gear they wore with the run (on your PC only). Their character window then lists it and their model wears it, and a friend's find that makes their armor set whole by that gear is told in the book (never a second inspect). Off: nobody is inspected." },
         { key = "keepRoad", label = "Keep my road",
-          tip = "On (default): each time one of your characters grows a level, Retold keeps a short note of it, also while nothing records: the level, when and where, who was in your group, what it came right after, and how you looked. For the companions you added it keeps the level the game shows for them in your group, your friends list or your guild list (only the level and the day). It is the Road in your Journal and the stars on the map. On your PC only. Off: nothing new is kept." },
+          tip = "On (default): each time one of your characters grows a level, Retold keeps a short note of it, also while nothing records: the level, when and where, who was in your group, what it came right after, and how you looked. For the companions you added it keeps the level the game shows for them in your group, your friends list or your guild list (only the level and the day). It is the Road in your Journal and the stars on the map. It also keeps since when a piece of each of your armor sets was missing, and when the set was made whole (a keepsake on the study's mantel). On your PC only. Off: nothing new is kept." },
         -- (0.8.3: "Record the way" is on the Map page, UI_OptionsMap.lua)
         -- (0.8.1: no "Detailed combat log" row while that switch is retired,
         -- Features/Fights/CombatLog.lua: Forever blocks the combat log)
@@ -120,16 +123,22 @@ do
         { key = "taleFont", label = "Tale type", names = { BOOK = "The book's", GAME = "The game's" },
           tip = "The book's (default): the tale is set in the book's own type. The game's: in the game's plain type, as in the Journal, if it reads easier for you. Only the tale's left page.",
           after = function() if UI.RelayTale then UI.RelayTale() end end },
+        { key = "taleHighlight", label = "Scene highlight", names = { WASH = "Soft wash", BAR = "Thin edge", NONE = "None" },
+          tip = "How the scene being read is marked on the left page. Soft wash (default): a light warm tint behind it. Thin edge: a thin red line at its left, no tint. None: nothing is marked. The page's size never changes.",
+          after = function() if UI.RelayTale then UI.RelayTale() end end },
     })
     local head = Note(p, "", 0, (y or -90) - 12)
-    local taleRefresh, gridEnd, checks = CheckGrid(p, (y or -90) - 50, ns.TALE_ROWS, function() return RetoldDB.taleRows end, "RetoldOptTale_", 200)
+    local taleRefresh, gridEnd, checks = CheckGrid(p, (y or -90) - 50, ns.TaleRowsOf(false), function() return RetoldDB.taleRows end, "RetoldOptTale_", 200)
     local said = Note(p, "", 0, (gridEnd or -250) - 10)
+    -- (1.1.0) the endgame highlights: on shows them first when they hold, off never shows them
+    Note(p, "|cffd8dee9Endgame highlights|r |cff8f9ba8(shown first on page two when they hold; untick one to never show it)|r", 0, (gridEnd or -250) - 34)
+    local endRefresh = CheckGrid(p, (gridEnd or -250) - 54, ns.TaleRowsOf(true), function() return RetoldDB.taleRows end, "RetoldOptTaleEnd_", 200)
     -- (the rest grey out once enough are chosen; a chosen one can always go)
     local function Cap()
         local n = 0
-        for _, d in ipairs(ns.TALE_ROWS) do if ns.TaleRowOn(d.key) then n = n + 1 end end
+        for _, d in ipairs(ns.TaleRowsOf(false)) do if ns.TaleRowOn(d.key) then n = n + 1 end end
         local full = n >= ns.TALE_ROWS_PICK
-        for _, d in ipairs(ns.TALE_ROWS) do
+        for _, d in ipairs(ns.TaleRowsOf(false)) do
             local cb = checks[d.key]
             local on = ns.TaleRowOn(d.key)
             if full and not on then cb:Disable() else cb:Enable() end
@@ -143,6 +152,7 @@ do
     O.refresh.TALE = function()
         rows()
         taleRefresh()
+        endRefresh()
         Cap()
     end
 end

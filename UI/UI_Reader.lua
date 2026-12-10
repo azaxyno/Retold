@@ -392,6 +392,9 @@ function RD.Show(pose)
     pose = pose or RD.DEFAULT
     -- (1.0: the player can leave the chair empty, Options > Reading by the fire)
     if ns.Get("readerShown") == false and not pose.test then
+        ns.Debug("ui", "armchair reader: left empty (readerShown off, race "
+            .. tostring(UnitRace and select(3, UnitRace("player"))) .. ", saved "
+            .. tostring(RetoldDB and RetoldDB.readerShown) .. ")")
         RD.Hide()
         return false
     end

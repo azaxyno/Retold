@@ -32,7 +32,7 @@ ns.RP_FIELD_MAX = 120      -- title, currently, age and the like
 ns.RP_NOTES_MAX = 300      -- your own Total RP 3 notes on someone
 
 function ns.RpProfilesOn()
-    return ns.Get("readRpProfiles") ~= false
+    return ns.Get("readRpProfiles") ~= false and not ns.Dormant()
 end
 
 -- ---------------------------------------------------------

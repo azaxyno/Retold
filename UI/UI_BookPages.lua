@@ -373,7 +373,9 @@ function K.AddStory(pages, st, index, total)
     -- own, facing the title page (it is filled in once the chapters' pages
     -- are known)
     local contents
-    if #chapters > 0 then
+    -- (1.1.0: not in the example book: the welcome opens it at the party
+    -- facing Chapter 1)
+    if #chapters > 0 and not st.noContents then
         contents = { items = {}, storyId = st.id, contentsPage = true }
         table.insert(pages, contents)
     end
@@ -446,10 +448,22 @@ function K.AddStory(pages, st, index, total)
                 local gap = qi < #parts and SPACING or PARA_GAP
                 -- 0.8.1: a large first letter opens each chapter
                 if pi == 1 and qi == 1 and not font and K.DropCap then t, cy = K.DropCap(cur, t, cy, H, lineH) end
+                -- (1.1.0: words that lead into what is said keep their last
+                -- line on the page where the saying starts)
+                local keep = not font and parts[qi + 1] and parts[qi + 1].spoken
                 while t and guard < 50 do
                     guard = guard + 1
                     local h = K.Measure(t, nil, font)
-                    if cy + h <= H or cy == 0 and h > H and K.SplitToFit(t, H, nil, font) == nil then
+                    if keep and cy > 0 and cy + h <= H and cy + h + gap + lineH > H then
+                        -- (under three lines it moves whole: never one alone)
+                        local head, tail
+                        if h >= lineH * 3 - 1 then head, tail = K.SplitToFit(t, h - lineH - 1, nil, font) end
+                        if head and tail then
+                            Add(cur, { type = "text", text = head, font = font, y = cy, h = K.Measure(head, nil, font) })
+                            t = tail
+                        end
+                        NewPage()
+                    elseif cy + h <= H or cy == 0 and h > H and K.SplitToFit(t, H, nil, font) == nil then
                         Add(cur, { type = "text", text = t, font = font, y = cy, h = h })
                         cy = cy + h + gap
                         t = nil

@@ -111,6 +111,12 @@ end
 
 function ns.ParseStoryMeta(text)
     local meta = { chapters = {} }
+    -- (a telling's short tale stands after the footer: read the book without
+    -- it, or the footer is no longer among the last lines)
+    if type(text) == "string" and ns.TakeShortTale and text:lower():find("short tale:", 1, true) then
+        local ok, body = pcall(ns.TakeShortTale, ns.NormalizeStoryText(text))
+        if ok and type(body) == "string" and body ~= "" then text = body end
+    end
     local plain = ns.StripColors(ns.NormalizeStoryText(text or ""))
     plain = plain:gsub("|T.-|t", ""):gsub("|A.-|a", "")
     local lines = {}

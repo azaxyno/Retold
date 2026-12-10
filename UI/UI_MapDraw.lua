@@ -108,9 +108,18 @@ function Mp.MakeStage(parent)
     over:SetFrameLevel((canvas:GetFrameLevel() or 1) + 8)
     local rb = CreateFrame("Button", nil, over)
     Mp.ribbon = rb
+    -- (1.1.0: in three pieces, so a long name widens only the flat middle
+    -- and the curls keep their shape: rb.tex is the middle, stretched)
+    local cut = Mp.RIBBON_CUT
+    rb.capL = rb:CreateTexture(nil, "ARTWORK")
+    rb.capL:SetTexture(A.FOLDER .. A.kit.ribbon)
+    rb.capL:SetTexCoord(0, cut[1], 0, 1)
+    rb.capR = rb:CreateTexture(nil, "ARTWORK")
+    rb.capR:SetTexture(A.FOLDER .. A.kit.ribbon)
+    rb.capR:SetTexCoord(cut[2], 1, 0, 1)
     rb.tex = rb:CreateTexture(nil, "ARTWORK")
-    rb.tex:SetAllPoints(rb)
     rb.tex:SetTexture(A.FOLDER .. A.kit.ribbon)
+    rb.tex:SetTexCoord(cut[1], cut[2], 0, 1)
     rb.text = Text(rb, "title", 17)
     rb.text:SetPoint("CENTER", 0, 1)
     rb.text:SetJustifyH("CENTER")
@@ -610,66 +619,6 @@ local function Hide(list)
     for _, o in ipairs(list) do o:Hide() end
 end
 
--- 0.8.3: the ribbon fits its name. Its art is flat only in the middle
--- (RIBBON_FLAT of its width; the curls take the rest), and the name stays
--- on that. A long name first makes the ribbon wider (the large map: up to
--- RIBBON_GROW times its usual width; the small one: nearly the page's
--- width), then is set in smaller type, and only then cut short.
-Mp.RIBBON_FLAT, Mp.RIBBON_GROW = 0.53, 1.15
-function Mp.FitRibbon()
-    local rb, small = Mp.ribbon, Mp.stageSmall
-    local fs = rb.text
-    local w = Mp.stage:GetWidth() or 860
-    local base = min(w * (small and 0.64 or 0.46), small and 200 or 360)
-    local most = small and max(base, w * 0.92) or base * Mp.RIBBON_GROW
-    local size, least = small and 10 or 15, small and 8 or 12
-    -- the name's width on one line, with a little air at each end
-    local function Need()
-        UI.BookFont(fs, "title", size)
-        local ok, tw = pcall(fs.GetUnboundedStringWidth or fs.GetStringWidth, fs)
-        return ((ok and tonumber(tw)) or 0) + size * 0.8
-    end
-    fs:SetWidth(0)
-    local need = Need()
-    local rw = max(base, min(most, need / Mp.RIBBON_FLAT))
-    while need > rw * Mp.RIBBON_FLAT and size > least do
-        size = size - 1
-        need = Need()
-    end
-    rb:SetSize(rw, rw * 0.25)
-    fs:SetWidth(rw * Mp.RIBBON_FLAT)
-    Mp.ribbonFit = { w = rw, size = size, need = need, base = base }
-    return rw, size
-end
-
--- The ribbon with the name lies where the drawing leaves room: top
--- middle, else a top corner, else the bottom (the north pointer keeps
--- the bottom right)
-Mp.RIBBON_AT = {
-    { "TOP", 0.5, 0.09 }, { "TOPRIGHT", 0.76, 0.09 }, { "TOPLEFT", 0.24, 0.09 }, { "BOTTOM", 0.5, 0.91 }, { "BOTTOMLEFT", 0.24, 0.91 },
-}
-function Mp.PlaceRibbon(busy)
-    local rb = Mp.ribbon
-    if busy then
-        local best, bn
-        for _, c in ipairs(Mp.RIBBON_AT) do
-            local n = 0
-            for _, p in ipairs(busy) do
-                if abs(p.x - c[2]) < 0.23 and abs(p.y - c[3]) < 0.085 then n = n + 1 end
-            end
-            if not bn or n < bn then best, bn = c, n end
-            if n == 0 then break end
-        end
-        Mp.ribbonAt = best
-    end
-    local c = Mp.ribbonAt or Mp.RIBBON_AT[1]
-    local e = (Mp.stage:GetWidth() or 860) * Mp.EDGE
-    rb:ClearAllPoints()
-    local left, right = c[1]:find("LEFT"), c[1]:find("RIGHT")
-    rb:SetPoint(c[1], Mp.stage, c[1], left and (e + 26) or right and -(e + 26) or 0, c[1]:find("TOP") and -e * 0.5 or e * 0.5)
-    return c
-end
-
 -- Margin drawings go in corners nothing else uses
 local function Margins(tab, busy)
     local canvas = Mp.canvas
@@ -751,6 +700,16 @@ function Mp.DrawTab(tab)
     local file = (tab.kind == "floor" and tab.fl.file) or (tab.kind == "zone" and tab.zone.file) or nil
     canvas.art:SetShown(file ~= nil)
     if file then canvas.art:SetTexture(A.FOLDER .. file) end
+    -- 1.1.0: a floor's drawing holds only its halls and sits on its own
+    -- part of the page (every place stays in thousandths of the page)
+    canvas.art:ClearAllPoints()
+    if tab.kind == "floor" and A.ArtBox then
+        local l, t, w, h = A.ArtBox(tab.fl)
+        canvas.art:SetPoint("TOPLEFT", canvas, "TOPLEFT", l * BASE_W, -t * BASE_H)
+        canvas.art:SetSize(max(1, w * BASE_W), max(1, h * BASE_H))
+    else
+        canvas.art:SetAllPoints(canvas)
+    end
     local wash = tab.kind == "zone" and tab.zone.wash or nil
     canvas.wash:SetShown(wash ~= nil)
     if wash then canvas.wash:SetTexture(A.FOLDER .. wash) end

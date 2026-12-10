@@ -6,7 +6,7 @@ labels: bug
 ---
 
 **Retold version**
-<!-- Shown at login and in Options, for example 1.0.4 -->
+<!-- Shown at login and in Options, for example 1.1.0 -->
 
 **WoW client and version**
 <!-- For example: WoW: Forever 1.60.1 -->

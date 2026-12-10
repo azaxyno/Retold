@@ -7,7 +7,8 @@
 -- here and its sentences in NarratorWords.lua, not new code.
 --  * kinds: one-word answers and throwaway lines, by what they mean
 --  * laugh, filler, smiley: what a quote is cleaned of
---  * swear: never printed; a sentence with one is left out of a quote
+--  * (1.1.0: there is no swear list. What a player said is never
+--    filtered, bleeped or left out for its language.)
 --  * chatspeak, apostrophe: shorthand written out for a retelling, and
 --    the missing apostrophes a quote gets back
 --  * report: how "I forgot my keys" becomes "she had forgotten her keys"
@@ -56,7 +57,7 @@ L.kinds = {
     noise = Set("a an i im i'm oh ah o uh um er erm so and or but the well a= x d p one all guys everyone folks team ppl then too"),
 }
 -- A line made only of these is a laugh
-L.laugh = Set("lol lol! lmao lmfao rofl haha hahaha hahah ahaha ahah hehe hehehe hihi xd xdd xddd kek kekw lul lulz lolol lel jaja jajaja")
+L.laugh = Set("lol lol! lmao lmfao rofl haha hahaha hahah ahaha ahah ahahha ahahah ahahaha hahaa hahah hehe hehehe hihi xd xdd xddd kek kekw lul lulz lolol lel jaja jajaja")
 L.laughInside = { "%f[%a]lol%f[%A]", "haha", "hehe", "%f[%a]xd+%f[%A]", "%f[%a]lmao%f[%A]", "%f[%a]rofl%f[%A]", "jaja" }
 -- Small words a quote loses at its start and at its end
 L.fillerLead = Set("eh ah oh uh um er erm hm hmm lol lmao haha hehe xd ok okay ow")
@@ -64,13 +65,60 @@ L.fillerTail = Set("lol lmao haha hehe xd rofl hahaha")
 -- Smileys and marks a quote loses
 L.smiley = { ":%-?[%)%(DPpoO/\\|%]%[3]+", ";%-?[%)%(DPp]+", ":'%-?[%)%(]", "%f[%w][xX][dD]+%f[%W]", "%^%^+", "%._%.", "o_o", "O_O", "%-_%-", ">_<", "<3", "%f[%w][oO]/%f[%W]", "\\[oO]%f[%W]", ":[%*%$%@]", "=%)", "=D", "=%(" }
 
+-- 1.1.0: what a line may name as the start of the trouble ("pulled by
+-- pet") and how the book calls it. The book never says whose it was:
+-- the line did not. In character these already read as the world's own
+-- words (a pet, a foe that ran, guards on their round).
+L.cause = { pet = "a pet", pets = "a pet", runner = "a foe that ran", runners = "foes that ran",
+    pat = "a patrol", patrol = "a patrol", pats = "a patrol", patrols = "a patrol" }
+L.causePet = { pet = true, pets = true }
+
 -- =========================================================
--- Never printed. A sentence with one of these is left out of a quote,
--- and a line that is only this is told as "cursed" or left out. Whole
--- words, lowercase; the stems catch the longer forms ("fucking").
+-- 1.1.0: what one voice keeps doing through a run (NarratorVoices.lua),
+-- one entry per kind, in the order a tie is settled:
+--   orders  a line that opens on an order ("follow", "stack here")
+--   acts    what NarratorSpeech.lua read the line as
+--   cues    words of the line;  phrases: words in a row
+--   floor   how many such lines make a thread
+--   share   of all such lines the party gave (orders only); a tank
+--           needs no share
+--   moments how many spells of the run it was said in (lines three
+--           minutes apart or more are different spells)
+-- Quiet help is never painted as a trait: every kind has a floor.
 -- =========================================================
-L.swear = Set("fuck fucks fuk fck fuq fucked fucker fuckers fucking fuckin fking fkn fk motherfucker mf wtf wth stfu gtfo omfg ffs af lmfao shit shits shitty shite bullshit bs sht crap crappy damn damnit dammit danm damm goddamn goddamnit ass asses arse asshole assholes arsehole dumbass jackass badass bitch bitches bitching bastard bastards dick dicks dickhead cock cocks prick pussy cunt cunts twat wanker wankers tosser piss pissed pissing bollocks bugger slut whore retard retarded tard kys sucks suck sucked")
-L.swearStem = { "fuck", "shit", "bitch", "cunt", "nigg", "fagg" }
+L.voiceMax = 2              -- threads in one run
+L.voiceGap = 180            -- seconds: lines this far apart are two moments
+L.voiceAnswer = 20          -- seconds: an answer in character right after a thread's last line sets its joke up
+L.voices = {
+    { kind = "leading", orders = true, floor = 5, share = 0.4, tank = true },
+    { kind = "lost", acts = { askway = true }, floor = 3, moments = 2 },
+    { kind = "hurrying", cues = Set("fast faster asap hurry quick quickly"), phrases = { "hurry up", "get moving", "get going" },
+        floor = 3, moments = 2 },
+    { kind = "mana", acts = { mana = true }, cues = Set("mana oom"), floor = 4 },
+}
+-- a line that opens on one of these is an order (after a name or a class
+-- it is spoken to: "priest follow")
+L.voiceOrder = Set("follow stay stack focus pull kill go wait stop come hold spread run kite sheep trap interrupt kick stun taunt stand swim jump dont don't careful watch avoid move attack trust back")
+L.voiceOrderPhrases = { "gonna pull", "going to pull", "will pull", "lets focus", "let's focus" }
+L.voiceAddress = Set("all everyone guys ok okay and then so now please pls")
+-- what a "routine buff request" is about (told as nothing at all)
+L.buffTalk = Set("rebuff rebuffs buff buffs motw gotw int intellect spirit fort fortitude kings")
+-- a question that opens on one of these, answered flatly, is a joke
+L.qaOpen = Set("why how")
+-- words that name nothing by themselves: a quote made of these is no back cover line
+L.vague = Set("skill spell thing things stuff that this it yes no yeah nope okay one ones here there")
+L.qaAnswerLead = Set("cuz because coz cos bc so well it")
+-- 1.1.0: when a retelling would read rough. After one of L.takesThing a
+-- thing is named; a bare word there that is none of L.bareOk (and no
+-- name, no plural, no "-ing") is a dropped article ("get manuscript"),
+-- and the line is quoted as it was said instead of retold.
+L.takesThing = Set("get got gets getting grab grabbed find found finds kill killed loot looted open opened click clicked use used take took bring brought skip skipped pull pulled")
+L.bareOk = Set([[a an the this that these those my your his her its our their some any more less all both each every no not another other
+    it him them us me you he she they we there here up out in on off back away down over through past to for from with at by of and or but
+    one two three four five six seven eight nine ten first last next
+    water mana food drink help time aggro gold loot gear health healing damage threat rest home going ready done lost stuck
+    what where when who why how if so as than too also just only still already again now then soon later
+    everything something anything nothing everyone someone anyone nobody much many most enough rid hold care]])
 -- =========================================================
 -- Shorthand written out, for a retelling ("idr where he was" -> "I don't
 -- remember where he was"). Not used in a quote: a quote keeps its words.
@@ -178,7 +226,10 @@ L.report = {
 -- retelling. "%s" in a pattern is a real space after trimming.
 -- =========================================================
 L.way = { "which way", "what way", "where to", "where now", "right way", "wrong way", "where do we go", "where are we going",
-    "is this the way", "got lost", "am lost", "im lost", "i'm lost", "lost again", "where next", "how to go" }
+    "is this the way", "got lost", "am lost", "im lost", "i'm lost", "lost again", "where next", "how to go",
+    -- (1.1.0: asking where the way is, and how to get out)
+    "where is the way", "where's the way", "wheres the way", "where do w%a* go", "where do w%a* get out", "where to get out",
+    "where is the exit", "where's the exit", "how do we get out" }
 L.direction = Set("left right straight north south east west up down upstairs downstairs back forward ahead")
 L.mana = { "%f[%a]oom%f[%A]", "low mana", "no mana", "out of mana", "need mana", "mana break", "let me drink", "need to drink",
     "need a drink", "drinking", "^mana%s*%??$", "%f[%a]drink%f[%A]", "out of water", "need water" }
@@ -208,8 +259,6 @@ L.leadMood = {
     { mood = "grumble", cues = { "^ugh", "^again", "^not again", "^seriously", "^really%?", "^why ", "^oh no", "^great%.", "^come on", "^typical" } },
     { mood = "cry", cues = { "!$", "!\"?$" } },
 }
--- curses that are only an outcry at the edge of a line: the line keeps its rest
-L.swearEdge = Set("damn damnit dammit danm damm wtf wth ffs omfg crap shit goddamn goddamnit")
 -- class words as people say them, to tell who is spoken to ("shamen do
 -- you have tremor totem?")
 L.class = Map([[warrior=Warrior warr=Warrior war=Warrior paladin=Paladin pala=Paladin pally=Paladin hunter=Hunter hunt=Hunter

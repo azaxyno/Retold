@@ -209,6 +209,12 @@ do
             GameTooltip:SetOwner(owner or UIParent, "ANCHOR_CURSOR")
             GameTooltip:SetText("Told freely", 0.70, 0.08, 0.06)
             GameTooltip:AddLine(ns.TOLD_FREELY_TIP, 1, 1, 1, true)
+            -- (1.1.0: and which numbers, at most 8; a friend's book has none)
+            local st = K.CurrentStory and K.CurrentStory() or nil
+            local free = st and ns.StoryToldFreely and ns.StoryToldFreely(st)
+            for _, e in ipairs(free and free.list or {}) do
+                GameTooltip:AddLine(ns.StripColors(ns.StrayWords(e)), 0.85, 0.80, 0.70, true)
+            end
             GameTooltip:Show()
             return
         end
@@ -278,10 +284,13 @@ function B.OpenBook(open)
     UI.RefreshStoryBook()
 end
 
--- Opening a book from the shelf always opens on the closed cover with the option to read the two-page short tale or the full book.
+-- 1.1.0: opening a book from the shelf opens its Chronicle (the two pages,
+-- or a field note); the "Full book" tab there opens the book. A book with
+-- no tale, or a chronicle of books, opens as a closed book as before.
 function B.OpenFromShelf(open)
     local S = UI.shelf
     if S and S.CloseCloseup then S.CloseCloseup() end
+    if open and open.kind == "story" and UI.OpenChronicle and UI.OpenChronicle(open.id) then return end
     return B.OpenBook and B.OpenBook(open)
 end
 

@@ -123,6 +123,22 @@ function ns.NoteRollChoice(plain)
     C.rollChoices[item] = list
     return true
 end
+-- 1.1.0: whether you chose Need on an item that someone else then won
+-- (a plain fact for the raid's spoils, "contested"; read before
+-- ns.RollSource takes the roll's choices away)
+function ns.SelfNeeded(item, winner)
+    if type(winner) ~= "string" or winner == "" then return false end
+    local list = C.rollChoices[ItemKey(item)]
+    if not list or (GetTime() - list.at) > 180 then return false end
+    local me = {}
+    for _, n in ipairs(SelfNames()) do me[n:lower()] = true end
+    if me[tostring(ns.StripRealm(winner) or winner):lower()] then return false end
+    for _, c in ipairs(list) do
+        if me[tostring(c.who):lower()] and c.choice == "Need" then return true end
+    end
+    return false
+end
+
 -- "won roll", or "won on a Need roll; Mira passed, Thal chose Greed"
 function ns.RollSource(item, winner)
     local key = ItemKey(item)

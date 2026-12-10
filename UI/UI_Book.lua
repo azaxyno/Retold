@@ -227,6 +227,15 @@ local function OpenLink(text)
 end
 K.OpenLink = OpenLink
 
+-- The room the book has: the window under its top bar, less what stands
+-- beside it (K.room, the small map) and what lies under it (K.foot, the
+-- welcome's caption: K.SetFoot)
+function K.AnchorArea()
+    K.area:ClearAllPoints()
+    K.area:SetPoint("TOPLEFT", K.frame, "TOPLEFT", 12 + (K.room or 0), -38)
+    K.area:SetPoint("BOTTOMRIGHT", K.frame, "BOTTOMRIGHT", -12, 12 + (K.foot or 0))
+end
+
 -- (the painted icon button, UI.BookIconButton, is in UI_BookTheme.lua:
 -- the study's pages use it too)
 
@@ -416,9 +425,8 @@ do
     -- (0.8.3: the room the book has: the window under its top bar, less
     -- what stands beside the book, K.SetRoom. The book lies in it, K.PlaceTome)
     local area = CreateFrame("Frame", nil, f)
-    area:SetPoint("TOPLEFT", 12, -38)
-    area:SetPoint("BOTTOMRIGHT", -12, 12)
     K.area = area
+    K.AnchorArea()
     local tome = CreateFrame("Frame", nil, f)
     tome:SetAllPoints(area)
     K.tome = tome
@@ -541,6 +549,16 @@ function K.Edges(at)
     local wr = math.floor(max - (max - E.min) * read + 0.5)
     local l = K.pages[1]
     local r = K.single and l or K.pages[2]
+    -- 1.1.0 (seen in game: a pale grey strip stood on the leather at both
+    -- outer sides of the open book). The ledger paints its own stacked page
+    -- edges, so the extra grey stack drawn beside it is not drawn.
+    if K.ledger then
+        K.edgeL:Hide()
+        K.edgeR:Hide()
+        return
+    end
+    K.edgeL:Show()
+    K.edgeR:Show()
     -- (1.0: beside the ledger, on the leather rim, a little in from its
     -- top and bottom)
     local lo, ro, inset = l, r, 1
@@ -570,21 +588,30 @@ end
 -- A page's shape is the one it has with nothing beside the book.
 -- =========================================================
 function K.Fit()
-    local room = K.room or 0
-    -- (with nothing beside it the book is the room itself)
-    local src = room > 0 and K.area or K.tome
+    local room, foot = K.room or 0, K.foot or 0
+    -- (with nothing beside or under it the book is the room itself)
+    local src = (room > 0 or foot > 0) and K.area or K.tome
     local aw, ah = src:GetWidth() or 800, src:GetHeight() or 500
     if aw < 2 or ah < 2 then aw, ah = 800, 500 end
     local fullW = aw + room
     local two = (fullW - 2 * BORDER) >= BT.singleBelow
-    local shape = (two and fullW / 2 or fullW) / ah
+    local shape = (two and fullW / 2 or fullW) / (ah + foot)
     local f = { aw = aw, ah = ah, room = room }
-    if room <= 0 then
+    if room <= 0 and foot <= 0 then
         f.x, f.y, f.w, f.h = 0, 0, aw, ah
+    elseif room <= 0 then
+        -- (1.1.0: the foot kept free: as tall as the room left, as wide
+        -- as that shape allows)
+        local per = two and 2 or 1
+        f.w = math.min(aw, math.floor(per * shape * ah + 0.5))
+        f.h = math.min(ah, math.floor(f.w / per / shape + 0.5))
+        f.x, f.y = math.floor((aw - f.w) / 2), 0
     else
         if two and (aw - 2 * BORDER) >= BT.singleBelow then
             f.w = aw
             f.h = math.floor(aw / 2 / shape + 0.5)
+            -- (with the foot kept free too: never squeezed)
+            if f.h > ah then f.h, f.w = ah, math.floor(2 * shape * ah + 0.5) end
         else
             f.w = math.floor(math.min(aw, shape * ah) + 0.5)
             f.h = math.floor(f.w / shape + 0.5)
@@ -597,10 +624,10 @@ function K.Fit()
     -- empty (the map only comes as the book opens)
     local left = (room > 0 and not (K.RoomInUse and K.RoomInUse())) and -room or 0
     f.cw = math.floor(math.min(aw - left, shape * ah))
-    if room <= 0 and two then f.cw = math.floor(aw / 2) end
+    if room <= 0 and foot <= 0 and two then f.cw = math.floor(aw / 2) end
     f.ch = math.min(ah, math.floor(f.cw / shape + 0.5))
     f.cx, f.cy = left + math.floor((aw - left - f.cw) / 2), math.floor((ah - f.ch) / 2)
-    if room <= 0 and two then f.cx = math.floor(aw / 4) end
+    if room <= 0 and foot <= 0 and two then f.cx = math.floor(aw / 4) end
     return f
 end
 
@@ -608,7 +635,7 @@ end
 function K.PlaceTome()
     local tome = K.tome
     tome:ClearAllPoints()
-    if (K.room or 0) <= 0 then
+    if (K.room or 0) <= 0 and (K.foot or 0) <= 0 then
         tome:SetAllPoints(K.area)
         return
     end
@@ -623,11 +650,23 @@ function K.SetRoom(px)
     px = math.max(0, math.floor(tonumber(px) or 0))
     if px == (K.room or 0) then return false end
     K.room = px
-    K.area:ClearAllPoints()
-    K.area:SetPoint("TOPLEFT", K.frame, "TOPLEFT", 12 + px, -38)
-    K.area:SetPoint("BOTTOMRIGHT", K.frame, "BOTTOMRIGHT", -12, 12)
+    K.AnchorArea()
     K.PlaceTome()
     if K.state and K.state ~= "OPEN" and not K.busy and K.PlaceCovers then K.PlaceCovers() end
+    return true
+end
+
+-- 1.1.0: keeps `px` of the window's foot free under the book (the
+-- welcome's caption lies there; 0 gives it back). The book keeps its
+-- shape: it is made smaller as a whole, never squeezed. Laid out again
+-- at once when it is open.
+function K.SetFoot(px)
+    px = math.max(0, math.floor(tonumber(px) or 0))
+    if px == (K.foot or 0) then return false end
+    K.foot = px
+    K.AnchorArea()
+    K.PlaceTome()
+    if K.frame:IsVisible() and ns.state.bookView == "BOOK" and not K.leaving and B.ShowBook then B.ShowBook() end
     return true
 end
 
@@ -888,10 +927,20 @@ function B.ShowBook()
     if K.animateOpen or keyChanged or not K.state then
         local lift = K.animateOpen
         K.animateOpen = nil
-        if B.openAtPages and K.list then
+        local want = B.openAtPages
+        local page
+        if type(want) == "function" and K.list then
+            -- 1.1.0: a memory opens at its moment (not found: the front cover)
+            local ok, n = pcall(want, K.list)
+            page = ok and tonumber(n) or nil
+        end
+        if want == true and K.list then
             -- 1.0.2: opened from the short tale: straight to the pages
             B.openAtPages = nil
             K.ShowOpen(K.at)
+        elseif page then
+            B.openAtPages = nil
+            K.ShowOpen(page)
         else
             B.openAtPages = nil
             K.ShowClosed("FRONT")

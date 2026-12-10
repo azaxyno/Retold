@@ -13,8 +13,15 @@ local ADDON_NAME, ns = ...
 --     checksum; story text keeps only |cffXXXXXX and |r escapes.
 --   * No screenshots, no Run ID link, no chat. Transfers live in memory:
 --     60 s of silence, a logout or a disconnect drops them.
---   * Sends only outside instances and out of combat; a transfer pauses
---     while the game restricts addon messages and resumes after.
+--   * Sends out of combat, in the open world and in dungeons; a transfer
+--     pauses while the game restricts addon messages (a boss fight, a
+--     keystone, a PvP match) and resumes after. Inside an instance the
+--     game throttles whispered addon messages, so pieces go one a second
+--     there, and a piece the game refuses is put back and sent again.
+--   * Names (1.1.0): Forever names are "First Last" (UnitName's second
+--     return is the surname, not a realm; chat senders are "First Last").
+--     A typed name is tried as "First Last", "First-Last", then "First";
+--     an answer is matched by its transfer id and the first name.
 -- Messages (P1, space separated):
 --   O id n sum proto src title   offer       Y id / N id reason   answer
 --   D id i data                  one piece   E id                 end
@@ -24,12 +31,14 @@ local PREFIX = "RPCHRONB"
 local PROTO = "P1"
 local PIECE = 200            -- data bytes per piece (message cap is 255)
 local PACE = 0.25            -- one piece every 0.25 s = 4 a second
+local INSTANCE_PACE = 1      -- inside an instance: one piece a second
 local TIMEOUT = 60           -- seconds of silence that end a transfer
 local MAX_PAYLOAD = 65536
 local MAX_PIECES = 200
 local MAX_WAITING = 2        -- offers waiting for an answer at once
 local OFFER_GAP = 60         -- one offer per sender per minute
-local CAP = { title = 80, value = 120, party = 5, bosses = 40, items = 300, places = 200, looks = 6 }
+-- (party: a raid night's book names you and up to eight friends; every other book five)
+local CAP = { title = 80, value = 120, party = 9, partyOut = 5, bosses = 40, items = 300, places = 200, looks = 6 }
 ns.SHARE_CODE_TAG = "RETOLD-BOOK"
 ns.SHARE_PROTO = PROTO
 
@@ -44,6 +53,83 @@ local function Now() return (GetTime and GetTime()) or 0 end
 local function Say(msg) print("|cffffd100Retold|r " .. msg) end
 local function Gold(s) return "|cffffd100" .. tostring(s) .. "|r" end
 local function Short(name) return ns.ShortName and ns.ShortName(name) or tostring(name or "?") end
+
+-- =========================================================
+-- Names (1.1.0). Forever: "First Last", where a first name alone can
+-- name two people. A realm form ("First-Realm") still works where one
+-- is given.
+-- =========================================================
+local function NameKey(n) return (tostring(n or ""):lower():gsub("[%s%-]", "")) end
+local function FirstOf(n) return (tostring(n or ""):match("^%s*([^%s%-]+)") or ""):lower() end
+local function HasSecond(n) return tostring(n or ""):find("[^%s%-][%s%-]+[^%s%-]") ~= nil end
+-- The shape of a name, for the debug log (never the name itself)
+local function Shape(n)
+    n = tostring(n or "")
+    if n:find("%s") then return "First Last" elseif n:find("%-") then return "First-Last" end
+    return "First"
+end
+
+-- A name as "First Last" (1.1.0). Forever gives the surname where a realm
+-- would stand, so "Bob-Redfen" is "Bob Redfen"; only your own realm's
+-- name after the dash ("Bob-Realm", "Bob Redfen-Realm") is a realm and is
+-- left off. nil when there is no name.
+function ns.ShareFullName(n)
+    n = ns.SafeStr(n)
+    n = n and n:match("^%s*(.-)%s*$") or nil
+    if not n or n == "" then return nil end
+    local head, tail = n:match("^(.-)%-([^%-%s]+)$")
+    if not head or head == "" then return n end
+    local realm = GetRealmName and ns.SafeStr(GetRealmName()) or nil
+    realm = realm and realm:gsub("%s", ""):lower() or nil
+    if head:find("%s") or (realm and tail:lower() == realm) then return head end
+    return head .. " " .. tail
+end
+local Full = ns.ShareFullName
+
+-- One name for one person, whole: both full names agree exactly (no first
+-- name alone standing in for a full one)
+function ns.ShareExactName(a, b)
+    a, b = Full(a), Full(b)
+    return a ~= nil and b ~= nil and NameKey(a) == NameKey(b)
+end
+
+-- Same person? Both full names must agree; a first name alone matches a
+-- full name with that first name (an old record, or the game naming only
+-- the first name). loose: the first names alone decide (an answer that
+-- carries our transfer id).
+function ns.ShareSameName(a, b, loose)
+    a, b = Full(a), Full(b)
+    if not a or not b then return false end
+    if NameKey(a) == NameKey(b) then return true end
+    local fa = FirstOf(a)
+    if fa == "" or fa ~= FirstOf(b) then return false end
+    if loose then return true end
+    return not HasSecond(a) or not HasSecond(b)
+end
+
+local function IsMe(name)
+    local me = ns.PlayerName and ns.PlayerName()
+    if not me or me == "You" then me = ns.StripRealm(UnitName and UnitName("player")) end
+    return me and ns.ShareSameName(name, me) or false
+end
+ns.ShareIsMe = IsMe
+
+-- The name to whisper a player unit by: their full name ("Morai
+-- Galeclaw"). UnitName's second return is the surname on Forever; one
+-- that is your own realm's name is a realm and is left off.
+function ns.ShareUnitName(unit)
+    if not (UnitExists and UnitExists(unit)) then return nil end
+    local ok, n, r = pcall(UnitName, unit)
+    n, r = ok and ns.SafeStr(n) or nil, ok and ns.SafeStr(r) or nil
+    if not n or n == "" then return nil end
+    local full = ns.GetUnitFullName and ns.SafeStr(ns.GetUnitFullName(unit)) or nil
+    if full and full:find("%s") then return full end
+    local myRealm = GetRealmName and ns.SafeStr(GetRealmName()) or nil
+    if r and r ~= "" and not n:find("[%s%-]") and (not myRealm or r:gsub("%s", "") ~= myRealm:gsub("%s", "")) then
+        return n .. " " .. r
+    end
+    return full or n
+end
 
 -- =========================================================
 -- Cleaning (the receiver trusts nothing it is sent)
@@ -228,9 +314,11 @@ function ns.BuildSharePayload(st, opts)
         end
     end
     Gear(0, st.gear)
+    local raidNight = st.isRaid and not st.legacyRaid
     for i, p in ipairs(type(st.participants) == "table" and st.participants or {}) do
-        if i > CAP.party then break end
-        if type(p) == "table" then
+        if i > (raidNight and CAP.party or CAP.partyOut) then break end
+        -- (1.1.0: a raid night's company is never on the roster, and never sent)
+        if type(p) == "table" and p.tier ~= "company" then
             W("p", i, p.name, p.classFile, p.class, p.race, p.raceName, p.sex, p.role, p.level)
             Gear(i, p.gear)
             local lt = ns.LookToText(p.look)
@@ -255,6 +343,11 @@ function ns.BuildSharePayload(st, opts)
     for i, pl in ipairs(type(st.places) == "table" and st.places or {}) do
         if i > CAP.places then break end
         if type(pl) == "string" then W("place", pl) end
+    end
+    -- 1.1.0: a raid night's facts, the inner circle's names only (ShareRaid.lua)
+    if raidNight and ns.shareRaid then
+        local okR, lines = pcall(ns.shareRaid.Lines, st)
+        if okR and type(lines) == "table" then for _, l in ipairs(lines) do L[#L + 1] = l end end
     end
     -- 0.8.2 plan, part 8: the book's seal travels with it: its format,
     -- recorded (1) or not (0), edited (1) or not (0), and the fingerprint
@@ -352,6 +445,10 @@ local READ = {
         if name ~= "" and #d.places < CAP.places then table.insert(d.places, name) end
     end,
 }
+-- 1.1.0: a raid night's lines (ShareRaid.lua checks each one)
+for _, key in ipairs({ "raid", "rb", "rl", "rk", "rlock", "rloot", "rset" }) do
+    READ[key] = function(d, f) if ns.shareRaid then ns.shareRaid.Read(d, key, f) end end
+end
 
 -- The book text back as a plain table, or nil and why
 function ns.ReadSharePayload(raw)
@@ -369,7 +466,9 @@ function ns.ReadSharePayload(raw)
     if d.story:match("^%s*$") then return nil, "nostory" end
     -- party in order, no holes
     local parts = {}
-    for i = 1, CAP.party do if d.parts[i] then parts[#parts + 1] = d.parts[i]; d.parts[i].idx = i end end
+    -- (only a raid night's book may name more than five)
+    local most = (d.kind == "raid" and type(d.raid) == "table" and d.raid.on) and CAP.party or CAP.partyOut
+    for i = 1, most do if d.parts[i] then parts[#parts + 1] = d.parts[i]; d.parts[i].idx = i end end
     d.parts = parts
     return d
 end
@@ -428,14 +527,25 @@ ns.SHARE_WHY = {
 -- =========================================================
 local function Setting() return ns.Get("storySharing") or "OFF" end
 
+-- 1.1.0: a block is kept by the full name ("Bob Redfen", "Bob-Redfen"
+-- spelled either way) and holds for that one person only, never for
+-- every "Bob". An older block kept as a first name alone ("Bob") now
+-- holds only for an offer that comes with that first name alone; any
+-- other Bob's offer comes as a normal offer, with Block on it.
 function ns.ShareBlocked(name)
     local list = RetoldDB and RetoldDB.shareBlocked
-    return type(list) == "table" and list[Short(name)] and true or false
+    if type(list) ~= "table" then return false end
+    for n in pairs(list) do
+        if ns.ShareExactName(name, n) then return true end
+    end
+    return false
 end
 function ns.BlockSharer(name)
+    name = Full(name)
+    if not name then return end
     ns.EnsureDB()
     RetoldDB.shareBlocked = type(RetoldDB.shareBlocked) == "table" and RetoldDB.shareBlocked or {}
-    RetoldDB.shareBlocked[Short(name)] = true
+    RetoldDB.shareBlocked[name] = true
     ns.Notify("setting", "shareBlocked")
 end
 function ns.ClearShareBlocks()
@@ -456,24 +566,44 @@ local function Try(fn, ...)
     return ns.SafeBool and ns.SafeBool(r) or r
 end
 
--- Friends list, Battle.net friends, your guild and your group
+-- Friends list, Battle.net friends, your guild and your group. 1.1.0:
+-- a sender comes as "First Last"; each list is asked by the name as
+-- given, the first name and the realm-less name, and your group by name.
 function ns.IsFriendly(name)
-    local short = Short(name)
-    if Try(UnitInParty, short) or Try(UnitInRaid, short) then return true end
-    if C_FriendList and C_FriendList.GetFriendInfo then
-        local ok, info = pcall(C_FriendList.GetFriendInfo, short)
-        if ok and info then return true end
-        ok, info = pcall(C_FriendList.GetFriendInfo, name)
-        if ok and info then return true end
+    name = ns.SafeStr(name)
+    if not name or name == "" then return false end
+    local tries, seen = {}, {}
+    for _, n in ipairs({ name, Short(name), (name:match("^%s*([^%s%-]+)")) }) do
+        if n and n ~= "" and not seen[n] then seen[n] = true; tries[#tries + 1] = n end
     end
-    if C_GuildInfo and Try(C_GuildInfo.MemberExistsByName, short) then return true end
+    for _, n in ipairs(tries) do
+        if Try(UnitInParty, n) or Try(UnitInRaid, n) then return true end
+    end
+    if ns.ForEachGroupUnit then
+        local hit = false
+        pcall(ns.ForEachGroupUnit, function(u)
+            if not hit and ns.ShareSameName(name, ns.ShareUnitName(u)) then hit = true end
+        end)
+        if hit then return true end
+    end
+    if C_FriendList and C_FriendList.GetFriendInfo then
+        for _, n in ipairs(tries) do
+            local ok, info = pcall(C_FriendList.GetFriendInfo, n)
+            if ok and info then return true end
+        end
+    end
+    if C_GuildInfo and C_GuildInfo.MemberExistsByName then
+        for _, n in ipairs(tries) do
+            if Try(C_GuildInfo.MemberExistsByName, n) then return true end
+        end
+    end
     if BNGetNumFriends and C_BattleNet and C_BattleNet.GetFriendNumGameAccounts and C_BattleNet.GetFriendGameAccountInfo then
         local ok, n = pcall(BNGetNumFriends)
         for i = 1, (ok and tonumber(n) or 0) do
             local okc, c = pcall(C_BattleNet.GetFriendNumGameAccounts, i)
             for j = 1, (okc and tonumber(c) or 0) do
                 local oki, gi = pcall(C_BattleNet.GetFriendGameAccountInfo, i, j)
-                if oki and type(gi) == "table" and gi.characterName == short then return true end
+                if oki and type(gi) == "table" and ns.ShareSameName(name, gi.characterName) then return true end
             end
         end
     end
@@ -490,12 +620,22 @@ local function Register()
     return registered
 end
 
+-- true when the game took the message; false when it refused it (the
+-- modern client answers with a result code, a throttle among them)
 local function Send(msg, target)
-    if ns._shareSend then return ns._shareSend(msg, target) end
-    if not Register() then return end
+    if ns._shareSend then return ns._shareSend(msg, target) ~= false end
+    if not Register() then return false end
     if ns.NoteServerCall then ns.NoteServerCall("story sharing") end
-    local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, "WHISPER", target)
-    if not ok then ns.Debug("info", "share message not sent") end
+    local ok, r = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, "WHISPER", target)
+    if not ok or r == false then ns.Debug("info", "share message not sent") return false end
+    if type(r) == "number" then
+        local E = Enum and Enum.SendAddonMessageResult
+        if r ~= ((E and E.Success) or 0) then
+            ns.Debug("info", "share message not sent (result " .. r .. ")")
+            return false
+        end
+    end
+    return true
 end
 
 -- The game restricts addon messages (Midnight lockdown, combat, encounters)
@@ -544,11 +684,10 @@ function ns.ShareStoryWith(storyId, target, opts)
     -- the game whispers the character name (the first word, plus -Realm).
     -- Each spelling is tried in turn: a ping, then the offer.
     local cands = ns.ShareCandidates(target)
-    if #cands == 0 then return false, "Type their character name (Morai, Morai Galeclaw or Morai-Realm)." end
+    if #cands == 0 then return false, "Type their character name, first and last (Morai Galeclaw)." end
     target = cands[1]
-    if Short(target) == Short(UnitName and UnitName("player") or "") or Short(target) == Short(ns.PlayerName()) then return false, "That is you." end
+    if IsMe(target) then return false, "That is you. If they share your first name, type their last name too." end
     if InCombatLockdown and InCombatLockdown() then return false, "Leave combat first." end
-    if InInstance() then return false, "Leave the dungeon first. Books are sent only in the open world and in cities." end
     local raw, why = ns.BuildSharePayload(st, opts)
     if not raw then return false, ns.SHARE_WHY[why] or "Could not make the book." end
     local data = ns.SharePack(raw, false)
@@ -566,21 +705,42 @@ function ns.ShareStoryWith(storyId, target, opts)
     return true
 end
 
--- The spellings to try for what the player typed: the character name
--- (first word) with the realm they gave, then the whole text without spaces
+-- The spellings to try for what the player typed. 1.1.0: Forever's full
+-- name first ("Morai Galeclaw"), then the link form ("Morai-Galeclaw"),
+-- then the first name alone. "Morai-X" is tried as given, as "Morai X"
+-- and as "Morai"; a realm after a full name stays on each spelling.
 function ns.ShareCandidates(text)
-    text = type(text) == "string" and text:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", "") or ""
+    text = type(text) == "string" and text:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ") or ""
     if text == "" then return {} end
-    local base, realm = text:match("^(.-)%-([^%-]+)$")
-    if not base or base:match("^%s*$") then base, realm = text, nil end
+    local base, tail = text:match("^(.-)%s*%-%s*([^%-]+)$")
+    if not base or base:match("^%s*$") then base, tail = text, nil end
     local out, seen = {}, {}
     local function Add(n)
-        if n and n ~= "" and not seen[n:lower()] and not n:find("%s") then seen[n:lower()] = true; out[#out + 1] = n end
+        n = n and n:gsub("^%s+", ""):gsub("%s+$", "")
+        if n and n ~= "" and not n:find("^%-") and not seen[n:lower()] then seen[n:lower()] = true; out[#out + 1] = n end
     end
-    local first = base:match("^(%S+)")
-    Add(first and (realm and (first .. "-" .. realm:gsub("%s", "")) or first))
-    Add(base:gsub("%s+", "") .. (realm and ("-" .. realm:gsub("%s", "")) or ""))
+    local first, rest = base:match("^(%S+)%s+(.+)$")
+    if tail and first then
+        -- "Morai Galeclaw-Some Realm": a full name with a realm
+        local realm = "-" .. tail:gsub("%s", "")
+        Add(base .. realm); Add(first .. "-" .. rest:gsub("%s", "") .. realm); Add(first .. realm)
+    elseif tail then
+        Add(base .. "-" .. tail:gsub("%s", "")); Add(base .. " " .. tail); Add(base)
+    elseif first then
+        Add(base); Add(first .. "-" .. rest:gsub("%s", "")); Add(first)
+    else
+        Add(base)
+    end
     return out
+end
+
+-- The next spelling after one that found nobody, or nil
+local function NextSpelling(t)
+    t.ci = t.ci + 1
+    if not t.cands[t.ci] then return nil end
+    t.to, t.pingAt, t.last = t.cands[t.ci], Now(), Now()
+    Send("H " .. t.id, t.to)
+    return true
 end
 
 local function Offer(t)
@@ -592,14 +752,10 @@ end
 -- The game says a name is not online: try the next spelling, else fail
 local function NotFound(name)
     for id, t in pairs(out) do
-        if t.state == "PING" and Short(t.to):lower() == Short(name):lower() then
-            t.ci = t.ci + 1
-            if t.cands[t.ci] then
-                t.to, t.pingAt, t.last = t.cands[t.ci], Now(), Now()
-                Send("H " .. id, t.to)
-            else
+        if t.state == "PING" and NameKey(t.to) == NameKey(name) then
+            if not NextSpelling(t) then
                 out[id] = nil
-                Say(string.format("No player named %s is online. Check the spelling: the character name is their first name.", Gold(t.cands[1])))
+                Say(string.format("No player named %s is online. Check the spelling of their first and last name.", Gold(t.cands[1])))
                 ns.Notify("shareChanged")
             end
         end
@@ -708,8 +864,9 @@ local function HeardOffer(from, id, n, sum, proto, src, title)
     if not n or not sum:match("^%x%x%x%x%x%x%x%x$") then Send("N " .. id .. " big", from) return end
     local now = Now()
     if #waiting >= MAX_WAITING then Send("N " .. id .. " busy", from) return end
-    if lastOffer[Short(from)] and now - lastOffer[Short(from)] < OFFER_GAP then Send("N " .. id .. " busy", from) return end
-    lastOffer[Short(from)] = now
+    local who = ns.ShareFullName and ns.ShareFullName(from) or from
+    if lastOffer[who] and now - lastOffer[who] < OFFER_GAP then Send("N " .. id .. " busy", from) return end
+    lastOffer[who] = now
     local t = { key = key, id = id, from = from, n = n, sum = sum:lower(), src = src ~= "-" and Plain(src, 24) or nil,
         title = Plain(title, CAP.title), pieces = {}, got = 0, state = "ASK", last = now, asks = 0 }
     if t.title == "" then t.title = "Story" end
@@ -760,8 +917,10 @@ function ns.ShareHeard(msg, sender)
         return
     end
     -- answers to a book you send
+    -- (1.1.0: the answer comes from "First Last" whatever spelling we
+    -- whispered; the transfer id and the first name match it)
     local t = out[id]
-    if not t or Short(t.to) ~= Short(sender) then return end
+    if not t or not ns.ShareSameName(t.to, sender, true) then return end
     t.last = Now()
     if kind == "I" and t.state == "PING" then
         if rest == "off" then
@@ -771,6 +930,8 @@ function ns.ShareHeard(msg, sender)
             out[id] = nil
             Say(string.format("%s takes stories only from friends, guild and group.", Gold(Short(t.to))))
         else
+            ns.Debug("info", string.format("share: found at spelling %d of %d (%s), answer from %s",
+                t.ci or 1, #(t.cands or {}), Shape(t.to), Shape(sender)))
             t.to = sender
             Offer(t)
         end
@@ -812,13 +973,21 @@ function Tick()
     local now = Now()
     for id, t in pairs(out) do
         if t.state == "SEND" then
-            if ns.ShareRestricted() or InInstance() then
-                t.last = now          -- paused: the timer waits too
+            if ns.ShareRestricted() or (t.nextAt and now < t.nextAt) then
+                t.last = now          -- paused or paced: the timer waits too
             else
                 local i = table.remove(t.queue, 1)
                 if i then
-                    Send(string.format("D %s %d %s", id, i, t.pieces[i]), t.to)
-                    t.last = now
+                    if Send(string.format("D %s %d %s", id, i, t.pieces[i]), t.to) then
+                        t.last = now
+                        t.nextAt = InInstance() and (now + INSTANCE_PACE) or nil
+                    else
+                        -- the game refused it (throttled): back in line, a second later
+                        table.insert(t.queue, 1, i)
+                        t.nextAt = now + INSTANCE_PACE
+                        if not t.throttled then ns.Debug("info", "share: a piece was held back by the game, sending slower") end
+                        t.throttled = (t.throttled or 0) + 1
+                    end
                 end
                 if #t.queue == 0 then
                     Send("E " .. id, t.to)
@@ -829,7 +998,9 @@ function Tick()
             Send("E " .. id, t.to)
             t.endAt, t.ends = now, t.ends + 1
         end
-        if t.state == "PING" and now - (t.pingAt or now) > 8 then
+        if t.state == "PING" and now - (t.pingAt or now) > 8 and NextSpelling(t) then
+            -- (no answer to this spelling: the next one is asked)
+        elseif t.state == "PING" and now - (t.pingAt or now) > 8 then
             out[id] = nil
             -- 0.8.0: an older Retold can't take books: say so, and
             -- send them only our version number, so theirs asks them to update
@@ -894,8 +1065,9 @@ ns.On({ "PLAYER_LOGIN", "CHAT_MSG_ADDON" }, function(event, prefix, msg, channel
     if event == "PLAYER_LOGIN" then
         Register()
     elseif prefix == PREFIX and channel == "WHISPER" then
-        local me = ns.StripRealm(UnitName and UnitName("player"))
-        if me and ns.StripRealm(sender) == me then return end
+        -- (1.1.0: while Retold is dormant nothing is heard or answered)
+        if ns.Dormant() then return end
+        if IsMe(sender) then return end
         ns.ShareHeard(msg, sender)
     end
 end)
@@ -966,20 +1138,18 @@ end
 -- friends and online guild members. { send = whisper name, show = label }
 function ns.SharePeople()
     local list, seen = {}, {}
-    local me = ns.StripRealm(UnitName and UnitName("player"))
     local function Add(send, show)
         send = ns.SafeStr(send)
-        if not send or send == "" or ns.StripRealm(send) == me then return end
-        local k = ns.StripRealm(send):lower()
+        if not send or send == "" or IsMe(send) then return end
+        local k = NameKey(send)
         if seen[k] or #list >= 16 then return end
         seen[k] = true
         list[#list + 1] = { send = send, show = show or send }
     end
     local function Unit(u)
         if not (UnitExists and UnitExists(u)) or not ns.SafeBool(UnitIsPlayer(u)) then return end
-        local ok, n, r = pcall(UnitName, u)
-        n, r = ok and ns.SafeStr(n) or nil, ok and ns.SafeStr(r) or nil
-        if n then Add((r and r ~= "") and (n .. "-" .. r) or n, ns.GetUnitFullName(u) or n) end
+        local send = ns.ShareUnitName(u)
+        if send then Add(send, send) end
     end
     Unit("target")
     if ns.ForEachGroupUnit then pcall(ns.ForEachGroupUnit, function(u) Unit(u) end) end

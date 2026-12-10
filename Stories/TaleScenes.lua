@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- =========================================================
--- The short tale, the prose of the left page (1.0.4, from TaleBuild.lua):
+-- The short tale, the prose of the left page (1.1.0, from TaleBuild.lua):
 -- the scenes a tale tells, { head, text, levels } each.
 --  * the AI's own short tale, taken out of its book on import
 --    (ns.TakeShortTale -> st.taleScenes);
@@ -22,6 +22,33 @@ local function WordCap(s, maxLen)
     return (cut:gsub("[%s,;:%-]+$", "")) .. "..."
 end
 
+-- The footer lines a book ends on ("Bosses: 8 | Wipes: 0 | Deaths: 0",
+-- "Foes: 14 | Deaths: 2", "Quests: 3", "Run ID: ..."): facts for the
+-- reckoning, never prose for the tale (the leak seen in Shadowfang Keep)
+local function IsFooterLine(plain)
+    if plain:find("^Run ID:") then return true end
+    if plain:find("[%.!?\"]") then return false end
+    return plain:find("^%u[%a ]*:%s*%d+%s*|") ~= nil or plain:find("^%u[%a ]*:%s*%d+%s*$") ~= nil
+end
+Tale.IsFooterLine = IsFooterLine
+-- (the two-page overhaul) A footer that ran on into a scene's words
+-- ("... fell quiet behind them. Bosses: 2 | Wipes: 1 | Deaths: 0 |"): a
+-- book whose short tale was taken in before the block ended at its
+-- footer keeps it in the saved scene, so the tale drops it as it reads
+local FOOT_KEYS = { "Bosses", "Boss kills", "Wipes", "Deaths", "Foes", "Quests", "Levels" }
+function Tale.DropFooter(text)
+    text = tostring(text or "")
+    local cut
+    for _, k in ipairs(FOOT_KEYS) do
+        local a = text:find("%f[%a]" .. k .. ":%s*%d")
+        if a and (not cut or a < cut) then cut = a end
+    end
+    local id = text:find("%f[%a]Run ID:")
+    if id and (not cut or id < cut) then cut = id end
+    if not cut then return text end
+    return (text:sub(1, cut - 1):gsub("[%s|]+$", ""))
+end
+
 -- ---------------------------------------------------------
 -- The AI's own short tale, taken out of a book's text on import
 -- ---------------------------------------------------------
@@ -37,9 +64,12 @@ function ns.TakeShortTale(text)
         local plain = Trim(ns.StripColors(line)):gsub("^#+%s*", "")
         if not inside and plain:match("^[Ss]hort [Tt]ale:?%s*$") then
             inside = true
-        elseif inside and (plain:match("^[Ee]nd of [Ss]hort [Tt]ale") or plain:match("^[Rr]un ID:")) then
+        elseif inside and (plain:match("^[Ee]nd of [Ss]hort [Tt]ale") or plain:match("^[Rr]un ID:") or IsFooterLine(plain)) then
+            -- (the block also ends at the book's footer: an AI that leaves
+            -- out "End of short tale" must not get the footer into a scene,
+            -- and the book keeps its footer and its Run ID)
             inside = false
-            if plain:match("^[Rr]un ID:") then out[#out + 1] = line end
+            if not plain:match("^[Ee]nd of [Ss]hort [Tt]ale") then out[#out + 1] = line end
         elseif inside then
             local head = plain:match("^[Ss]cene%s*%d*:%s*(.+)$")
             local one = not cur and plain:match("^[Ll]ine:%s*(.+)$")
@@ -82,22 +112,13 @@ end
 -- Level marks in a paragraph: { who, words } each, and the text without them
 local function Levels(para)
     local beats = {}
-    local rest = para:gsub("%[level:%s*([^=%]]-)%s+%d+%s*=%s*([^%]]-)%s*%]", function(who, words)
-        beats[#beats + 1] = { who = Trim(who), words = Trim(words) }
+    local rest = para:gsub("%[level:%s*([^=%]]-)%s+(%d+)%s*=%s*([^%]]-)%s*%]", function(who, n, words)
+        beats[#beats + 1] = { who = Trim(who), n = tonumber(n), words = Trim(words) }
         return ""
     end)
     return beats, Trim(rest:gsub("%s%s+", " "))
 end
 
--- The footer lines a book ends on ("Bosses: 8 | Wipes: 0 | Deaths: 0",
--- "Foes: 14 | Deaths: 2", "Quests: 3", "Run ID: ..."): facts for the
--- reckoning, never prose for the tale (the leak seen in Shadowfang Keep)
-local function IsFooterLine(plain)
-    if plain:find("^Run ID:") then return true end
-    if plain:find("[%.!?\"]") then return false end
-    return plain:find("^%u[%a ]*:%s*%d+%s*|") ~= nil or plain:find("^%u[%a ]*:%s*%d+%s*$") ~= nil
-end
-Tale.IsFooterLine = IsFooterLine
 
 -- The chapters of a book: { head, paras }
 function Tale.Chapters(text)
@@ -122,7 +143,14 @@ local function Sentences(para)
     for i = 1, #para do
         local ch = para:sub(i, i)
         buf = buf .. ch
-        if ch == '"' then quote = not quote end
+        if ch == '"' then
+            quote = not quote
+            -- (a quote that ends its sentence inside the marks: ... a shortcut?" Then)
+            if not quote and para:sub(i - 1, i - 1):find("[%.!%?]") and para:sub(i + 1, i + 1) == " " then
+                out[#out + 1] = Trim(buf)
+                buf = ""
+            end
+        end
         if not quote and (ch == "." or ch == "!" or ch == "?") then
             local nxt = para:sub(i + 1, i + 1)
             if nxt == " " or nxt == "" or nxt == '"' or nxt == "|" then
@@ -171,20 +199,162 @@ function Tale.Condense(paras, most, names)
     return table.concat(out, " ")
 end
 
+-- ---------------------------------------------------------
+-- (10 Dec, the approved spread; open time only, the book stays as it is)
+-- ---------------------------------------------------------
+-- The first mention's ", a gnome warlock," is the full book's: Page 1 keeps
+-- the name alone ("Solbrasa, a gnome warlock, told them" -> "Solbrasa told them")
+Tale.CLASS_WORDS = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }
+function Tale.StripAppositive(text)
+    text = tostring(text or "")
+    for _, cls in ipairs(Tale.CLASS_WORDS) do
+        for _, race in ipairs({ "%a+", "%a+ %a+" }) do
+            local pat = ", an? " .. race .. " " .. cls .. "([,%.!%?])"
+            text = text:gsub(pat, function(p) return p == "," and "" or p end)
+        end
+    end
+    return text
+end
+-- Page 1 calls the company by first name ("Solbrasa Gnomenator" -> "Solbrasa")
+function Tale.FirstNames(text, party)
+    text = tostring(text or "")
+    for _, p in ipairs(party or {}) do
+        local full, first = tostring(p.name or ""), tostring(p.first or "")
+        if first ~= "" and full ~= first and full:find(" ", 1, true) then
+            local out, at = {}, 1
+            while true do
+                local a, b = text:find(full, at, true)
+                if not a then break end
+                out[#out + 1] = text:sub(at, a - 1) .. first
+                at = b + 1
+            end
+            out[#out + 1] = text:sub(at)
+            text = table.concat(out)
+        end
+        -- (a surname from the character's profile, inked with the name: "|cff..Solbrasa Gnomenator|r")
+        if first ~= "" then
+            local esc = first:gsub("(%W)", "%%%1")
+            text = text:gsub("(" .. esc .. ")%s+[%u\195-\244][^%s|]*(|r)", "%1%2")
+        end
+    end
+    return text
+end
+-- a short sentence that only quotes one word of shorthand ('Jagodzianka said "oom".')
+-- leaves Page 1 (books written before the writer's own stoplist)
+function Tale.DropShorthand(text)
+    local Short = ns.narratorScenes and ns.narratorScenes.Shorthand
+    if not Short then return text end
+    local keep = {}
+    for _, sen in ipairs(Sentences(tostring(text or ""))) do
+        local plain = ns.StripColors(sen)
+        local quotes = select(2, plain:gsub('"', ""))
+        if not (quotes == 2 and Short(plain) and select(2, plain:gsub("%S+", "")) <= 6) then keep[#keep + 1] = sen end
+    end
+    local out = Trim(table.concat(keep, " "))
+    return ns.StripColors(out):find("%a") and out or text
+end
+-- (a sentence that leans on the one before, "It was ...", keeps it: never lifted)
+local function Leans(sen)
+    local Sc = ns.narratorScenes
+    return sen ~= nil and Sc and Sc.Leans and Sc.Leans(sen) and true or false
+end
+-- A scene's first talk card whose quote the scene's words hold becomes the
+-- scene's Dialogue Beat (sc.beat: the line quoted and the one after it,
+-- shorthand left out, and every line for "+N lines"); the sentence that
+-- quoted it leaves the words, so the talk is told once.
+Tale.BEAT_LINES = 2
+function Tale.LiftTalk(sc)
+    if type(sc) ~= "table" or type(sc.talk) ~= "table" then return end
+    local Short = ns.narratorScenes and ns.narratorScenes.Shorthand
+    for k, tk in ipairs(sc.talk) do
+        local lines = type(tk.lines) == "table" and tk.lines or {}
+        if tk.kind ~= "words" and type(tk.w) == "string" and tk.w ~= "" and #lines > 0 then
+            local text = tostring(sc.text or "")
+            local list, hit = Sentences(text), nil
+            for i, sen in ipairs(list) do if sen:find('"' .. tk.w, 1, true) then hit = i break end end
+            if hit and Leans(list[hit + 1]) then hit = nil end
+            if hit then
+                table.remove(list, hit)
+                local rest = Trim(table.concat(list, " "))
+                -- (the quoted line, then the one after it; a word of shorthand never shows)
+                local from = 1
+                for i, l in ipairs(lines) do
+                    if type(l) == "table" and type(l.text) == "string" and l.text:sub(1, #tk.w) == tk.w then from = i break end
+                end
+                local shown = {}
+                for i = from, #lines do
+                    local l = lines[i]
+                    if #shown >= Tale.BEAT_LINES then break end
+                    if type(l) == "table" and type(l.text) == "string" and not (Short and Short('"' .. l.text .. '"')) then shown[#shown + 1] = l end
+                end
+                if #shown > 0 and ns.StripColors(rest):find("%a") then
+                    sc.text = rest
+                    sc.beat = { lines = shown, all = lines, more = math.max(0, #lines - #shown), kind = tk.kind }
+                    table.remove(sc.talk, k)
+                    return
+                end
+            end
+        end
+    end
+end
+-- (a book with no talk card for a scene: the lines quoted as "Name asked:
+-- "..."" one after another, two at most, stand as its beat instead)
+function Tale.LiftQuoted(sc, party)
+    if type(sc) ~= "table" or sc.beat then return end
+    local firsts = {}
+    for _, p in ipairs(party or {}) do if p.first then firsts[p.first] = true end end
+    local list = Sentences(tostring(sc.text or ""))
+    local from, lines
+    for i, sen in ipairs(list) do
+        local who, said = ns.StripColors(sen):match('^(%S+)[^:"]-:%s*"(.+)"%s*$')
+        if who and firsts[who] and said and not said:find('"', 1, true) then
+            if lines and from + #lines == i and #lines < Tale.BEAT_LINES then
+                lines[#lines + 1] = { who = who, text = said }
+            elseif not lines then
+                from, lines = i, { { who = who, text = said } }
+            end
+        elseif lines then
+            break
+        end
+    end
+    if not lines or Leans(list[from + #lines]) then return end
+    for _ = 1, #lines do table.remove(list, from) end
+    local rest = Trim(table.concat(list, " "))
+    if not ns.StripColors(rest):find("%a") then return end
+    sc.text = rest
+    sc.beat = { lines = lines, all = lines, more = 0, kind = "quote" }
+end
+
 -- The scenes the left page tells: { head, text, levels }
 function Tale.Scenes(st)
     local names = {}
-    for _, p in ipairs(Tale.Party(st)) do names[#names + 1] = p.first:lower() end
+    local party = Tale.Party(st)
+    for _, p in ipairs(party) do names[#names + 1] = p.first:lower() end
     local scenes = {}
     if type(st.taleScenes) == "table" and #st.taleScenes > 0 then
         for _, s in ipairs(st.taleScenes) do
             local raw = ns.CalmStoryColors and ns.CalmStoryColors(s.text or "", st) or (s.text or "")
-            local levels, text = Levels(Clean(raw))
-            -- (1.0.4: a built-in scene brings the talk behind its quotes)
-            scenes[#scenes + 1] = { head = s.head, text = text, levels = levels, ai = not st.quick or nil,
-                talk = st.quick and type(s.talk) == "table" and s.talk or nil }
+            local levels, text = Levels(Clean(Tale.DropFooter(raw)))
+            -- (1.1.0: a built-in scene brings the talk behind its quotes,
+            -- and the moments of the run it tells, startT to endT in
+            -- seconds from the run's first line, for the map and the ribbon)
+            local t0, t1 = st.quick and tonumber(s.startT) or nil, st.quick and tonumber(s.endT) or nil
+            if text ~= "" or #levels > 0 then
+                local talk
+                if st.quick and type(s.talk) == "table" then
+                    talk = {}
+                    for i, tk in ipairs(s.talk) do talk[i] = tk end
+                end
+                if st.quick then text = Tale.DropShorthand(Tale.FirstNames(Tale.StripAppositive(text), party)) end
+                local sc = { head = s.head, text = text, levels = levels,
+                    ai = not st.quick or nil, talk = talk,
+                    startT = t0 and t1 and t0 or nil, endT = t0 and t1 and math.max(t0, t1) or nil }
+                Tale.LiftTalk(sc)
+                if st.quick then Tale.LiftQuoted(sc, party) end
+                scenes[#scenes + 1] = sc
+            end
         end
-        -- (1.0.4: a built-in book's scenes were written from its story plan)
+        -- (1.1.0: a built-in book's scenes were written from its story plan)
         return scenes, st.quick and "plan" or "ai"
     end
     -- a chapter in its strongest sentences: a quick book is already short

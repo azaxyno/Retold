@@ -30,7 +30,9 @@ W.MAX_SNAPS, W.MAX_PARTY = MAX_SNAPS, MAX_PARTY
 function W.On() return ns.Get("recordWay") ~= false end
 
 local function Elapsed(run)
-    return math.max(0, (time and time() or 0) - (tonumber(run.startTime) or (time and time() or 0)))
+    -- (a cut-short run closed at a later login ends at its own end time)
+    local now = (ns.RunClosingAt and ns.RunClosingAt()) or (time and time() or 0)
+    return math.max(0, now - (tonumber(run.startTime) or now))
 end
 
 -- The open end of a run's way and the list its pieces go to
@@ -155,6 +157,7 @@ local function PartyLook(run, st, t, map, x, y, w, h)
     local who, members, given = {}, 0, 0
     ns.ForEachGroupUnit(function(u)
         if members >= PARTY_MAX then return end
+        if ns.UnitIsCompany and ns.UnitIsCompany(u) then return end
         local name = UnitShort(u)
         if not name then return end
         members = members + 1
@@ -279,11 +282,21 @@ function W.Now(run)
     local snap = { place = Place(), f = W.Fatigue(run), members = {}, live = true }
     local function Add(u)
         local name = UnitShort(u)
+        -- 1.1.0: the full name (the one every other part of the run uses)
+        if name then name = W.FullName({ name = name, unit = u }, run) end
         if name then table.insert(snap.members, { name = name, h = HealthStep(u), m = ManaStep(u), unit = u }) end
     end
     Add("player")
-    ns.ForEachGroupUnit(function(u) if #snap.members < 5 then Add(u) end end)
+    ns.ForEachGroupUnit(function(u) if #snap.members < 5 and not (ns.UnitIsCompany and ns.UnitIsCompany(u)) then Add(u) end end)
     return snap
+end
+
+-- A snapshot member's full name: the unit's, else the run's one member
+-- with that first name, else the name as it was seen
+function W.FullName(m, run)
+    local full = m.unit and ns.GetUnitFullName(m.unit) or nil
+    if not (full and full:find("%s")) then full = m.name end
+    return ns.RunMemberName and ns.RunMemberName(full, run) or full
 end
 
 -- 0.8.3: a marked moment keeps how everyone stood (Recording/Marks.lua)
@@ -291,7 +304,9 @@ ns.RegisterMarkFacts(function(mark, run)
     local snap = W.Now(run)
     local party = {}
     for _, m in ipairs(snap.members) do
-        if m.h ~= "?" or m.m ~= "" then party[#party + 1] = { who = m.name, h = m.h, m = m.m } end
+        -- 1.1.0: under the run's full name, the name a fall in the same
+        -- mark is kept under ("Bram" and "Bram Oakes" are one person)
+        if m.h ~= "?" or m.m ~= "" then party[#party + 1] = { who = W.FullName(m, run), h = m.h, m = m.m } end
     end
     if #party > 0 then mark.party = party end
 end)
@@ -352,7 +367,8 @@ function W.Snaps(run)
             local snap = { t = tonumber(t), place = place, f = tonumber(f), members = {} }
             for part in who:gmatch("[^;]+") do
                 local name, h, m = part:match("^(.-):([%dx?]):(%d?)$")
-                if name then table.insert(snap.members, { name = name, h = h, m = m }) end
+                -- (snapshots of older runs hold first names: the run's one full name with it)
+                if name then table.insert(snap.members, { name = ns.RunMemberName and ns.RunMemberName(name, run) or name, h = h, m = m }) end
             end
             out[#out + 1] = snap
         end

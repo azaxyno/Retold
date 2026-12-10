@@ -209,11 +209,14 @@ local function HandleLootMessage(rawMsg, rawAuthor, isMoney)
     local isSelf = (ns.StripRealm(looter) == selfName) or cleanPlain:find("^You ") ~= nil
     local source = ns.ClassifyLootSource(cleanPlain, isSelf) or nil
     for _, item in ipairs(items or {}) do
+        local facts
         if ns.TakeRollWinner(item.plain, (not named) and nil or looter) then
+            -- (1.1.0: you needed it too, and lost the roll)
+            if named and not isSelf and ns.SelfNeeded(item.plain, looter) then facts = { contested = true } end
             source = ns.RollSource(item.plain, (not named) and nil or looter)
         end
         if item.quality and item.quality >= 2 then
-            ns.RecordAdventureLoot(item.colored, item.plain, looter, source, true, item.link)
+            ns.RecordAdventureLoot(item.colored, item.plain, looter, source, true, item.link, facts)
         elseif ns.IsQuestItem(item.link) then
             ns.RecordAdventureLoot(item.colored, item.plain, looter, source and ("quest item, " .. source) or "quest item", false, item.link)
         end

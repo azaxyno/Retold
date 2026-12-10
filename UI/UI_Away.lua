@@ -652,7 +652,9 @@ end)
 local function Open(info)
     AW.before = { shown = UI.frame:IsShown(), section = ns.state.section,
         setup = UI.setup and UI.setup.frame:IsShown() or false }
-    if AW.before.setup then UI.setup.frame:Hide() end
+    if AW.before.setup then UI.setup.Close(true) end
+    -- (1.1.0: the welcome letter is put aside, never answered No)
+    AW.before.letter = UI.welcomeLetter and UI.welcomeLetter.Stash() or false
     AW.story, AW.example = info.story, info.example
     AW.lines, AW.at = info.lines, 0
     AW.token = AW.token + 1
@@ -742,11 +744,14 @@ local function Close(why)
     UI.frame:Hide()
     if why == "open story" and story and not story.example then
         UI.OpenStoryBook(story.id)
+    elseif why == "open letters" and UI.OpenLetters then
+        UI.OpenLetters()
     elseif before.shown then
         Retold_Open("", before.section or "BOOK")
     end
     AW.closing = nil
     if before.setup then UI.setup.frame:Show() end
+    if before.letter then UI.welcomeLetter.Unstash() end
     if UI.letterPile then UI.letterPile.Sync() end
     if UI.taleStand then UI.taleStand.Sync() end
     if UI.setup and UI.setup.SyncLetter then UI.setup.SyncLetter() end
@@ -793,10 +798,11 @@ end)
 
 -- it never opens over a window of ours that is in use (the example may:
 -- it comes back to where you were)
-ns.AwayGuard(function(example)
-    if example then return nil end
+ns.QuietGuard(function(context, trigger)
+    if context ~= "away" or trigger == "example" then return nil end
     if UI.frame:IsShown() then return "our window is open" end
     if UI.setup and UI.setup.frame:IsShown() then return "the letter is open" end
+    if UI.welcome and UI.welcome.active then return "the welcome is open" end
 end)
 
 -- "Test" (the first letter, Options): the view until a key or a click

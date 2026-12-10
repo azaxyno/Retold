@@ -11,21 +11,33 @@ local ADDON_NAME, ns = ...
 --                keptGoing   another run together the same evening (Bonds.lua)
 --                shortHanded a dungeon cleared with four of you or fewer
 -- Small moments: whole, errands (Bonds.lua), laugh, emotes, names,
---                midnight, levelUp, firstClear
+--                midnight, levelUp, firstClear, byTheFire (1.1.0: a
+--                campfire shared, MetEvents.lua, kept as a bond receipt)
 -- Never a moment: a rez, a save, a boss kill, loot.
+-- 1.1.0, a raid night (Repeats/RaidKeepsakes.lua): none of the above by
+-- itself. Only raidBreakthrough (a lord fell for the first time after
+-- being lost to), raidFullSet (the recorder's set made whole that night)
+-- and raidSave (one of you pulled the other back from the edge), all big.
 --
 -- A letter comes when three different kinds add up: over two evenings or
 -- more, or in one evening that held two big ones (ns.MomentsReady).
+-- 1.1.0 (the warm repeat): or two evenings together or more, with two
+-- different kinds of moment, small ones too. One brief time together is
+-- never a letter (who stayed under ten minutes is left out in Bonds.lua).
 -- Words live in the UI (UI_LetterStory.lua); these are plain facts.
 -- =========================================================
 
 local M = {}
 ns.moments = M
 
-M.BIG = { hardClear = true, longNight = true, talk = true, keptGoing = true, shortHanded = true }
+M.BIG = { hardClear = true, longNight = true, talk = true, keptGoing = true, shortHanded = true,
+    raidBreakthrough = true, raidSave = true, raidFullSet = true }
 -- the strongest first (the letter opens on it)
-M.ORDER = { "hardClear", "longNight", "talk", "shortHanded", "keptGoing", "laugh", "midnight", "names",
-    "emotes", "levelUp", "firstClear", "whole", "errands" }
+M.ORDER = { "raidSave", "raidBreakthrough", "raidFullSet",
+    "hardClear", "longNight", "talk", "shortHanded", "keptGoing", "laugh", "midnight", "byTheFire",
+    "names", "emotes", "levelUp", "firstClear", "whole", "errands" }
+ns.MOMENT_WARM_EVENINGS = 2      -- the warm repeat: this many evenings together ...
+ns.MOMENT_WARM_KINDS = 2         -- ... and this many different kinds of moment
 
 ns.MOMENT_WIPES = 2              -- beaten back this often, and still cleared
 ns.MOMENT_SLOW = 2               -- this many times the usual time
@@ -182,6 +194,24 @@ function M.Read(run, ctx)
     return out
 end
 
+-- 1.1.0: a feature may hold some times together to a bar of its own (a
+-- crowd's night gives a moment only when it paid off: Repeats/RaidKeepsakes.lua).
+-- fn(run, name, kinds, info) returns the kinds to keep for that person, or
+-- nil to leave them. info: { most = there for most of the run, me }.
+-- A kind a rule adds is worded where the others are (UI_LetterStory.lua,
+-- UI_CompanionWords.lua, Banks/Bank_Recall.lua) and listed in M.ORDER.
+local rules = {}
+function ns.RegisterMomentRule(fn)
+    if type(fn) == "function" then rules[#rules + 1] = fn end
+end
+function M.Settle(run, name, kinds, info)
+    for _, fn in ipairs(rules) do
+        local ok, out = pcall(fn, run, name, kinds, info or {})
+        if ok and type(out) == "table" then kinds = out end
+    end
+    return kinds
+end
+
 -- Another run together the same evening, soon after: the earlier one kept going
 function M.Link(times)
     table.sort(times, function(a, b) return a.at < b.at end)
@@ -209,6 +239,10 @@ function ns.MomentsReady(b)
             end
         end
     end
+    -- (the warm repeat: evenings together, whatever they held, with two
+    -- different moments between them)
+    local together = math.max(tonumber(b.evenings) or 0, nEv)
+    if n >= ns.MOMENT_WARM_KINDS and together >= ns.MOMENT_WARM_EVENINGS then return true end
     if n < 3 then return false end
     if nEv >= 2 then return true end
     for _, set in pairs(bigBy) do

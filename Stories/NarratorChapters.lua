@@ -2,7 +2,7 @@
 -- The built-in writer cuts the tale's paragraphs into chapters and finds
 -- what each is about (its best short line, a boss, a wipe, a place, the
 -- one its errands were for); Narrator.lua names them. Data only, local.
--- 1.0.4: a delve is cut where the story plan's acts turn (the gathering,
+-- 1.1.0: a delve is cut where the story plan's acts turn (the gathering,
 -- the way in, the setback or the shift, the climax: NarratorPlan.lua),
 -- and each chapter carries its act's title; the open road keeps its
 -- chapters by place and weight.
@@ -53,7 +53,7 @@ local function ByWeight(blocks, max, world)
     return chapters
 end
 
--- 1.0.4: the paragraphs cut where the plan's acts turn. A paragraph
+-- 1.1.0: the paragraphs cut where the plan's acts turn. A paragraph
 -- belongs to the act its moment falls in (a boss's shout may come before
 -- its room: the kill decides); a picture stays with the paragraph before
 -- it; the way in and the way home still open chapters of their own. An

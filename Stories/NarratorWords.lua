@@ -179,6 +179,20 @@ function W.Emote(text, own)
     return past .. rest
 end
 
+-- The sound that ends an emote, as the game words it ("bites you. Ouch!"
+-- -> "Ouch."): the game's own text, one or two plain words, nothing else.
+-- nil when there is none or it is more than a sound.
+function W.EmoteTail(text)
+    local tail = tostring(text or ""):match("^.-[%.!%?]+%s+(.+)$")
+    if not tail then return nil end
+    tail = tail:gsub("%s+$", "")
+    local words = select(2, tail:gsub("%S+", ""))
+    if words < 1 or words > 2 or #tail > 24 or tail:find("[^%a%s'!%.%?%-]") then return nil end
+    local body = tail:gsub("[%.!%?]+$", "")
+    if body == "" then return nil end
+    return body:sub(1, 1):upper() .. body:sub(2) .. "."
+end
+
 -- A quest's goal done by hand, as the narrator tells it: "Shut off Main
 -- Control Valve" -> "shut off the Main Control Valve"
 function W.Deed(text)
@@ -294,7 +308,10 @@ T["npc.said"] = { "{who} said:", "{who} called out:", "{who} spoke up:" }
 -- a fall of the party
 T["fall.one"] = { "{who} fell to {foes}.", "{foes} killed {who}." }
 -- the same person falls again to the same foes: one more fall, not the same
--- sentence twice (1.0.4)
+-- sentence twice (1.1.0)
+-- (another of the party down to the same foes soon after: never the
+-- same sentence turned around, "X fell to A. A killed Y.")
+T["fall.too"] = { "{who} fell the same way soon after.", "{who} went down next, the same way." }
 T["fall.again"] = { "{who} fell again.", "{who} went down a second time.", "Then {who} fell once more." }
 T["fall.onePlain"] = { "{who} died.", "{who} fell." }
 T["fall.first"] = "in the fight against {foes}, {who} went down"
@@ -304,6 +321,10 @@ T["fall.heldOn"] = { "{who} held on a little longer.", "{who} lasted a little lo
 T["fall.pet"] = "{whose} {family} {pet} fell too."
 T["fall.petPlain"] = "{whose} pet {pet} fell too."
 T["fall.later"] = "{later}, "
+-- 1.1.0: how the fight began and grew, as it was seen (never whose fault)
+T["fall.grew"] = { "More of them had come into the fight after it began.", "The fight had grown while they were still in it." }
+T["fall.grewFled"] = { "One of them had run off, and soon there were more.", "One of them had fled, and more came into the fight after." }
+T["fall.firstPet"] = { "They had turned first on {pet}, who fought at {whose} side.", "It had begun around {pet}, who fought at {whose} side." }
 T["fall.nobody"] = "Nobody was left standing."
 T["fall.alone"] = "{who} finished the fight alone."
 T["fall.finished"] = "{who} finished the fight."
@@ -320,6 +341,9 @@ T["say.ownup"] = { "{S} owned up: {clause}.", "{S} took the blame: {clause}." }
 T["say.ownupThing"] = { "{S} apologized: it was probably {his} {thing}.", "{S} blamed {his} own {thing}, and apologized." }
 T["say.ownupFor"] = "{S} was sorry {what}."
 T["say.ownupPlain"] = { "{S} apologized.", "{S} was sorry." }
+-- 1.1.0: why it went wrong, by the one who saw it (their word, not the book's)
+T["say.cause"] = { "{S} had seen how it began: {thing} had drawn in far more than they could hold.",
+    "By {S}'s telling, {thing} had brought too many down on them at once." }
 T["say.forgot"] = "{S} {clause}."
 T["say.forgotPlain"] = "{S} had forgotten."
 T["say.resGranted"] = { "{S} asked for a resurrection, and {helper} came.", "{S} asked to be raised, and {helper} came." }
@@ -346,10 +370,13 @@ T["say.say"] = { "{S} remarked that {clause}.", "{S} said {clause}.", "{S} menti
 T["say.explain"] = { "{S} explained that {clause}.", "{S} explained: {clause}." }
 T["say.answer"] = { "{S} answered that {clause}.", "{S} replied that {clause}." }
 T["say.giveup"] = "{S} gave up."
-T["say.giveupCursing"] = "{S} gave up, cursing."
 T["say.giveupThanks"] = "{S} gave up, and thanked them all the same."
-T["say.giveupCursingThanks"] = "{S} gave up, cursing, and thanked them all the same."
 T["say.emote"] = "{S} {deed}."
+-- an emote exchange told as one beat (NarratorRealize.lua, Tale.EmoteBeats)
+T["beat.stranger.first"] = "a stranger"
+T["beat.stranger.next"] = "the stranger"
+T["beat.joined"] = ", then {deed}."
+T["beat.shout"] = "\"{q}{p}\" {S} {verb}."
 T["say.emoteOwn"] = { "{S} had a way of putting it:", "{S}, in {his} own words:" }
 
 -- reactions and checks against what happened
@@ -391,7 +418,7 @@ T["talk.banterAlong"] = { "{who} could not resist an old joke at {to}'s expense,
 T["talk.banterAt"] = { "{who} could not resist a joke at {to}'s expense.", "{who} teased {to}." }
 T["talk.banter"] = { "{who} made an old joke.", "{who} could not resist an old joke." }
 T["talk.banterLaugh"] = { "The party laughed.", "That got a laugh." }
--- a chant, a cheer or a battle cry (1.0.4): lighter than "proclaimed"
+-- a chant, a cheer or a battle cry (1.1.0): lighter than "proclaimed"
 T["verb.cheer"] = { "cheered", "chanted", "sang out" }
 T["verb.joke"] = { "joked", "quipped" }
 T["verb.asked"] = { "asked", "wanted to know", "wondered" }
@@ -418,6 +445,9 @@ T["loot.worn"] = { "{who} took {item} and put it on at once.", "{item} went to {
 T["loot.rare"] = { "{item} went to {whom}.", "{who} took {item}." }
 T["loot.from"] = { "{foe} dropped {item}, and {who} kept it.", "{who} took {item} from {foe}." }
 T["loot.left"] = "{item} was left behind, and nobody went back for it."
+-- (9 Dec, Page 1 balance) the best prize, the one Page 2 puts first: told
+-- once, by name; never a pronoun at its head (Page 1 keeps it alone)
+T["loot.best"] = { "The finest prize of all, {item}, went to {name}.", "Of all they carried out, {item} was the finest, and it went to {name}." }
 -- (1.0: a level up is a beat of its own, worded in NarratorLevels.lua,
 -- and never says "level" or the number)
 -- quests, told as errands: what was done and for whom, never the quest's
@@ -452,6 +482,9 @@ T["errand.found"] = { "{S} found {item}.", "{item} turned up, and {S} took {it} 
 T["errand.foundFor"] = { "{to} had been looking for {item}, and {S} found {it}.", "{S} found {item} and brought {it} to {to}.",
     "{S} came back to {to} with {item}." }
 T["errand.deed"] = "{S} {deed}."
+-- (9 Dec) an errand done that the party spoke of, where the book has no
+-- other words for it: only that it was done
+T["errand.done"] = { "The errand they had spoken of was done.", "What they had set out to do for that errand was done." }
 T["errand.deliver"] = { "{giver} sent {O} to {to} with {item}.", "{S} carried {item} from {giver} to {to}." }
 T["errand.deliverPlain"] = { "{giver} sent {O} on to {to}.", "{S} brought word from {giver} to {to}." }
 T["errand.word"] = { "{S} went to see {to}.", "{S} had business with {to}." }
@@ -562,6 +595,26 @@ T["end.little"] = { "Too little happened for a longer tale.", "Not much more hap
 -- back to the plain line; every bank is meant to grow.
 -- In character these read the same: no game terms in any of them.
 -- =========================================================
+-- 1.1.0: what two people are to each other, by the tag the owner gave
+-- (Companions book: Friend, Rival, Guild, Kin); and a light callback
+T["who.tier.friend"] = { "{name} was a friend, and {O} was glad to have {him} there.", "{O} had a friend along: {name}." }
+T["who.tier.rival"] = { "{name} had come too, which {O} took as a challenge.", "{O} and {name} kept one eye on each other, as they always did." }
+T["who.tier.guild"] = { "{name} wore the same colours as {O}.", "{name} was one of {ohis} own guild." }
+T["who.tier.kin"] = { "{name} was family, and that was that.", "{O} had {ohis} own kin beside {ohim}: {name}." }
+-- 1.1.0 (companions copy, section 6; two pages copy 7.1-7.2): a lead-in
+-- before a friend's moment, by what the two are to each other; at most
+-- one a book, never on a fall or a mistake. The stranger's rows say only
+-- what the log knows: that the OWNER had not known them.
+T["who.tier.stranger"] = { "{O} had not known {name} before that day.", "{name} was a stranger to {O} when they set out." }
+T["who.tier.companion"] = { "{name} had walked with {O} before.", "{O} knew {name} from other roads." }
+T["beat.tier.stranger"] = { "For someone {O} had only just met,", "Stranger or not," }
+T["beat.tier.companion"] = { "As {O} had come to expect,", "True to form," }
+T["beat.tier.friend"] = { "{O} knew {him} too well to be surprised:", "It was just like {him}:" }
+T["beat.tier.rival"] = { "{O} would never say so aloud, but" }
+T["beat.tier.guild"] = { "The guild would hear of it later:", "As one of {ohis} own guild would," }
+T["beat.tier.kin"] = { "It ran in the family:", "Kin know each other's ways:" }
+T["who.callback"] = { "{name} was beside {O} once again.", "It was not the first road {O} and {name} had shared." }
+T["who.callback.last"] = { "{name} was beside {O} once again.", "{O} and {name} had last walked together in {last}.", "It was not the first road {O} and {name} had shared." }
 -- who they are, the first time the book meets them (one detail at most)
 T["who.rel"] = { "{name} was {ohis} {rel}.", "{O} knew {name} well: {he} was {ohis} {rel}." }
 T["who.relOpen"] = { "{O} had come with {name}, {ohis} {rel}.", "{name}, {ohis} {rel}, had come along." }
@@ -698,7 +751,7 @@ T["cover.world"] = { "A day on the road in {place}.", "{who} in {place}." }
 -- the moment was theirs (or when they went alone)
 T["back.intro"] = { "{n} travellers went into {place}.", "{n} friends went down into {place}." }
 T["back.introMixed"] = { "{friends} and {k} strangers went into {place}.", "{friends} took {k} strangers down into {place}." }
-T["back.introSolo"] = { "{who} went into {place} alone." }
+T["back.introSolo"] = { "Alone, {who} went into {place}.", "{who} went alone into {place}." }
 T["back.introWorld"] = { "{party} spent a day in {place}.", "{party} were on the road in {place}." }
 T["back.introWorldSolo"] = { "{who} was on the road in {place}." }
 T["back.gemFight"] = "In the middle of a fight, {who} {verb} \"{gem}\"{tail}."
@@ -742,13 +795,9 @@ T["intro.was"] = "{name} was {who}."
 T["intro.withThemAll"] = "With them were {list}."
 T["intro.cast"] = "They were {list}."
 -- 1.0 (A24): now and then a friend's own moment is felt from their side
--- (what they said and did is the fact; these only follow it). {name} is
+-- (what they said and did is the fact; these only follow it, and since
+-- 1.1.0 none of them tells a feeling or a thought that was not logged). {name} is
 -- the friend, {he} {him} {his} {himself} their words.
-T["pov.giveup"] = { "It had mattered to {name}, but {he} let it go.", "{name} had wanted it; still, {he} let it go." }
 T["pov.firstfall"] = { "From the ground, {name} could only watch the others fight on.", "{name} lay where {he} fell and watched the others finish it." }
-T["pov.ownup"] = { "{name} hated letting the others down.", "{name} did not like letting the others down." }
-T["pov.forgot"] = { "{name} could have kicked {himself}.", "{name} was cross with {himself} for it." }
-T["pov.joke"] = { "{name} was pleased with that one.", "{name} looked rather pleased with {himself}." }
-T["pov.askway"] = { "To {name}, every turn looked the same.", "{name} had lost the way again, and knew it." }
 T["pov.mana"] = { "{name} had nothing left to give, and needed a moment.", "{name} was spent, and needed a breath." }
 T["label"] = "Told by the built-in writer, from what happened and what was said."

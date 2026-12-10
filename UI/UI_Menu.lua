@@ -17,7 +17,7 @@ local UI = ns.UI
 -- =========================================================
 local menu = CreateFrame("Frame", "RetoldMenu", UIParent, UI.BACKDROP)
 ns.WatchFrame(menu, "menu")
-menu:SetFrameStrata("FULLSCREEN_DIALOG")
+menu:SetFrameStrata("TOOLTIP")   -- above every window, so a menu over a paste box is not under its edit box
 menu:SetSize(200, 10)
 menu:EnableMouse(true)
 menu:Hide()

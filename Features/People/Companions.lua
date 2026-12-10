@@ -10,8 +10,8 @@ local ADDON_NAME, ns = ...
 --   cid, kind ("player", "npc", "pet"), note ("Who they are"), history
 --   ("Our history"), relationship, tone, level, race, class, classFile,
 --   guild, chatHistory (last 5), lastSeen, firstMet, firstMetPlace,
---   include ("auto", "always", "never"), 0.8.0: epithet (one short line
---   under the name) and tags (Friend, Guild, Rival, Family); raceId and
+--   0.8.0: epithet (one short line
+--   under the name) and tags (Friend, Guild, Rival, Kin; the saved key stays "family"); raceId and
 --   sex once they were seen (their portrait); 1.0: pinned (true keeps
 --   them at the top of the wall). The history of how you met
 --   lives in MetPeople.lua under the same key.
@@ -86,8 +86,9 @@ function ns.FindPlayerKey(name)
 end
 
 -- The full name for a chat author. Chat often gives only a first name, so a
--- visible unit with that first name is used when exactly one has it, then a
--- companion with that first name. Otherwise the name is kept as it is.
+-- visible unit with that first name is used when exactly one has it, then
+-- the running adventure's one member with that first name, then a companion
+-- with that first name. Otherwise the name is kept as it is.
 function ns.ResolveCanonicalPlayerName(rawName)
     if type(rawName) ~= "string" or rawName == "" then return nil end
     local name = ns.StripHonorRank(Trim(rawName))
@@ -111,11 +112,16 @@ function ns.ResolveCanonicalPlayerName(rawName)
         return false
     end)
     if count == 1 then return ns.CompanionByName(found) or found end
-    if count == 0 then
-        local key = ns.CompanionByName(name)
-        if key then return key end
-    end
-    return name
+    if count > 1 then return name end
+    -- 1.1.0: nobody in sight has it (inside a dungeon the game often gives
+    -- a first name alone): the running adventure's roster comes first, as
+    -- it holds who is really here, then a companion with that first name.
+    -- Your own first name is left alone (quest texts and your milestones
+    -- speak of you by it).
+    local me = ns.StripRealm(ns.SafeStr(UnitName("player")))
+    local member = ns.RunMemberName and not (me and me:lower() == low) and ns.RunMemberName(name)
+    if member and member ~= name then return ns.CompanionByName(member) or member end
+    return ns.CompanionByName(name) or name
 end
 
 -- A visible unit for a companion (or any name)
@@ -208,17 +214,12 @@ local function NewEntry(kind)
         cid = NewCid(), kind = kind or "player",
         note = "", relationship = "", tone = "",
         level = "", race = "", class = "", classFile = nil, guild = "",
-        chatHistory = {}, lastSeen = "", include = "auto",
+        chatHistory = {}, lastSeen = "",
         firstMet = ns.NowStamp(), firstMetPlace = ns.GetCurrentWhere(),
     }
 end
 ns.NewCompanionEntry = NewEntry
 
--- When companions talk, and (0.6.1) when they were last on screen: the
--- time, for the "Nearby companions" chip and the snapshot. Kept for this
--- session only, and only while RP Copy is on.
-ns.companionChatAt = {}
-ns.companionSeenAt = {}
 ns.COMPANION_NOTE_MAX = 2000   -- letters in the one companion note
 ns.COMPANION_EPITHET_MAX = 60  -- letters in the epithet
 
@@ -227,17 +228,10 @@ ns.COMPANION_TAGS = {
     { key = "friend", label = "Friend", color = "66bb6a" },
     { key = "guild",  label = "Guild",  color = "40c7eb" },
     { key = "rival",  label = "Rival",  color = "ef5350" },
-    { key = "family", label = "Family", color = "ffb74d" },
+    { key = "family", label = "Kin", color = "ffb74d" },
 }
 local TAG_OF = {}
 for _, t in ipairs(ns.COMPANION_TAGS) do TAG_OF[t.key] = t end
-
--- Notes that a unit on screen (target, mouseover, nameplate) is a companion
-function ns.NoteCompanionUnit(unit)
-    if not ns.RpCopyOn() or not unit or not UnitExists(unit) then return end
-    local key = ns.CompanionByName(ns.UnitCompanionName(unit))
-    if key then ns.companionSeenAt[key] = GetTime() end
-end
 
 function ns.AppendConvoForPlayer(name, line)
     if not name or name == "" or name == "Unknown" then return end
@@ -250,7 +244,6 @@ function ns.AppendConvoForPlayer(name, line)
 
     local key = ns.CompanionByName(canonical)
     if not key then return end
-    ns.companionChatAt[key] = GetTime()
     ns.NoteRunCompanion(key)
     if ns.Get("autoUpdateKnown") then
         local entry = RetoldDB.players[key]
@@ -340,10 +333,11 @@ function ns.SaveOrUpdatePlayer(name, unit, how)
     end
     entry.lastSeen = ns.NowStamp()
     if isNew and (how == "hand" or how == "letter") then entry.added = how end
+    -- 1.1.0: when they joined, so their page tells the story up to then as
+    -- the letter did, and adds each later evening (UI_CompanionWords.lua)
+    if isNew then entry.addedAt = time() end
     RetoldDB.players[key] = entry
     if isNew then ns.CarryMetHistory(key) end
-    -- 0.6.1: someone you just added from a unit is around you right now
-    if u then ns.companionSeenAt[key] = GetTime() end
     ns.Notify("companionChanged", key)
     return key, isNew
 end
@@ -360,6 +354,7 @@ function ns.CreateCompanion(name, fields)
     end
     local entry = NewEntry("player")
     entry.added = "hand"
+    entry.addedAt = time()
     RetoldDB.players[name] = entry
     ns.CarryMetHistory(name)
     ns.UpdateCompanion(name, fields)
@@ -374,7 +369,6 @@ function ns.UpdateCompanion(key, fields)
     if fields.relationship then entry.relationship = Trim(fields.relationship) end
     if fields.tone then entry.tone = Trim(fields.tone) end
     if fields.note then entry.note = Trim(fields.note):sub(1, ns.COMPANION_NOTE_MAX) end
-    if fields.include then entry.include = fields.include end
     if fields.epithet then
         entry.epithet = Trim((fields.epithet:gsub("[\r\n]+", " "))):sub(1, ns.COMPANION_EPITHET_MAX)
     end
@@ -414,7 +408,6 @@ end
 function ns.DeleteCompanion(key)
     if not key or not RetoldDB.players[key] then return false end
     RetoldDB.players[key] = nil
-    ns.companionSeenAt[key], ns.companionChatAt[key] = nil, nil
     ns.Notify("companionChanged", nil)
     return true
 end
@@ -505,8 +498,6 @@ function ns.RenameCompanion(oldKey, newName)
     if oldKey ~= newName then
         players[oldKey] = nil
         players[newName] = entry
-        ns.companionSeenAt[newName], ns.companionSeenAt[oldKey] = ns.companionSeenAt[oldKey], nil
-        ns.companionChatAt[newName], ns.companionChatAt[oldKey] = ns.companionChatAt[oldKey], nil
         if ns.RenameMet then ns.RenameMet(oldKey, newName) end
     end
     return true, newName
@@ -572,6 +563,12 @@ function ns.GetKnownPlayerBlocks(people, bodyText)
             table.insert(lines, ns.ColorText("Relationship:", ns.COLORS.lootType) .. " " .. ns.ColorText(table.concat(rel, ", "), ns.COLORS.softWhite))
         end
         local who = ClipNote(d.note, noteMax)
+        -- 1.1.0: no note written: their story so far stands in for it
+        -- (zero-homework players still give the AI something to read)
+        if who == "" and ns.BuildCompanionStory then
+            local ok, story = pcall(ns.BuildCompanionStory, key)
+            if ok and type(story) == "table" and story.state == "story" then who = ClipNote(story.text, 300) end
+        end
         table.insert(lines, ns.ColorText("Who they are:", ns.COLORS.lootType) .. " "
             .. (who ~= "" and ns.ColorText(who, ns.COLORS.softWhite) or ns.ColorText("None", ns.COLORS.muted)))
         -- 0.8.0: how you met, in sentences (MetPeople.lua)
@@ -599,6 +596,10 @@ end
 -- Companions around you right now (0.8.0): only while the game still draws
 -- them: your target or mouseover, a group member in view, or a nameplate.
 -- No time window: someone far away is never "nearby". Returns { key, why }.
+-- 1.1.0: the nameplate walk is cached; any of these events marks it stale.
+local near = { dirty = true, keys = {} }
+ns.On({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
+    "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE" }, function() near.dirty = true end)
 function ns.NearbyCompanions()
     local out, seen = {}, {}
     if not ns.RpCopyOn() then return out end
@@ -619,22 +620,21 @@ function ns.NearbyCompanions()
     ns.ForEachGroupUnit(function(u)
         if ns.SafeBool(UnitIsPlayer(u)) and Drawn(u) then Add(UnitKey(u), "in your group") end
     end)
-    for i = 1, 40 do
-        local u = "nameplate" .. i
-        if UnitExists(u) then
-            local key = UnitKey(u)
-            if key then ns.companionSeenAt[key] = GetTime(); Add(key, "nearby") end
+    -- (the 40 nameplates are only walked again after something changed)
+    if near.dirty then
+        near.keys, near.dirty = {}, false
+        for i = 1, 40 do
+            local u = "nameplate" .. i
+            if UnitExists(u) then
+                local key = UnitKey(u)
+                if key then near.keys[#near.keys + 1] = key end
+            end
         end
     end
+    for _, key in ipairs(near.keys) do Add(key, "nearby") end
     table.sort(out, function(a, b) return a.key < b.key end)
     return out
 end
-
-ns.On({ "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED" }, function(event, unit)
-    if event == "PLAYER_TARGET_CHANGED" then unit = "target"
-    elseif event == "UPDATE_MOUSEOVER_UNIT" then unit = "mouseover" end
-    ns.NoteCompanionUnit(unit)
-end)
 
 -- Runs and stories you shared with a companion (by cid, then by name)
 function ns.CompanionSharedAdventures(key)
@@ -768,7 +768,6 @@ function ns.MigrateCompanions()
             e.kind = e.kind or "player"
             e.relationship = e.relationship or ""
             e.tone = e.tone or ""
-            e.include = e.include or "auto"
             e.classFile = e.classFile or ns.ClassToken(e.class)
             if e.guild == "None" then e.guild = "" end
             e.firstMet = e.firstMet or e.lastSeen or ""

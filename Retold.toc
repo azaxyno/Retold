@@ -1,12 +1,12 @@
 ## Interface: 16001
 ## Title: Retold
 ## Notes: Your adventures with friends, bound as illustrated books you read in game
-## Version: 1.0.4a
+## Version: 1.1.0
 ## Author: azaxyno
 ## IconTexture: Interface\AddOns\Retold\Media\logo
 ## SavedVariables: RetoldDB, RPChroniclerDB
 ## X-License: GPL-3.0 (Code) / All Rights Reserved (Art)
-## X-Website: https://www.curseforge.com/wow/addons/rpchronicler
+## X-Website: https://www.curseforge.com/wow/search?search=Retold
 # PLACEHOLDER: before the first automated packaging, put the real CurseForge
 # project id on the next line and remove the first "# " (two #, no space before X)
 # ## X-Curse-Project-ID: 000000
@@ -14,6 +14,7 @@
 Libs\LibDeflate.lua
 Core\Core.lua
 Core\Game.lua
+Core\Quiet.lua
 Core\Text.lua
 Core\Tabs.lua
 Core\SavedData.lua
@@ -27,6 +28,8 @@ Features\Road\Road.lua
 Features\People\NearFriends.lua
 Features\People\Moments.lua
 Features\People\Bonds.lua
+Features\People\BondReceipts.lua
+Features\People\MetAgainWords.lua
 Recording\Snapshot.lua
 Recording\ChatFilter.lua
 Recording\Runs.lua
@@ -48,6 +51,14 @@ Stories\TaleBuild.lua
 Stories\TaleScenes.lua
 Stories\TaleReckoning.lua
 Stories\TaleSpoils.lua
+Stories\TaleFailover.lua
+Stories\TaleRibbon.lua
+Stories\TaleRaid.lua
+Stories\TaleLevels.lua
+Stories\TaleSets.lua
+Stories\TaleLabels.lua
+Stories\TaleWorld.lua
+Stories\TaleExample.lua
 Stories\StoryDecor.lua
 Stories\StoryTrust.lua
 Stories\StoryStrays.lua
@@ -61,9 +72,18 @@ Stories\SceneData.lua
 Stories\NarratorLexicon.lua
 Stories\NarratorWords.lua
 Stories\NarratorPlanWords.lua
+Stories\Banks\BankPick.lua
 Stories\Banks\Bank_Atmosphere.lua
 Stories\Banks\Bank_Combat.lua
 Stories\Banks\Bank_Exchanges.lua
+Stories\Banks\Bank_Recall.lua
+Stories\Banks\Bank_RaidReturn.lua
+Stories\Banks\Bank_DungeonReturn.lua
+Stories\Banks\Bank_Season.lua
+Stories\Banks\Bank_Raid.lua
+Stories\Banks\Bank_RaidPlaces.lua
+Stories\Banks\Bank_SetLore.lua
+Stories\SetWords.lua
 Stories\PlaceWords.lua
 Stories\BossWords.lua
 Stories\RpWords.lua
@@ -71,6 +91,7 @@ Stories\NarratorRead.lua
 Stories\NarratorSpeech.lua
 Stories\NarratorErrands.lua
 Stories\NarratorExchanges.lua
+Stories\NarratorVoices.lua
 Stories\NarratorCombat.lua
 Stories\NarratorMoments.lua
 Stories\NarratorPeople.lua
@@ -80,6 +101,10 @@ Stories\NarratorCards.lua
 Stories\NarratorStakes.lua
 Stories\NarratorRoad.lua
 Stories\NarratorPlan.lua
+Stories\NarratorRaidPlan.lua
+Stories\NarratorRaidReturn.lua
+Stories\NarratorSeason.lua
+Stories\TaleRaidWire.lua
 Stories\NarratorTale.lua
 Stories\NarratorRealize.lua
 Stories\NarratorRealizeRoad.lua
@@ -87,14 +112,21 @@ Stories\NarratorMeanwhile.lua
 Stories\NarratorChapters.lua
 Stories\NarratorScenes.lua
 Stories\Narrator.lua
+Stories\NarratorRaidTalk.lua
+Stories\NarratorRaidRealize.lua
 Stories\StoryNotes.lua
 Stories\MarkWords.lua
 Stories\BookOffer.lua
+Features\Repeats\Repeats.lua
+Features\Repeats\Seasons.lua
+Features\Repeats\CrowdCompanions.lua
+Features\Repeats\RaidKeepsakes.lua
 Recording\Screenshots.lua
 Core\Updates.lua
 Features\Sharing\Share.lua
 Features\Sharing\BookBundle.lua
 Features\Sharing\ShareMap.lua
+Features\Sharing\ShareRaid.lua
 Features\Sharing\ShareMenu.lua
 Features\Sharing\PartyBooks.lua
 Features\Way\WayAtlas.lua
@@ -103,6 +135,13 @@ Recording\ChatEvents.lua
 Recording\PartyNote.lua
 Recording\RunGrace.lua
 Recording\RunApart.lua
+Recording\RaidLearned.lua
+Recording\RaidCapture.lua
+Recording\RaidDiscovery.lua
+Recording\SetScanner.lua
+Recording\SetPending.lua
+Recording\SetGrind.lua
+Recording\RaidLastSeen.lua
 Features\People\PeopleEvents.lua
 Features\People\PartyChanges.lua
 Features\People\MetEvents.lua
@@ -120,7 +159,18 @@ Features\Professions\Professions.lua
 Features\Way\WayShape.lua
 Features\Way\WayRecord.lua
 Features\Away\Away.lua
+Features\Recall\Recall.lua
+Features\Recall\RecallWords.lua
+Features\Recall\RecallTalk.lua
+Features\Recall\RecallKinds.lua
+Features\Recall\RecallCompanions.lua
+Features\Recall\RecallRaid.lua
+Features\Recall\RecallBooks.lua
+Features\Recall\RecallWhen.lua
+Recording\RaidProbe.lua
+Recording\RaidJournal.lua
 Stories\Templates.lua
+Stories\TemplateRaid.lua
 UI\UI_Shell.lua
 UI\UI_Paper.lua
 UI\UI_Motion.lua
@@ -134,6 +184,7 @@ UI\UI_Room.lua
 UI\UI_RoomHints.lua
 UI\UI_RoomMotion.lua
 UI\UI_RoomWeather.lua
+UI\UI_RoomTrophies.lua
 UI\UI_Dialogs.lua
 UI\UI_SignPad.lua
 UI\UI_Note.lua
@@ -153,6 +204,7 @@ UI\UI_Figures.lua
 UI\UI_Scenes.lua
 UI\UI_FigureWindow.lua
 UI\UI_MapDraw.lua
+UI\UI_MapRibbon.lua
 UI\UI_MapView.lua
 UI\UI_MapReplay.lua
 UI\UI_MapDrawers.lua
@@ -180,14 +232,25 @@ UI\UI_BookMenu.lua
 UI\UI_BookSpread.lua
 UI\UI_MapBook.lua
 UI\UI_CompanionWall.lua
+UI\UI_CompanionTabs.lua
+UI\UI_CompanionPage.lua
 UI\UI_CompanionList.lua
 UI\UI_MyCharacter.lua
 UI\UI_NearFriends.lua
 UI\UI_LetterWindow.lua
 UI\UI_LetterStory.lua
+UI\UI_CompanionWords.lua
 UI\UI_FaceCard.lua
 UI\UI_LetterPile.lua
-UI\UI_Tale.lua
+UI\UI_TaleDesk.lua
+UI\UI_TaleStory.lua
+UI\UI_TaleLedger.lua
+UI\UI_TalePace.lua
+UI\UI_TaleSpoilSlip.lua
+UI\UI_TaleSideScroll.lua
+UI\UI_TaleWiring.lua
+UI\UI_RaidLedger.lua
+UI\UI_RaidCompany.lua
 UI\UI_TaleStand.lua
 UI\UI_Road.lua
 UI\UI_TemplateWindow.lua
@@ -200,10 +263,20 @@ UI\UI_OptionsNotes.lua
 UI\UI_OptionsPrivacy.lua
 UI\UI_OptionsSearch.lua
 UI\UI_Away.lua
+UI\UI_FireLetter.lua
 UI\UI_FireLook.lua
+UI\UI_OnboardingAnim.lua
+UI\UI_WelcomeKit.lua
 UI\UI_Setup.lua
+UI\UI_WelcomeLetter.lua
+UI\UI_Welcome.lua
+UI\UI_WelcomeBeats.lua
 UI\UI_Guide.lua
 UI\UI_News.lua
+UI\UI_RecallGuards.lua
+UI\UI_Recall.lua
+UI\UI_RecallThought.lua
+UI\UI_RecallSlip.lua
 UI\UI_Probes.lua
 UI\UI_SendBooks.lua
 UI\UI_Commands.lua

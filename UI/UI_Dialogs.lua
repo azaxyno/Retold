@@ -247,6 +247,7 @@ do
     UI.Skin(p, "prompt")
 
     local text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    p.text = text
     text:SetPoint("TOPLEFT", 14, -14)
     text:SetPoint("TOPRIGHT", -14, -14)
     text:SetJustifyH("LEFT")
@@ -313,8 +314,15 @@ do
         p:SetWidth(math.max(380, need))
         p:SetHeight(math.max(96, (text:GetStringHeight() or 30) + 60))
         p:Show()
+        local seen = {}
+        for i = 1, 4 do if btns[i]:IsShown() then seen[#seen + 1] = tostring(btns[i].label and btns[i].label:GetText() or "?") end end
+        p.lastButtons = seen
+        ns.Debug("ui", "prompt shown, buttons: " .. table.concat(seen, ", "))
+        ns.SelfCheckSeen("buttons on question", table.concat(seen, "+"))
     end
     UI.promptFrame = p
+    -- the labels of the buttons the open question shows (the self-check and the tests read it)
+    function UI.PromptButtons() return p:IsShown() and p.lastButtons or {} end
     -- Presses button i of the open question (the smoke test answers with it)
     function UI.AnswerPrompt(i)
         local b = btns[i]
@@ -600,12 +608,33 @@ do
         eb:SetFocus()
     end
 
-    function UI.AskLineCopy(titleText, body)
+    -- 1.1.0: an optional side choice, UI.AskLineCopy(title, text, { line, label, fn }):
+    -- one short line under the instruction and one button at the bottom right
+    local extraBtn = UI.CreateSleekButton(f, 110, 22, "", "tool")
+    extraBtn:SetPoint("BOTTOMRIGHT", -(B + 10), B + 6)
+    extraBtn:Hide()
+    extraBtn:SetScript("OnClick", function()
+        local fn = extraBtn.fn
+        f:Hide()
+        if fn then pcall(fn) end
+    end)
+    function UI.AskLineCopy(titleText, body, extra)
         opts = {}
         backTo = nil
         copyText = body or ""
         SetTitle(titleText or "Retold")
-        sub:SetText("|cffb0bac5Selected. Press |cffffd100Ctrl+C|cffb0bac5 to copy, and this closes by itself.|r")
+        local line = ""
+        if type(extra) == "table" and extra.label then
+            line = "\n|cffb0bac5" .. tostring(extra.line or "") .. "|r"
+            extraBtn.fn = extra.fn
+            extraBtn:SetText(extra.label)
+            extraBtn:SetWidth(UI.ButtonWidth(extraBtn))
+            extraBtn:Show()
+        else
+            extraBtn.fn = nil
+            extraBtn:Hide()
+        end
+        sub:SetText("|cffb0bac5Selected. Press |cffffd100Ctrl+C|cffb0bac5 to copy, and this closes by itself.|r" .. line)
         okBtn:SetText("Select all")
         okBtn:SetWidth(UI.ButtonWidth(okBtn))
         keys:SetText("|cff8f9ba8Ctrl+C: copy   Esc: close|r")
@@ -619,6 +648,12 @@ do
         copyEb:SetFocus()
         copyEb:SetCursorPosition(0)
         copyEb:HighlightText()
+        local seen = { tostring(okBtn:GetText() or "") }
+        if extraBtn:IsShown() then seen[#seen + 1] = tostring(extraBtn:GetText() or "") end
+        f.lastButtons = seen
+        ns.Debug("ui", "copy-line box shown, buttons: " .. table.concat(seen, ", "))
+        ns.SelfCheckSeen("buttons on copy-line box", table.concat(seen, "+"))
     end
+    function UI.AskLineButtons() return f:IsShown() and f.lastButtons or {} end
     UI.askLine = f
 end

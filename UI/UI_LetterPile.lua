@@ -10,9 +10,10 @@ local UI = ns.UI
 -- with a soft shadow. Pointing at them names who wrote ("Letters from
 -- Brakka, Seylin and 7 more"); a click opens the letters window
 -- (UI_LetterWindow.lua).
--- They hide while you read by the fire, while the first
--- visit's letter waits, while the guide shows the study, and while the
--- book itself is put away.
+-- They hide while the first visit's letter waits, while the guide shows
+-- the study, and while the book itself is put away. While you read by the
+-- fire the pile stays off the book and ONE envelope stands on the
+-- mantel instead (UI_FireLetter.lua; Hidden(true) is its question).
 -- =========================================================
 local R, T = UI.room, UI.ROOM_THEME
 local O = T.objects.letters
@@ -74,14 +75,16 @@ function L.CountText(n)
 end
 
 -- Why the letters are not on the book now (nil: they are)
-function L.Hidden()
+function L.Hidden(byTheFire)
     if not ns.Get("suggestFriends") then return "suggest off" end
     if UI.setup and UI.setup.Pending and UI.setup.Pending() then return "setup" end
     if UI.guide and UI.guide.active then return "guide" end
+    -- (1.1.0: reading by the fire does not hide the letters from the fire's own envelope)
+    if byTheFire then return nil end
     -- (the book is put away while a reader sits in its place: the letters go with it)
     local book = UI.reader and UI.reader.register
     if book and book.day and not book.day:IsShown() then return "book away" end
-    -- (1.0, the author: never while you read by the fire, the test view too)
+    -- (the pile on the book waits: the envelope by the fire speaks for it)
     if UI.away and UI.away.scene and UI.away.scene:IsShown() then return "reading by the fire" end
     return nil
 end

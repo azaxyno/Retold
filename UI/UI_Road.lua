@@ -148,7 +148,7 @@ local function Row(i)
         if self.storyId then self.text:SetAlpha(0.75) end
     end)
     r:SetScript("OnLeave", function(self) self.text:SetAlpha(1) UI.HideTooltip() end)
-    r:SetScript("OnClick", function(self) if self.storyId then UI.OpenStoryBook(self.storyId) end end)
+    r:SetScript("OnClick", function(self) if self.storyId then UI.OpenChronicle(self.storyId) end end)
     r.tipAnchor = "ANCHOR_RIGHT"
     RO.rows[i] = r
     return r

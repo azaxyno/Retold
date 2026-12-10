@@ -1,4 +1,4 @@
--- Retold - NarratorMeanwhile.lua (1.0.4, writer overhaul)
+-- Retold - NarratorMeanwhile.lua (1.1.0, writer overhaul)
 -- "Meanwhile": what a friend did while away from the party. A friend who
 -- stays grouped and online is still part of the adventure; the recording
 -- keeps what changed for them as plain [APART] facts (went to a place,

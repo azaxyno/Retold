@@ -116,7 +116,9 @@ end
 -- one it carried (made once per book, never saved)
 local made = setmetatable({}, { __mode = "k" })
 function ns.StoryMapRun(st)
-    if type(st) ~= "table" or st.example then return nil end
+    if type(st) ~= "table" then return nil end
+    -- (the example book brings its own made-up run, FirstVisit.lua)
+    if st.example then return type(st.mapRun) == "table" and st.mapRun or nil end
     local run = ns.StoryRun and ns.StoryRun(st)
     if run then return run end
     local m = st.shared and type(st.map) == "table" and st.map or nil

@@ -65,7 +65,7 @@ end
 
 -- The best words of a text, fit to print: one sentence (two when the
 -- first is short and the second weighs too), at most max letters, never
--- one with a swear, a link or a stage direction. Returns words, weight;
+-- one with a link or a stage direction. Returns words, weight;
 -- nil when nothing in it weighs at least least (default 3).
 function K.Best(text, max, least)
     max, least = max or 130, least or 3
@@ -76,7 +76,7 @@ function K.Best(text, max, least)
     local best, bestW, bestI
     for i, s in ipairs(list) do
         -- (a sentence the log cut short, "...", is never quoted)
-        if #s <= max and not s:find("[<>|%[%]]") and not s:find("%.%.%.") and not (S and S.HasSwear and S.HasSwear(s))
+        if #s <= max and not s:find("[<>|%[%]]") and not s:find("%.%.%.")
             and select(2, s:gsub("%S+", "")) >= 4 then
             local w = K.Weigh(s)
             if w >= least then best, bestW, bestI = s, w, i break end

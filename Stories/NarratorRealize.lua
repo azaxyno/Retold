@@ -1,4 +1,4 @@
--- Retold - NarratorRealize.lua (1.0.4, from NarratorTale.lua)
+-- Retold - NarratorRealize.lua (1.1.0, from NarratorTale.lua)
 -- The built-in writer tells the fights and the talk of a run, one
 -- moment at a time, into the paragraphs the walk keeps (NarratorTale.lua):
 --  * what was said (NarratorTalk.lua), a scene to a paragraph;
@@ -26,11 +26,33 @@ local Combat = ns.NARRATOR_BANKS.combat           -- Banks/Bank_Combat.lua
 local Exchanges = ns.NARRATOR_BANKS.exchanges     -- Banks/Bank_Exchanges.lua
 local Atmosphere = ns.NARRATOR_BANKS.atmosphere   -- Banks/Bank_Atmosphere.lua
 local WALK = Tale.WALK
-local FOLLOWS, MINOR = Tale.FOLLOWS, Tale.MINOR
+local FOLLOWS, MINOR, FILL = Tale.FOLLOWS, Tale.MINOR, Tale.FILL
 
 -- the sentences one telling added after its first lean on it
 local function Lean(list, from, to)
     for i = from, to do list[i] = FOLLOWS .. list[i] end
+end
+-- 1.1.0: a line that only makes sense beside another (the answer to a
+-- "why", the "why" after the line it asks about, what the others said to
+-- an answer, a sorry) is one piece with it: Page 1 keeps or drops them
+-- together. prev is the utterance told just before in this paragraph.
+local function DependsOn(u, prev)
+    if not prev then return false end
+    local on = (u.qaQ and u.qaSetup) or u.qaA or u.echo or u.replyKept or (u.reaction and u.answers) or nil
+    -- (a goodbye said back to a goodbye is told with it)
+    if u.goodbye and prev.goodbye and u.who ~= prev.who then return true end
+    return on ~= nil and (on == prev or (u.echo and prev.echo == u.echo) or (u.qaA and u.qaA.qaSetup == prev))
+end
+-- (9 Dec, Page 1 balance: a word or two another voice only added to
+-- an answer, u.echo, is glued behind Tale.ECHO, so Page 1 may let it go
+-- by itself while the line and its answer stay; the book keeps it)
+local function Glue(list, n0, added, u)
+    if n0 < 1 or added < 1 then return end
+    local extra = u and u.echo and not ((u.qaQ and u.qaSetup) or u.qaA or u.replyKept or (u.reaction and u.answers))
+    local parts = { list[n0] }
+    for i = n0 + 1, n0 + added do parts[#parts + 1] = (extra and Tale.ECHO or "") .. (list[i]:gsub("^[%z\1-\31]+", "")) end
+    for i = n0 + added, n0 + 1, -1 do table.remove(list, i) end
+    list[n0] = table.concat(parts, " ")
 end
 -- a paragraph is as heavy as the heaviest moment told in it
 local function Weigh(para, m)
@@ -40,7 +62,7 @@ local function Weigh(para, m)
     para.weight = math.max(para.weight or 0, m.weight or 0)
 end
 
--- 1.0.4: the answer a chant got from the next voice (u.reply, read in
+-- 1.1.0: the answer a chant got from the next voice (u.reply, read in
 -- NarratorExchanges.lua), right after the chant and leaning on it. Only
 -- what the line holds: that it brushed the chant off, and whom it said to
 -- fight (a creature word of its own, or a word for a foe the run met).
@@ -73,11 +95,216 @@ local function Reply(w, para, u, r)
 end
 
 -- =========================================================
+-- 1.1.0: an emote exchange told as one beat (a stranger's hiss, the pet,
+-- the bite, the party's shouts). Tale.EmoteBeats reads the run; WALK
+-- tells each beat. Emotes between the same two within 90 seconds, once
+-- each way, are one beat; so is one emote that drew two reactions within
+-- 30 seconds. A stranger (not in the party) comes into a beat only when
+-- the party's own words answer it, stays unnamed ("a stranger"), and is
+-- left out when Options > Recording > Strangers in my books is off
+-- (two at most). A short shout right after an emote that is not told
+-- is not quoted on its own. Nothing here is recorded: it reads the run.
+-- =========================================================
+local BEAT_GAP, BEAT_REACH, BEAT_ECHO, MAX_STRANGERS = 90, 30, 20, 2
+
+local function WordsIn(s) return select(2, tostring(s or ""):gsub("[%w']+", "")) end
+
+-- who an emote is aimed at: a party member (full name), the player when
+-- it says "you", or a stranger's name; nil when it names nobody
+local function EmoteTarget(text, P, actor)
+    for _, p in ipairs(P.list) do
+        if p.name ~= actor and text:find(p.name, 1, true) then return p.name end
+    end
+    local pair
+    for name in text:gmatch("(%u[%a']+ %u[%a']+)") do
+        if not P.Is(name) then pair = name break end
+    end
+    if pair then return nil, pair end
+    local verb = text:match("^%s*%S+") or ""
+    local single = text:sub(#verb + 1):match("%f[%a]%u[%a']+")
+    if single and not P.Is(single) then return nil, single end
+    return nil
+end
+
+local function ShoutScore(u)
+    local text = tostring(u.text or u.parts and table.concat(u.parts, " ") or "")
+    local letters = text:gsub("[^%a]", "")
+    local score = math.min(WordsIn(text), 4) * 0.5
+    if letters ~= "" and letters == letters:upper() and #letters >= 3 then score = score + 3 end
+    if #letters >= 4 then score = score + 1 end
+    if text:find("!") then score = score + 1 end
+    return score
+end
+
+function Tale.EmoteBeats(w)
+    local P, events, utts = w.P, w.events, w.utts
+    local you = P.you
+    local strangersOn = not (ns.Get and ns.Get("bookStrangers") == false)
+    local recs = {}
+    for _, e in ipairs(events) do
+        if e.kind == "emote" and tostring(e.text or "") ~= "" then
+            local own = e.own or P.Full(e.who) == you
+            local actor = own and you or P.Full(e.who)
+            local text = tostring(e.text)
+            local rec = { t = e.t, text = text, own = own, actor = actor }
+            if P.Is(actor) then
+                local who, stranger = EmoteTarget(text, P, actor)
+                if who then rec.target = who
+                elseif stranger and not text:find("%f[%a]you%f[%A]") then rec.target, rec.stranger = "?" .. stranger, stranger end
+            else
+                local who = text:find("%f[%a]you%f[%A]") and you or nil
+                if not who then who = EmoteTarget(text, P, actor) end
+                if who and who ~= actor then rec.target, rec.stranger, rec.strangerActs = who, actor, true end
+            end
+            if rec.target then
+                local a, b = rec.actor, rec.target
+                if rec.strangerActs then a = "?" .. a end
+                rec.key = (a < b) and (a .. "|" .. b) or (b .. "|" .. a)
+                rec.way = (a < b) and 1 or 2
+                for _, u in ipairs(utts) do
+                    if u.kind == "emote" and u.t == e.t and u.who == actor and not rec.utt then rec.utt = u end
+                end
+                recs[#recs + 1] = rec
+            end
+        end
+    end
+    -- chains: the same two, no more than 90 seconds between
+    local open, chains = {}, {}
+    for _, r in ipairs(recs) do
+        local c = open[r.key]
+        if c and r.t - c.last <= BEAT_GAP then
+            c.recs[#c.recs + 1] = r
+            c.last = r.t
+        else
+            c = { recs = { r }, first = r.t, last = r.t, key = r.key }
+            open[r.key] = c
+            chains[#chains + 1] = c
+        end
+        if r.way == 1 then c.one = true else c.two = true end
+        if r.stranger then c.stranger = true end
+    end
+    local shouts = {}
+    for _, u in ipairs(utts) do
+        if u.kind == "chat" and P.Is(u.who) and WordsIn(u.text or (u.parts and u.parts[1])) <= 12 then shouts[#shouts + 1] = u end
+    end
+    local beats, strangerBeats = {}, 0
+    for _, c in ipairs(chains) do
+        local near = {}
+        for _, u in ipairs(shouts) do
+            if not u.inBeat and u.t >= c.first and u.t <= c.last + BEAT_REACH then near[#near + 1] = u end
+        end
+        local both = c.one and c.two
+        local fits
+        if c.stranger then
+            fits = strangersOn and strangerBeats < MAX_STRANGERS and #near >= 1 and (both or #near >= 2)
+        else
+            fits = both or #near >= 2
+        end
+        if fits then
+            if c.stranger then strangerBeats = strangerBeats + 1 end
+            local picks = {}
+            for _, u in ipairs(near) do picks[#picks + 1] = u end
+            table.sort(picks, function(a, b)
+                local sa, sb = ShoutScore(a), ShoutScore(b)
+                if sa ~= sb then return sa > sb end
+                return a.t < b.t
+            end)
+            while #picks > 2 do table.remove(picks) end
+            table.sort(picks, function(a, b) return a.t < b.t end)
+            local beat = { t = c.first, last = c.last, stranger = c.stranger, recs = {}, shouts = picks }
+            for i, r in ipairs(c.recs) do
+                if i <= 4 then beat.recs[#beat.recs + 1] = r end
+                if r.utt then r.utt.inBeat = true end
+            end
+            for _, u in ipairs(near) do u.inBeat = true end
+            beats[#beats + 1] = beat
+        end
+    end
+    -- a short shout right after an emote waits for that emote to be told
+    local emotes = {}
+    for _, r in ipairs(recs) do emotes[#emotes + 1] = { t = r.t, ref = r.utt or r } end
+    for _, u in ipairs(utts) do
+        if u.kind == "emote" and P.Is(u.who) and not u.inBeat then
+            local known = false
+            for _, e in ipairs(emotes) do if e.ref == u then known = true break end end
+            if not known then emotes[#emotes + 1] = { t = u.t, ref = u } end
+        end
+    end
+    table.sort(emotes, function(a, b) return a.t < b.t end)
+    for _, u in ipairs(shouts) do
+        if not u.inBeat and WordsIn(u.text or (u.parts and u.parts[1])) <= 3 then
+            local from
+            for _, e in ipairs(emotes) do
+                if e.t <= u.t and u.t - e.t <= BEAT_ECHO then from = e.ref end
+            end
+            if from then u.reactTo = from end
+        end
+    end
+    return beats
+end
+
+function WALK.emotebeat(w, b)
+    local pen, W, P = w.pen, w.W, w.P
+    local para = w.Into({ talk = true }, b.t, 75) or w.Open("talk", b.t)
+    local n0 = #para.s
+    local introduced, prev, prevActor, prevTail = false, nil, nil, false
+    local function Stranger()
+        local word = pen.Raw(introduced and "beat.stranger.next" or "beat.stranger.first")
+        introduced = true
+        return word
+    end
+    for _, r in ipairs(b.recs) do
+        local deed = Talk.EmoteDeed(r.text, r.own, r.actor, pen)
+        if deed then
+            if r.stranger and not r.strangerActs then
+                local a, z = deed:find(r.stranger, 1, true)
+                if a then deed = deed:sub(1, a - 1) .. Stranger() .. deed:sub(z + 1) end
+            end
+            local sound = W.EmoteTail(r.text)
+            if prev and prevActor == r.actor and not prevTail then
+                para.s[#para.s] = para.s[#para.s]:gsub("%.$", "") .. pen.Raw("beat.joined", { deed = deed })
+            else
+                local who = r.strangerActs and Stranger() or pen.Subject(r.actor)
+                para.s[#para.s + 1] = W.Cap(pen.Raw("say.emote", { S = who, deed = deed }))
+            end
+            if sound then para.s[#para.s + 1] = sound end
+            prev, prevActor, prevTail = true, r.actor, sound ~= nil
+            r.told = true
+            if r.utt then r.utt.told = true end
+            pen.toldAt, pen.toldWho, pen.toldQuote = r.t, r.actor, false
+        end
+    end
+    para.us = para.us or {}
+    for _, u in ipairs(b.shouts) do
+        if not u.told then
+            local q = Talk.QuoteOf(u.text or u.parts[1], pen, true)
+            if q then
+                local raw = tostring(u.text or u.parts[1])
+                local p = raw:match("[!%?]+%s*$") and raw:match("([!%?]+)%s*$") or ","
+                q = q:gsub("[%.!%?,]+$", "")
+                local cry = raw:find("!") or (raw:upper() == raw and raw:find("%a%a%a"))
+                local line = pen.Raw("beat.shout", { q = q, p = p, S = pen.Subject(u.who),
+                    verb = pen.Raw(cry and "verb.cry" or "verb.said") })
+                para.s[#para.s + 1] = line
+                u.told = true
+                pen.toldAt, pen.toldWho, pen.toldQuote = u.tEnd or u.t, u.who, true
+                para.us[#para.us + 1] = u
+            end
+        end
+    end
+    para.last = math.max(para.last, b.last)
+    if #para.s > n0 + 1 then Lean(para.s, n0 + 2, #para.s) end
+end
+
+-- =========================================================
 -- One thing said
 -- =========================================================
 function WALK.say(w, u)
     local pen, W, P, st = w.pen, w.W, w.P, w.st
-    if u.inReply then return end
+    if u.inReply or u.inBeat then return end
+    -- (1.1.0: a short shout right after an emote that was not told
+    -- is not quoted on its own)
+    if u.reactTo and not u.reactTo.told and not u.inArc then return end
     -- 1.0: banter is told as a joke between friends, never quoted
     if u.meme then
         local para = w.Into({ talk = true }, u.t, 75) or w.Open("talk", u.t)
@@ -139,6 +366,13 @@ function WALK.say(w, u)
     if opens and (opens:find("^he") or opens:find("^she") or opens:find("^it")) and #opens <= 6 and not u.afterSoon and not u.tooSoon then
         o.about = w.About(u)
     end
+    -- (1.1.0: one who had left the party speaks alone: the party's
+    -- breaking up is told first, in the order it happened)
+    if u.parting and not st.partedTold and Tale.Parted(w, u.t) then
+        st.partedTold = true
+        para.s[#para.s + 1] = MINOR .. W.Cap(pen.Raw("end.strangersGo"))
+        pen.NewPara()
+    end
     local n0 = #para.s
     local added, gem = Talk.Tell(u, pen, para.s, o)
     if added > 0 then
@@ -147,21 +381,40 @@ function WALK.say(w, u)
         Weigh(para, w.plan and w.plan.uttSpot[u])
         -- (0.8.3: a line about who they are that waited for this)
         local early = People.Before(pen, u.who)
-        if early then table.insert(para.s, n0 + 1, MINOR .. early) end
+        if early then table.insert(para.s, n0 + 1, MINOR .. early)
+        elseif u.forPeople and People.LeadIn then
+            -- (1.1.0: a friend's moment the people let in may open on what
+            -- the two are to each other; only before a sentence that opens
+            -- on the name or on the quote itself)
+            local first = para.s[n0 + 1]
+            local name = tostring(pen.Name(u.who) or "")
+            if type(first) == "string" and first:byte(1) and first:byte(1) > 31
+                and (first:sub(1, 1) == '"' or (name ~= "" and first:sub(1, #name) == name)) then
+                local lead = People.LeadIn(pen, u.who, People.MomentOf(u))
+                if lead then para.s[n0 + 1] = lead .. " " .. first end
+            end
+        end
         u.told = true
         para.last = math.max(para.last, u.tEnd or u.t)
         para.us = para.us or {}
+        if #para.s == n0 + added and (DependsOn(u, para.us[#para.us])
+            or (para.voiceIdx == n0 and para.voiceWho ~= u.who and pen.said and (u.inCharacter or u.landed or u.isComeback))) then
+            Glue(para.s, n0, added, u)
+        end
         para.us[#para.us + 1] = u
         para.arc = u.inArc or para.arc
         if gem then para.gems[#para.gems + 1] = { text = gem, u = u } end
         if u.act == "request" or u.act == "need" or u.act == "ask" or u.act == "askhave" or u.act == "plan" then st.wanted[u.who] = u.t end
         if u.tongue then w.lastTongue = { lang = u.tongue.lang, who = u.who, t = u.tEnd or u.t } end
-        -- (1.0.4: the words a quote stands in open what was really said;
+        -- (1.1.0: the words a quote stands in open what was really said;
         -- a chant's answer follows it in the narrator's words, unless that
         -- line is one the tale quotes for its own sake: it landed, or was
         -- said in character or in another tongue)
         local said = pen.said
         if said then Cards.Note(pen, said, u.cheer and "chant" or "quote", u) end
+        -- (phase 5: a line someone really said, in their own words, is
+        -- what Page 1 keeps longest, whatever its length)
+        if said then para.soul = true end
         local r = u.reply
         if r and said and not r.u.told and not (r.u.landed or r.u.inCharacter or r.u.tongue) then Reply(w, para, u, r) end
         local beat = People.Beat(pen, u.who, People.MomentOf(u))
@@ -170,7 +423,7 @@ function WALK.say(w, u)
 end
 
 -- =========================================================
--- 1.0.4: hard words between friends (an exchange the plan weighed, none
+-- 1.1.0: hard words between friends (an exchange the plan weighed, none
 -- of whose lines the tale tells): who had them and, when the lines say
 -- so, over what, in the narrator's own words. What was said at the
 -- table is never quoted. Then what the log shows came of it.
@@ -198,16 +451,49 @@ function WALK.aside(w, ex)
     local lastKill
     for _, k in ipairs(w.H.kills) do if k.t <= ex.t and ex.t - k.t <= Exchanges.AFTER then lastKill = k end end
     if lastKill then slots.foe = pen.Boss(lastKill.foe) else f["after:bosskill"] = nil end
+    -- (1.1.0: talk of how to fight is told only beside something that
+    -- happened: a wipe, a find, a lord fallen or waiting. "There was talk
+    -- of how to fight" with nothing behind it says nothing, and is left out)
     local s = (f["after:wipe"] and pen.Bank("exchanges", intent .. ".after:wipe", f, slots))
         or (f["after:loot"] and pen.Bank("exchanges", intent .. ".after:loot", f, slots))
         or (f["after:bosskill"] and pen.Bank("exchanges", intent .. ".after:bosskill", f, slots))
-        or pen.Bank("exchanges", intent, f, slots)
+        or (f["before:boss"] and pen.Bank("exchanges", intent .. ".before:boss", f, slots))
+        or (intent ~= "strategy" and intent ~= "discussion" and pen.Bank("exchanges", intent, f, slots))
     if not s then return end
     st.exTold[ex] = true
     local para = w.Into({ talk = true, boss = true, fall = true, misc = true }, ex.t, 75) or w.Open("talk", ex.t)
     Cards.Note(pen, s:match("\5(.-)\6"), "words", nil, ex)
     w.Put(s:gsub("[\5\6]", ""), MINOR)
     para.last = math.max(para.last, ex.tEnd or ex.t)
+end
+
+-- (1.1.0) what one voice kept doing through the run, in one sentence at
+-- its last line, so a later line of the answer has its setup
+function WALK.voice(w, th)
+    local pen, st = w.pen, w.st
+    st.voiceTold = st.voiceTold or {}
+    if st.voiceTold[th.kind .. "\1" .. tostring(th.who)] then return end
+    local s = pen.Bank("exchanges", "voice." .. th.kind, { ["voice:" .. th.kind] = true }, { S = pen.Name(th.who) })
+    if not s then return end
+    st.voiceTold[th.kind .. "\1" .. tostring(th.who)] = true
+    local para = w.Into({ talk = true, boss = true, fall = true, misc = true }, th.t, 75) or w.Open("talk", th.t)
+    Weigh(para, { mode = "normal", weight = ns.narratorPlan.WEIGHT.voice })
+    para.soul = true
+    w.Put(s)
+    -- (the line it sets up, when it is told next, is one piece with it)
+    para.voiceIdx, para.voiceWho = #para.s, th.who
+    para.last = math.max(para.last, th.t)
+end
+
+-- (1.1.0) after a wipe: the long way back the recorder logged for the
+-- player, one optional sentence (the others' way is not known)
+function WALK.wayback(w, wb)
+    local pen = w.pen
+    local s = pen.Bank("exchanges", "wayback", { wayback = true }, { S = pen.Name(w.you), place = wb.place })
+    if not s then return end
+    local para = w.Into({ talk = true, boss = true, fall = true, misc = true }, wb.t, 90) or w.Open("talk", wb.t)
+    w.Put(s, MINOR)
+    para.last = math.max(para.last, wb.t)
 end
 
 function WALK.exchange(w, m)
@@ -249,6 +535,7 @@ function WALK.exchange(w, m)
     end
     Cards.Note(pen, s:match("\5(.-)\6"), "words", nil, ex)
     s = s:gsub("[\5\6]", "")
+    para.soul = true
     w.Put(lead ~= "" and (lead .. W.Small(s)) or s)
     -- what came of it: one of them left, or they went on (a boss fell after it)
     local tEnd = ex.tEnd or ex.t
@@ -304,6 +591,8 @@ function WALK.fall(w, grp)
         if added > 0 then
             Lean(para.s, n0 + 2, n0 + added)
             lw.told = true
+            -- (9 Dec: a line told before a fall opens its talk too)
+            if pen.said then Cards.Note(pen, pen.said, "quote", lw) end
             if gem then para.gems[#para.gems + 1] = { text = gem, u = lw } end
             local beat = People.Beat(pen, lw.who, People.MomentOf(lw))
             if beat then para.s[#para.s + 1] = MINOR .. beat end
@@ -320,10 +609,27 @@ function WALK.fall(w, grp)
         -- "fell again", never the same sentence twice (Ashenvale)
         local key, prior = P.Full(deaths[1].who), w.fellBefore[P.Full(deaths[1].who)]
         w.fellBefore[key] = { foes = foes or "", t = grp.from }
-        if prior and prior.foes == (foes or "") and grp.from - prior.t <= 1800 then
+        -- (phase 3 wrap-up: down again within Plan.FELL_AGAIN is told as
+        -- one rough stretch, whatever the foes)
+        local again = moment and moment.again and prior and moment.again
+        local same = prior and prior.foes == (foes or "")
+        -- (the two-page overhaul) a friend down to the same foes right
+        -- after another's fall is told as the same trouble going on
+        local lf = w.lastFall
+        local too = lf and foes and lf.foes == foes and lf.who ~= key and grp.from - lf.t <= Tale.FALL_TOO
+        if prior and same and grp.from - prior.t <= 1800 then
             w.Put(lead .. pen.Raw("fall.again", { who = who }))
+        elseif too and not again then
+            w.Put(lead .. pen.Raw("fall.too", { who = who }))
+        elseif again and foes then
+            w.Put(lead .. pen.Raw("fall.againTo", { who = who, foes = foes }))
         else
             w.Put(lead .. (foes and pen.Raw("fall.one", { who = who, foes = foes }) or pen.Raw("fall.onePlain", { who = who })))
+        end
+        if again then
+            local f = pen.Forms(deaths[1].who)
+            local line = (again.n >= 3 and "fall.stretchMore") or (same and foes and "fall.stretchSame") or "fall.stretch"
+            w.Put(pen.Raw(line, { whom = f.obj, whose = f.pos }), FOLLOWS)
         end
         pen.subj, pen.blur = P.Full(deaths[1].who), nil
     else
@@ -337,6 +643,7 @@ function WALK.fall(w, grp)
         w.Put(s .. ".")
         for j = k, #deaths do w.Put(pen.Raw("fall.heldOn", { who = pen.Name(deaths[j].who) }), FOLLOWS) end
     end
+    w.lastFall = { foes = foes or "", who = P.Full(deaths[#deaths].who), t = grp.to or grp.from }
     -- someone's first fall of the run, when it fits who they are
     local first = P.Full(deaths[1].who)
     if not st.fell[first] and not grp.wipe then
@@ -350,6 +657,23 @@ function WALK.fall(w, grp)
             st.petTold[pet.pet] = true
             w.Put(pen.Raw(pet.family and "fall.pet" or "fall.petPlain", { whose = pen.Forms(owner).Pos, family = pet.family and pet.family:lower(), pet = pet.pet }), FOLLOWS)
         end
+    end
+    -- 1.1.0: how it began and grew, when two or more fell in it
+    local fe = grp.fight and grp.fight.e
+    if fe and #deaths >= 2 then
+        local owner = fe.firstOwner and P.Full(fe.firstOwner)
+        -- (not when someone's own words about a pet are told with this fall:
+        -- one pet line, and theirs wins)
+        local saidPet = false
+        for _, u in ipairs(grp.after or {}) do
+            if u.inFall == grp and u.picked and not u.told then
+                for _, a in ipairs(u.acts or {}) do if a.act == "cause" and a.pet then saidPet = true end end
+            end
+        end
+        if fe.firstPet and owner and P.Is(owner) and not saidPet then
+            w.Put(pen.Raw("fall.firstPet", { pet = fe.firstPet, whose = W.Possessive(pen.Name(owner)) }), FOLLOWS)
+        end
+        if (fe.joined or 0) > 0 then w.Put(pen.Raw(fe.joinFled and "fall.grewFled" or "fall.grew"), FOLLOWS) end
     end
     -- who was left, and how it ended
     local standing = {}
@@ -380,13 +704,18 @@ function WALK.fall(w, grp)
             para.rank = wipe and 3 or 2
             Weigh(para, moment)
         end
+        local prevTold
         for _, u in ipairs(talk) do
             local o = { near = true, after = st.wanted[u.who] and (u.t - st.wanted[u.who]) <= 900 }
             local n0 = #para.s
             local added, gem = Talk.Tell(u, pen, para.s, o)
             if added > 0 then
                 Lean(para.s, n0 + 2, n0 + added)
+                if DependsOn(u, prevTold) then Glue(para.s, n0, added, u) end
+                prevTold = u
                 u.told = true
+                -- (9 Dec: and so does the talk about a fall, asked and answered)
+                if pen.said then Cards.Note(pen, pen.said, "quote", u) end
                 para.last = math.max(para.last, u.tEnd or u.t)
                 if gem then para.gems[#para.gems + 1] = { text = gem, u = u } end
                 if u.act == "ownup" or u.act == "forgot" then owned[u.who] = true end
@@ -523,11 +852,12 @@ local function Montage(w, e, m, para)
     if key ~= "boss.coda" then
         if #names > 1 and #para.s > 0 then
             local air = Atmosphere.Bridge(pen, w.placeName)
-            if air then w.Put(air, MINOR) end
+            if air then w.Put(air, FILL) end
         end
         said = pen.Bank("combat", (key:gsub("^boss%.", "")), { montage = true, way = way and true or nil }, slots)
     end
-    w.Put(said or pen.Raw(key, slots))
+    -- (a routine boss in a row is the first thing Page 1 lets go)
+    w.Put(said or pen.Raw(key, slots), key ~= "boss.coda" and FILL or nil)
 end
 
 function WALK.bosskill(w, e)
@@ -589,7 +919,7 @@ function WALK.bosskill(w, e)
     -- (1.0: a plain kill right after another plain one reads as more of
     -- the same, not a second "X fell.")
     if key == "boss.kill" and lead == "" and prevKill == "boss.kill" and e.t - (st.lastKillT or 0) <= 900 then key = "boss.killAnother" end
-    -- (1.0.4: the last lord of the place never falls as one more of the same)
+    -- (1.1.0: the last lord of the place never falls as one more of the same)
     if spot and plan.climaxKill == e and (key == "boss.kill" or key == "boss.killAnother") then key = "boss.killLord" end
     st.lastKill, st.lastKillT = key, e.t
     local said = pen.Raw(key, { foe = pen.Boss(e.foe), nth = W.Nth(tries) })
@@ -619,6 +949,7 @@ function WALK.reset(w, e)
     para.foe = e.foe
     Weigh(para, w.plan and w.plan.of[e])
     w.Put(pen.Raw((tonumber(e.pct) or 100) <= 15 and "boss.resetClose" or "boss.reset", { foe = pen.Boss(e.foe) }))
+    w.st.resetTold = e.foe
 end
 
 function WALK.npc(w, e)

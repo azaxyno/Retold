@@ -108,6 +108,91 @@ function ns.CharSet(key, v)
     ns.CharState()[key] = v
 end
 
+-- =========================================================
+-- The account's welcome (1.1.0): done once for the whole account, never
+-- for each character. Until the player clicks Begin my chronicle on the
+-- welcome card (UI_Setup.lua), Retold is dormant: no run starts, nobody
+-- is inspected or remembered, no screenshot is taken, no profile is
+-- copied, no memory comes back and nothing is sent or taken from other
+-- Retold players. Not now and Escape leave it dormant; the card then
+-- never comes by itself again (the Retold button or /retold opens it).
+--   RetoldDB.setupDone     the setup version that was begun (a number)
+--   RetoldDB.setupShown    true once the card came by itself at a login
+--   RetoldDB.welcomeDone   true once the example book and its note were
+--                          shown after Begin (UI_Guide.lua)
+--   RetoldDB.memoryHint    true once the first real campfire or flight
+--                          memory carried its one quiet line (UI_Recall.lua)
+--   RetoldDB.welcomeTour   the welcome (ns.WELCOME_TOUR) that was shown, a
+--                          number. An account that began before 1.1.0 has
+--                          none: the welcome comes once by itself at its
+--                          next login, as a look around only. Retold stays
+--                          on and its settings stay as they were; Not now
+--                          and Escape just close it. (A key that starts
+--                          empty: no data step.)
+-- (A character's old setupVersion is only read by data step 39.)
+-- =========================================================
+function ns.SetupDone()
+    return type(RetoldDB) == "table" and tonumber(RetoldDB.setupDone) or nil
+end
+
+function ns.Dormant()
+    return not ns.SetupDone()
+end
+
+-- Begin my chronicle: the account wakes up
+function ns.BeginChronicle(version)
+    if type(RetoldDB) ~= "table" then return end
+    local was = ns.Dormant()
+    RetoldDB.setupDone = tonumber(version) or 1
+    if was then
+        ns.Debug("info", "chronicle begun (setup v" .. tostring(RetoldDB.setupDone) .. ")")
+        ns.Notify("awake")
+    end
+end
+
+-- The welcome a begun account is owed: 1 = the 1.1.0 welcome
+ns.WELCOME_TOUR = 1
+
+-- True when an account that has begun has not yet seen this welcome
+function ns.WelcomeTourOwed()
+    if type(RetoldDB) ~= "table" or ns.Dormant() then return false end
+    return (tonumber(RetoldDB.welcomeTour) or 0) < ns.WELCOME_TOUR
+end
+
+-- (false: un-marked, so the next login offers it again; a fight cut it short)
+function ns.MarkWelcomeTour(on)
+    if type(RetoldDB) == "table" then RetoldDB.welcomeTour = (on ~= false) and ns.WELCOME_TOUR or nil end
+end
+
+-- The welcome comes by itself at this login: only for a new account that
+-- was never offered it. A begun account that has not seen this welcome yet
+-- (ns.WelcomeTourOwed) is told about the new version instead, and starts the
+-- new intro only if it clicks "Try the new intro" in the news (UI_News.lua).
+function ns.WelcomeOfferDue()
+    return ns.Dormant() and not ns.SetupShown()
+end
+
+function ns.SetupShown()
+    return type(RetoldDB) == "table" and RetoldDB.setupShown == true
+end
+
+-- (false: un-marked, so the next login offers it again; a fight cut it short)
+function ns.MarkSetupShown(on)
+    if type(RetoldDB) == "table" then RetoldDB.setupShown = (on ~= false) or nil end
+end
+
+-- True once, for the whole account: the first real campfire or flight
+-- memory carries one quiet line about where to adjust them
+function ns.TakeMemoryHint()
+    if type(RetoldDB) ~= "table" or RetoldDB.memoryHint == true then return false end
+    RetoldDB.memoryHint = true
+    return true
+end
+
+function ns.MarkWelcomeShown()
+    if type(RetoldDB) == "table" then RetoldDB.welcomeDone = true end
+end
+
 -- A name as written on a signature line: no colours, links or bars, one
 -- line, at most 40 letters; nil when nothing is left
 function ns.CleanSignature(s)
@@ -273,8 +358,9 @@ end
 -- RetoldDB.chars[name].people and change places at login
 -- (RetoldDB.peopleOf: whose the loaded ones are).
 -- =========================================================
--- (1.0: whom you passed over and your letters, Features/People/NearFriends.lua)
-ns.CHAR_PEOPLE = { "players", "met", "metSeen", "metPassed", "metLetters" }
+-- (1.0: whom you passed over and your letters, Features/People/NearFriends.lua;
+-- 1.1.0: the receipts of times together that made no book, BondReceipts.lua)
+ns.CHAR_PEOPLE = { "players", "met", "metSeen", "metPassed", "metLetters", "bondReceipts" }
 
 local function CharTable(db, name)
     db.chars = type(db.chars) == "table" and db.chars or {}

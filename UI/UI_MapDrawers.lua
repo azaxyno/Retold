@@ -372,7 +372,8 @@ end
 function Mp.Who(name, unit)
     for _, p in ipairs(Mp.roster or {}) do
         local short = ns.StripRealm and ns.StripRealm(p.name) or p.name
-        if short == name or (short and short:match("^(%S+)") == name) then return p end
+        -- (a full name or a first name, either side: old snapshots keep first names)
+        if short == name or (short and name and (short:match("^(%S+)") == name or name:match("^(%S+)") == short)) then return p end
     end
     if unit and UnitExists and UnitExists(unit) then
         -- (read through the safe helpers: inside a dungeon the game may

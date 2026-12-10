@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- Run grace (1.0.4): a run does not end the moment its company or its
+-- Run grace (1.1.0): a run does not end the moment its company or its
 -- dungeon is out of sight.
 --  * A silent open-world party run (origin "party", Recording/PartyNote.lua)
 --    keeps its core: the people who were with you for a minute early on.
@@ -32,6 +32,21 @@ ns.IDLE_CLOSE = 1800       -- friends apart, and nothing at all happens for this
 local CORE_WINDOW = 300   -- the core forms in the first five minutes
 
 local function Now() return time and time() or 0 end
+
+-- 1.1.0: a kind of run may set its own waits. ns.RegisterGraceRule(fn):
+-- fn(run, what) returns seconds or nil; what is "door" (a run that left its
+-- instance alive) or "party" (the group changed shape under a party run).
+local graceRules = {}
+function ns.RegisterGraceRule(fn)
+    if type(fn) == "function" then graceRules[#graceRules + 1] = fn end
+end
+local function GraceFor(run, what, default)
+    for _, fn in ipairs(graceRules) do
+        local ok, secs = pcall(fn, run, what)
+        if ok and tonumber(secs) then return tonumber(secs) end
+    end
+    return default
+end
 
 -- who is online and close, by short lowercase name; and how many
 function ns.HereNames()
@@ -79,7 +94,7 @@ function ns.PartyCoreGrouped(run)
 end
 
 -- ---------------------------------------------------------
--- The tail mark (1.0.4): while a run waits (GRACE, DOOR_GRACE) recording goes
+-- The tail mark (1.1.0): while a run waits (GRACE, DOOR_GRACE) recording goes
 -- on, but if the wait ends in a close, what came after the moment the run was
 -- left belongs to somebody else's story (solo play after the friend left, the
 -- city after the dungeon). The mark keeps, for every top-level number and
@@ -203,11 +218,12 @@ function ns.PartyRunTick()
     end
     if run.state ~= "GRACE" then
         run.state = "GRACE"
-        run.graceUntil = now + ns.PARTY_GRACE
+        local wait = GraceFor(run, "party", ns.PARTY_GRACE)
+        run.graceUntil = now + wait
         run.newSince = n > 0 and now or nil
         run.apartFrom, run.apartTickAt = nil, nil
         ns.MarkRunTail(run)
-        ns.Debug("run", "party run: nobody of the core here, waiting " .. ns.PARTY_GRACE .. "s")
+        ns.Debug("run", "party run: nobody of the core here, waiting " .. wait .. "s")
         ns.ApartDebug("grace")
         return
     end
@@ -228,6 +244,8 @@ end
 -- Dungeon Journal is down, else the long wait of a repair trip (also when the
 -- journal does not say how many there are)
 function ns.DoorWait(run)
+    local ruled = GraceFor(run, "door", nil)
+    if ruled then return ruled end
     local have = #(type(run.bossKills) == "table" and run.bossKills or {})
     local total = ns.JournalBossCount and ns.JournalBossCount(run.instanceName)
     if total and have >= total then return ns.DOOR_GRACE_DONE end
@@ -277,7 +295,7 @@ function ns.DoorRunTick(timed)
         -- alive outside without a loading screen (released, then walked
         -- or was resurrected outside); only the timer looks, the game's
         -- instance info can lag a moment behind a loading screen
-        if timed and run.kind == "dungeon" and not inside and not ghost then ns.RunLeftDoor(run) end
+        if timed and (run.kind == "dungeon" or run.isRaid) and not inside and not ghost then ns.RunLeftDoor(run) end
         return
     end
     if now >= (tonumber(run.graceUntil) or now) then
@@ -285,7 +303,8 @@ function ns.DoorRunTick(timed)
         return
     end
     -- the party gone for good, longer than the party grace
-    if run.fromParty or (ns.RunHadCompany and ns.RunHadCompany(run)) then
+    -- (a raid is not bound to a party: the people near it come and go)
+    if not run.isRaid and (run.fromParty or (ns.RunHadCompany and ns.RunHadCompany(run))) then
         local _, n = ns.HereNames()
         if not Grouped() or n == 0 then
             run.apartSince = run.apartSince or now

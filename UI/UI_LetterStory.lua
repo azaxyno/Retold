@@ -29,6 +29,7 @@ local function Seed(s)
     return n
 end
 local function Pick(list, seed) return list[(seed % #list) + 1] end
+S.Seed, S.Pick = Seed, Pick
 
 local function TimesWord(n)
     if n == 2 then return "twice" end
@@ -49,13 +50,28 @@ function S.Foe(foe, isBoss)
 end
 S.FOE = {
     function(c) return Cap(c.foe) .. " turned you back " .. TimesWord(c.n) .. " in " .. c.p .. ", and you went in again together until it was done" end,
-    function(c) return "You wiped " .. TimesWord(c.n) .. " to " .. c.foe .. " in " .. c.p .. ", and " .. c.name .. " stayed for every try" end,
+    function(c) return Cap(c.foe) .. " turned you back " .. TimesWord(c.n) .. " in " .. c.p .. ", and " .. c.name .. " stayed for every try" end,
 }
 S.MAIN = {
     hardClear = {
         function(c) return c.P .. " turned you back " .. TimesWord(c.n) .. ", and you went in again together until it was done" end,
         function(c) return "It took " .. LW.Num(c.n + 1) .. " tries at " .. c.p .. ", and " .. c.name .. " was there for every one" end,
-        function(c) return "Nobody walked away from " .. c.p .. " when it threw you back, and in the end it fell quiet" end,
+        function(c) return "Nobody walked away from " .. c.p .. " when it turned you back, and in the end it fell quiet" end,
+    },
+    -- 1.1.0, a raid night (Repeats/RaidKeepsakes.lua): only these three
+    raidSave = {
+        function(c) return "In " .. c.p .. " one of you pulled the other back from the very edge" end,
+        function(c) return "There was a moment in " .. c.p .. " when it was nearly over for one of you, and the other would not have it" end,
+        function(c) return "Among all the company in " .. c.p .. ", it was " .. c.name .. " and you who kept each other standing" end,
+    },
+    raidBreakthrough = {
+        function(c) return "A lord of " .. c.p .. " fell for the first time, after turning you all back, and " .. c.name .. " was beside you when it did" end,
+        function(c) return "You and " .. c.name .. " were both there the night " .. c.p .. " gave way at last" end,
+        function(c) return c.P .. " had turned you back before. The night it did not, " .. c.name .. " was there" end,
+    },
+    raidFullSet = {
+        function(c) return "The last piece came to you in " .. c.p .. ", and " .. c.name .. " was there to see it" end,
+        function(c) return c.name .. " was there in " .. c.p .. " the night your long gathering was finished" end,
     },
     longNight = {
         function(c) return c.P .. " took twice as long as it usually does, and " .. c.name .. " stayed for all of it" end,
@@ -83,6 +99,14 @@ S.MAIN = {
         function(c) return "You were still in " .. c.p .. " together past midnight" end,
         function(c) return "Midnight found you both still in " .. c.p end,
     },
+    -- 1.1.0: a fire shared (Dev/COMPANION_COPY_1.10.md, 3a)
+    byTheFire = {
+        function(c) return "You shared a fire with " .. c.name .. " in " .. c.p end,
+        function(c) return "There was a fire in " .. c.p .. ", and " .. c.name .. " sat down at it with you" end,
+        function(c) return "In " .. c.p .. " you and " .. c.name .. " let the fire burn low together" end,
+        function(c) return "You and " .. c.name .. " stopped by a fire in " .. c.p .. " and were in no hurry to leave" end,
+        function(c) return "Somewhere in " .. c.p .. " there was a fire, and room at it for both of you" end,
+    },
     names = { function(c) return "Somewhere in " .. c.p .. " you two were on first names" end },
     emotes = { function(c) return "In " .. c.p .. " there were waves and bows between you" end },
     levelUp = { function(c) return "One of you came out of " .. c.p .. " stronger than you went in" end },
@@ -99,7 +123,10 @@ S.MAIN = {
 
 -- A second moment the same time, as a short sentence of its own
 S.TAIL = {
-    hardClear = function(c) return "It threw you back " .. TimesWord(c.n) .. " before it was done" end,
+    hardClear = function(c) return "It turned you back " .. TimesWord(c.n) .. " before it was done" end,
+    raidSave = function() return "One of you pulled the other back from the edge" end,
+    raidBreakthrough = function() return "A lord fell there for the first time that night" end,
+    raidFullSet = function() return "Your long gathering was finished that night" end,
     longNight = function() return "It took twice as long as it usually does" end,
     talk = function() return "You talked most of the way" end,
     shortHanded = function(c) return "There were only " .. LW.Num(c.few) .. " of you" end,
@@ -109,6 +136,7 @@ S.TAIL = {
     names = function() return "By the end you were on first names" end,
     emotes = function() return "There were waves and bows between you" end,
     levelUp = function() return "One of you came out of it stronger" end,
+    byTheFire = function() return "Afterwards you sat by a fire a while" end,
 }
 
 -- When the next evening came, after the one before
@@ -124,7 +152,7 @@ end
 
 -- words that start a sentence in lower case after "Two nights later, "
 local LOWER = { You = true, It = true, Nobody = true, In = true, After = true, By = true, One = true, Your = true,
-    Somewhere = true, Midnight = true }
+    Somewhere = true, Midnight = true, There = true, A = true, Among = true, The = true }
 local function After(lead, sentence)
     local w = sentence:match("^(%a+)")
     if w and LOWER[w] then sentence = sentence:sub(1, 1):lower() .. sentence:sub(2) end
@@ -140,17 +168,22 @@ end
 
 -- The short line under a name in the side list
 local SHORT = { hardClear = "Beaten back, cleared anyway", longNight = "A long night together", talk = "Talked the whole way",
-    shortHanded = "Short-handed, and won", keptGoing = "Kept going together", laugh = "Laughed the whole way" }
+    shortHanded = "Short-handed, and won", keptGoing = "Kept going together", laugh = "Laughed the whole way",
+    byTheFire = "Shared a fire", raidSave = "Kept each other standing", raidBreakthrough = "There when it fell at last",
+    raidFullSet = "There for the last piece" }
 
--- { text, short } or nil when the runs tell no story yet
-function LW.Story(f)
+-- { text, short } or nil when the runs tell no story yet.
+-- opts.upTo (1.1.0): only the times together up to then (a companion's page
+-- tells the letter's part this way, then adds the evenings after it)
+function LW.Story(f, opts)
     local b = f and f.bond
     if type(b) ~= "table" or type(b.times) ~= "table" or not ns.moments then return nil end
+    local upTo = opts and tonumber(opts.upTo)
     -- one entry per evening: its time with the strongest moments
     local byEv, evs = {}, {}
     for _, t in ipairs(b.times) do
         local r = Ranked(t.kinds or {})
-        if r[1] then
+        if r[1] and (not upTo or (tonumber(t.at) or 0) <= upTo) then
             local ev = ns.MetEvening(t.at)
             local cur = byEv[ev]
             local score = #r + (ns.moments.BIG[r[1]] and 10 or 0)
@@ -212,6 +245,12 @@ function LW.Story(f)
     for _, ev in ipairs(evs) do
         local k = byEv[ev].r[1]
         if ns.moments.BIG[k] and (not strongest or byEv[ev].score > strongest.score) then strongest = { k = k, score = byEv[ev].score } end
+    end
+    -- (no big moment: a fire shared still has its own short line)
+    if not strongest then
+        for _, ev in ipairs(evs) do
+            for _, k in ipairs(byEv[ev].r) do if k == "byTheFire" then strongest = { k = k } end end
+        end
     end
     local short = (#evs == 2 and "Twice together") or (#evs > 2 and (Cap(LW.Num(#evs)) .. " times together")) or (strongest and SHORT[strongest.k]) or "Together on the road"
     return { text = table.concat(parts, " "), short = short }

@@ -13,7 +13,7 @@ ns.RegisterLogGroup(10, { key = "combat", label = "Fights and kills", cats = { "
     tip = "One line per fight (easy trash fights folded into one) with the moves each person used most, elite and named kills, interrupts, aggro swaps, big spells, crowd control and pets." })
 ns.RegisterLogGroup(20, { key = "bosses", label = "Bosses and danger", cats = { "bossCasts", "danger" },
     tip = "What bosses cast and at whom, near deaths and saves. Boss pulls, kills and wipes are always kept." })
-ns.RegisterLogTag(10, "[FIGHT]", "one line per fight: foes, length, the moves each person used most (\"used Raptor Strike x6; Snips: Claw\"), fleeing, aggro, who got low or fell, who landed the killing blows (\"killing blows: Thal 3, Mira 1\", only when the player turned the detailed combat log on), the outcome.")
+ns.RegisterLogTag(10, "[FIGHT]", "one line per fight: foes, length, the moves each person used most (\"used Raptor Strike x6; Snips: Claw\"), fleeing, aggro, who got low or fell, and, if someone fell, whom foes went for first and late joiners (seen, never blame), who landed the killing blows (\"killing blows: Thal 3, Mira 1\", only when the player turned the detailed combat log on), the outcome.")
 ns.RegisterLogTag(20, "[FIGHTS]", "a streak of easy fights against one foe (\"14x Windsong Crawler\"): one sentence of travel color.")
 ns.RegisterLogTag(30, "[KILL]", "an elite, rare or named foe defeated; a rare may end with who finished it, worded as for a boss.")
 ns.RegisterLogTag(40, "[BOSS ENGAGED] [BOSS KILL] [BOSS RESET] [WIPE #N]", "a boss fight: its length, the attempt (\"attempt 2\"), how low the boss got (\"at 14%\"), who fell, was saved, interrupted or cried for help, the moves used, and at the end who finished it (\"Thal and Mira brought it down\" is a guess from who had it targeted, worded as shared; \"Mira struck the last blow\" is sure). Nearby [NPC] lines are its yells.")
@@ -40,6 +40,10 @@ local bossPullEngaged = {}
 local bossPullAt = {}
 local brink = {} -- party member -> time they dropped under 10% HP
 local brinkLow = {} -- party member -> the lowest health seen while on the brink
+-- 1.1.0 (Page 2 ledger): party member -> { low, foe, by } while under
+-- ns.NEAR_PCT health; kept as run.nearest once they recover, never
+-- when they fall (the closest call is one who stood)
+local near = {}
 local helpCast = {} -- 0.8.0: party member -> { by, spell, at }: the last spell cast on them
 local lastHP = {} -- party member -> last health percent seen above 0
 local deadNow = {} -- party member -> true while dead (death lines for party1-4)
@@ -60,7 +64,7 @@ ns.OnRun("start", function()
     bossThresholdsHit = {}
     vitalsCooldowns = {}
     bossPullEngaged = {}
-    brink, brinkLow, helpCast = {}, {}, {}
+    brink, brinkLow, helpCast, near = {}, {}, {}, {}
     deadNow, dangerLine, savedLine, diedAt = {}, {}, {}, {}
 end)
 ns.OnRun("ended", function()
@@ -72,13 +76,26 @@ end)
 ns.OnRun("restore", function()
     activeBossName, activeBossPct = nil, nil
     bossThresholdsHit, bossPullEngaged, vitalsCooldowns, brink = {}, {}, {}, {}
-    brinkLow, helpCast = {}, {}
+    brinkLow, helpCast, near = {}, {}, {}
     lastHP, deadNow = {}, {}
     dangerLine, savedLine, diedAt = {}, {}, {}
 end)
 
 function ns.GetActiveBossName()
     return activeBossName
+end
+-- how low the boss in the fight stood (percent) at the last look, or nil
+function ns.GetActiveBossPct()
+    return activeBossPct
+end
+
+-- 1.1.0: a kind of run may tell a boss that survived its own way (a raid
+-- counts its tries and wipes by the encounter, not by who fell): fn(run,
+-- bossName) returns true when it wrote the line and the default one is not
+-- wanted.
+local pullEndHooks = {}
+function ns.OnBossPullEnd(fn)
+    if type(fn) == "function" then pullEndHooks[#pullEndHooks + 1] = fn end
 end
 
 -- "3:12" for the boss lines (the story never says it in prose)
@@ -99,6 +116,19 @@ local function NoteCloseCall(run, who, pct, foe)
     if not c or pct < (c.pct or 101) then run.closest = { who = who, pct = pct, foe = foe } end
 end
 
+-- 1.1.0 (Page 2 ledger, "Closest call"): the lowest health anyone came
+-- back from, under ns.NEAR_PCT (25%). run.closest keeps its own 10% line
+-- for the prose and the book offer; this is a plain fact beside it:
+-- run.nearest = { who, pct, foe, by }. Kept only once they recovered.
+ns.NEAR_PCT = 25
+local function NoteNearCall(run, who, n)
+    if not run or not who or not n or not n.low or n.low <= 0 then return end
+    local c = run.nearest
+    if not c or n.low < (tonumber(c.pct) or 101) then
+        run.nearest = { who = who, pct = n.low, foe = n.foe, by = n.by }
+    end
+end
+
 -- 0.8.0: a spell a party member cast on someone (RunTrackers.lua), so a
 -- save can name who pulled them back and with what
 function ns.NoteHelpCast(target, by, spell)
@@ -108,7 +138,9 @@ local function SavedBy(who)
     local h = helpCast[who]
     if not h or (GetTime() - h.at) > 6 then return nil end
     helpCast[who] = nil
+    if ns.RunFightSave and h.by ~= who then ns.RunFightSave(who) end
     if h.by == who then return "with their own " .. h.spell end
+    if ns.RunPersonHint and who == ns.PlayerName() then ns.RunPersonHint(h.by, "save") end
     return "by " .. h.by .. "'s " .. h.spell
 end
 local function CurrentFoe()
@@ -169,6 +201,13 @@ function ns.EndAdventureBossPull()
         local detail = ns.FightDetail()
         ns.FightMarkBoss()
         NoteBossFight(activeRun, activeBossName, dur)
+        for _, fn in ipairs(pullEndHooks) do
+            local ok, done = pcall(fn, activeRun, activeBossName)
+            if ok and done then
+                activeBossName, activeBossPct, bossThresholdsHit, bossPullEngaged = nil, nil, {}, {}
+                return
+            end
+        end
         local low = (activeBossPct and activeBossPct < 100 and activeBossPct > 0) and (" at " .. activeBossPct .. "%") or ""
         local tries = activeRun.bossTries and activeRun.bossTries[activeBossName] or 1
         PushTimeline(activeRun, PreciseStamp(), "[BOSS RESET] " .. activeBossName .. " survived the pull" .. low
@@ -396,12 +435,15 @@ function ns.RecordAdventureUnitVitals(unit)
     if not activeRun or activeRun.paused or not UnitExists(unit) or not ns.SafeBool(UnitIsPlayer(unit)) then return end
     local who = ns.GetUnitFullName(unit) or ns.SafeStr(ns.StripRealm(ns.SafeStr(UnitName(unit))))
     if not who or who == "" then return end
+    if ns.RunMemberName then who = ns.RunMemberName(who) or who end -- one name per member
+    -- (1.1.0: a stranger of a raid night is counted with the company, never named: Recording/RaidCapture.lua)
+    if ns.UnitIsCompany and ns.UnitIsCompany(unit) then return end
     if Feigning(unit) then return end
     local rawDead = UnitIsDeadOrGhost(unit)
     if ns.IsSecret(rawDead) then return end -- hidden right now: change nothing
     local dead = rawDead and true or false
     if dead then
-        brink[who], brinkLow[who] = nil, nil -- not saved
+        brink[who], brinkLow[who], near[who] = nil, nil, nil -- not saved
         -- Party members' deaths (your own come from PLAYER_DEAD). One death
         -- is one line: never twice while they stay dead, nor within 20 s.
         local isMe = UnitIsUnit and ns.SafeBool(UnitIsUnit(unit, "player"))
@@ -419,11 +461,25 @@ function ns.RecordAdventureUnitVitals(unit)
     local alivePct = ns.HealthPct(unit)
     if not alivePct or alivePct > 0 then deadNow[who] = nil end
     -- A recovery after the fight still counts as saved; new danger needs combat
-    if not brink[who] and not (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"))) then return end
+    if not brink[who] and not near[who] and not (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"))) then return end
     local now = GetTime()
 
     local hpPct = alivePct
     if hpPct and hpPct > 0 then lastHP[who] = hpPct end
+    -- (1.1.0: the closest call of the ledger, under 25%; kept when they
+    -- are back over 40%, with who helped them when the game said so)
+    if hpPct and hpPct > 0 and hpPct < ns.NEAR_PCT then
+        local n = near[who]
+        if not n then n = {} near[who] = n end
+        if not n.low or hpPct < n.low then n.low, n.foe = hpPct, CurrentFoe() or n.foe end
+        local h = helpCast[who]
+        if h and h.by ~= who and (now - (h.at or 0)) <= 6 then n.by = h.by end
+    elseif hpPct and hpPct >= 40 and near[who] then
+        local h = helpCast[who]
+        if h and h.by ~= who and (now - (h.at or 0)) <= 6 then near[who].by = h.by end
+        NoteNearCall(activeRun, who, near[who])
+        near[who] = nil
+    end
     if hpPct then
         local hpKey = who .. "_HP"
         if hpPct > 0 and hpPct <= 10 and not brink[who] and (not vitalsCooldowns[hpKey] or (now - vitalsCooldowns[hpKey]) > 20) then
@@ -504,14 +560,27 @@ local function DeathText(who, fell, foe, hp)
     return "[DEATH] " .. who .. " died" .. Tail(fought, seen)
 end
 
+-- 1.1.0: one name per member: a first name alone the game gave becomes the
+-- run's full name for it (Features/People/Roster.lua), so a fall is never
+-- counted under two names
+local function MemberName(name)
+    local who = ns.ResolveCanonicalPlayerName(ns.StripRealm(name)) or name
+    if who and ns.RunMemberName then who = ns.RunMemberName(who) or who end
+    return who
+end
+
+local fellWhere, fellAt
 function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
     local activeRun = ns.GetActiveAdventure()
     if not activeRun or activeRun.paused then return end
-    local who = ns.ResolveCanonicalPlayerName(ns.StripRealm(unitName)) or "Unknown"
-    -- 1.0.4: a friend's fall far from you is an "apart" fact (Recording/RunApart.lua);
+    local who = MemberName(unitName) or "Unknown"
+    if not isSelf and ns.NameIsCompany and ns.NameIsCompany(who) then return end
+    -- 1.1.0: a friend's fall far from you is an "apart" fact (Recording/RunApart.lua);
     -- it is not a death of the party's
     if not isSelf and ns.MemberApart and ns.MemberApart(who, activeRun) then return end
     activeRun.deaths = (activeRun.deaths or 0) + 1
+    -- 1.1.0: where you fell; once you are a ghost the game's "where" is the graveyard
+    if isSelf then fellWhere, fellAt = ns.GetCurrentWhere(), GetTime() end
     activeRun.deathsBy = activeRun.deathsBy or {}
     activeRun.deathsBy[who] = (activeRun.deathsBy[who] or 0) + 1
     -- Context without the combat log: what the fight was against and the
@@ -549,7 +618,8 @@ function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
         end
     end
 
-    if (now - lastWipeTime) > 60 and (#recentDeathTimes >= 3 or (allDead and GetNumGroupMembers and GetNumGroupMembers() > 1)) then
+    -- (1.1.0: a raid's wipe is the encounter's end, not three falls: Recording/RaidCapture.lua)
+    if not activeRun.isRaid and (now - lastWipeTime) > 60 and (#recentDeathTimes >= 3 or (allDead and GetNumGroupMembers and GetNumGroupMembers() > 1)) then
         lastWipeTime = now
         recentDeathTimes = {}
         activeRun.wipes = (activeRun.wipes or 0) + 1
@@ -565,7 +635,9 @@ function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
             -- 0.8.1: no boss, so the pack that did it
             wipeBoss = " fighting " .. foe
         end
-        PushTimeline(activeRun, PreciseStamp(), string.format("[WIPE #%d] Party wiped%s in %s", activeRun.wipes, wipeBoss, ns.GetCurrentWhere()))
+        local where = ns.GetCurrentWhere()
+        if fellWhere and fellAt and (now - fellAt) <= 600 and ns.SafeBool(UnitIsDeadOrGhost("player")) then where = fellWhere end
+        PushTimeline(activeRun, PreciseStamp(), string.format("[WIPE #%d] Party wiped%s in %s", activeRun.wipes, wipeBoss, where))
         if activeBossName then
             bossThresholdsHit[activeBossName] = {}
         end
@@ -575,8 +647,10 @@ end
 function ns.RecordAdventureRez(casterName, targetName)
     local activeRun = ns.GetActiveAdventure()
     if not activeRun or activeRun.paused or not targetName then return end
-    local who = ns.ResolveCanonicalPlayerName(ns.StripRealm(targetName)) or targetName
-    local by = casterName and ns.ResolveCanonicalPlayerName(ns.StripRealm(casterName)) or nil
+    local who = MemberName(targetName) or targetName
+    local by = casterName and MemberName(casterName) or nil
+    -- (someone who raised you is close to you: a raid names them, Recording/RaidCapture.lua)
+    if by and by ~= "" and ns.RunPersonHint and who == ns.PlayerName() then ns.RunPersonHint(by, "rez") end
     if by and by ~= "" then
         PushTimeline(activeRun, PreciseStamp(), string.format("[REZ] %s resurrected %s", by, who))
     else
@@ -639,7 +713,10 @@ ns.RegisterLogHeader(20, function(adv)
         table.insert(bits, "closest call " .. c.who .. " at " .. tostring(c.pct) .. "% HP" .. (c.foe and (" vs " .. c.foe) or ""))
     end
     local d = {}
-    for who, n in pairs(type(adv.deathsBy) == "table" and adv.deathsBy or {}) do table.insert(d, { who = who, n = n }) end
+    -- (runs recorded before 1.1.0 may hold one person under two names: read as one)
+    local deathsBy = type(adv.deathsBy) == "table" and adv.deathsBy or {}
+    if ns.FoldNameCounts then deathsBy = ns.FoldNameCounts(deathsBy, adv) end
+    for who, n in pairs(deathsBy) do table.insert(d, { who = who, n = n }) end
     table.sort(d, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.who < b.who end)
     if #d > 0 then
         local t = {}

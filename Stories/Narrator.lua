@@ -6,16 +6,16 @@
 --  * NarratorRead.lua turns the timeline into events; NarratorSpeech.lua
 --    reads one line (what kind of line it is); NarratorMoments.lua finds
 --    the moments of the run; NarratorPlan.lua plans the story before a
---    word of it is written (1.0.4: its spine, what is told in full and
+--    word of it is written (1.1.0: its spine, what is told in full and
 --    what in passing, where the chapters turn); NarratorTalk.lua,
 --    NarratorTale.lua and NarratorRealize*.lua lay out the paragraphs,
 --    NarratorChapters.lua the chapters; every sentence is worded in
 --    NarratorWords.lua (and NarratorPlanWords.lua), per language.
---  * 1.0.4: Page 1 of the short tale is written from the same plan and
+--  * 1.1.0: Page 1 of the short tale is written from the same plan and
 --    the same sentences (NarratorScenes.lua) and saved with the book.
 --  * This file makes the book of it: the title, the covers, the card,
 --    the chapters with their names and emblems, the footer and Run ID.
---  * It never says what is not in the log, never prints swearing, never
+--  * It never says what is not in the log, never filters what a player said, never
 --    reads whispers, and keeps numbers out of the prose (they stay data
 --    for the map and the card).
 -- The result has the same header, footer and Run ID as an AI story, so
@@ -35,7 +35,7 @@ local Scenes = ns.narratorScenes
 
 local GOLD, MUTED = "ffd100", "9e9e9e"
 local INTRO_AT = "\1"
--- (1.0.4: every sentence of a paragraph is put down with a mark before
+-- (1.1.0: every sentence of a paragraph is put down with a mark before
 -- it, so Page 1 of the short tale is made of the book's own whole
 -- sentences; the marks never reach the book: Tale.Unmark)
 local CUT, MINOR = Tale.CUT, Tale.MINOR
@@ -107,7 +107,7 @@ local function BackIntro(pen, read, world, solo, place, placeName)
         -- warrior, spent ..."); a doubled comma came from the old join
         local each, any, lastLooks = {}, false, false
         for _, p in ipairs(P.list) do
-            local looks = ns.narratorPeople.Appositive(pen, p.name)
+            local looks = ns.narratorPeople.Appositive(pen, p.name, true)
             each[#each + 1] = First(p.name) .. (looks and (", " .. looks) or "")
             any, lastLooks = any or looks ~= nil, looks ~= nil
         end
@@ -122,19 +122,39 @@ local function BackIntro(pen, read, world, solo, place, placeName)
     return pen.Line(world and "back.introWorld" or "back.intro", { n = W.Cap(W.Number(#P.list)), party = W.Cap(W.Number(#P.list)) .. " friends", place = where })
 end
 
+local TEASER_MIN, TEASER_MAX, TEASER_BAR = 5, 14, 6
 local function Heart(pen, read, chapters)
     local W, P, H = pen.W, read.people, read.happened
     local out = {}
-    -- a line with its setup: around a fall, in a fight, or one that got a laugh
-    local best
-    for _, ch in ipairs(chapters) do
-        local g = ch.gemOf
-        if g and g.u and (not best or (g.wipe and not best.wipe)) then best = g end
+    -- a line that sells the book: one of the lines the book quotes, said
+    -- in character, laughed at, or a friend's word on news after a fall.
+    -- 1.1.0: never a flat one. A line of under TEASER_MIN words, an
+    -- answer that needs its question ("u have a skill"), a question, a
+    -- goodbye, or words that name nothing ("it", "that", "skill") is no
+    -- teaser; a book with no line worth it has none.
+    local best, bestScore
+    local L = ns.NarratorLexicon()
+    for i, g in ipairs(pen.quoted or {}) do
+        local u = g.u
+        local words, own = 0, 0
+        for w in tostring(g.text):lower():gmatch("[%a']+") do
+            words = words + 1
+            if #w >= 3 and not L.common[w] and not L.vague[w] then own = own + 1 end
+        end
+        if u and u.kind == "chat" and words >= TEASER_MIN and words <= TEASER_MAX and own >= 2
+            and not (u.question or u.qaA or u.qaQ or u.setupOf or u.echo or u.replyKept or u.goodbye or u.parting or u.stranger) then
+            local score = (u.inCharacter and 6 or 0) + (u.landed and 6 or 0) + (u.reaction and 4 or 0) + (u.isComeback and 3 or 0)
+                + (u.shout and 2 or 0) + (u.cheer and 2 or 0) + math.min(own, 4)
+            if score >= TEASER_BAR and (not best or score > bestScore) then
+                best, bestScore = { text = g.text, u = u, fall = u.afterFall and true or false,
+                    before = u.lastWords and true or false }, score
+            end
+        end
     end
     if best then
         local u = best.u
-        local key = (best.fall and best.before and "back.gemBefore") or (best.fall and "back.gemAfter")
-            or (u.combat and "back.gemFight") or (u.landed and "back.gemLaugh") or nil
+        local key = (best.before and "back.gemBefore") or (best.fall and "back.gemAfter")
+            or (u.combat and "back.gemFight") or "back.gemLaugh"
         if key then
             local laughers = {}
             for _, w in ipairs(type(u.landed) == "table" and u.landed or {}) do
@@ -170,16 +190,37 @@ local function Heart(pen, read, chapters)
     return out
 end
 
+-- The seed of a run's book: every roll and every tie of its telling
+-- comes from the Run ID, so one run is always told the same way
+function ns.BookSeed(adv)
+    local code = ns.RunCode and ns.RunCode(adv)
+    return Seed(code or adv.startTime or adv.title)
+end
+
 -- =========================================================
 -- The whole book
 -- =========================================================
+-- (1.1.0) A kind of run with a telling of its own plugs its writer in
+-- here (ns.StoryKindOf names the kind: a raid night is told by
+-- NarratorRaidRealize.lua). A writer that hands back nothing leaves the
+-- run to the telling below.
+ns.BOOK_WRITERS = ns.BOOK_WRITERS or {}
+function ns.RegisterBookWriter(kind, fn)
+    if type(kind) == "string" and type(fn) == "function" then ns.BOOK_WRITERS[kind] = fn end
+end
+
 function ns.BuildBook(adv)
     if type(adv) ~= "table" then return nil end
+    local own = ns.BOOK_WRITERS[ns.StoryKindOf and ns.StoryKindOf(adv) or ""]
+    if own then
+        local text, spans, report, scenes, plan = own(adv)
+        if text then return text, spans, report, scenes, plan end
+    end
     local read = M.Read(adv)
     local events, P, H = read.events, read.people, read.happened
     local W = ns.NarratorWords()
     local code = ns.RunCode and ns.RunCode(adv)
-    local seed = Seed(code or adv.startTime or adv.title)
+    local seed = ns.BookSeed(adv)
     local pen = Talk.NewPen(read, seed)
     -- 0.8.3: who the friends of the run are to you, and your history
     People.Prepare(read, pen)
@@ -215,9 +256,20 @@ function ns.BuildBook(adv)
     elseif world then opening = pen.Line(solo and "open.world" or "open.worldParty", { who = who1, n = count, place = where, when = when })
     else opening = pen.Line(solo and "open.solo" or "open.party", { who = who1, n = count, place = where, when = whenIn }) end
     opening = CUT .. opening
+    -- 1.1.0 (endgame ruling B2): a dungeon book after an earlier book of
+    -- the same place, with something new, says what changed
+    -- (NarratorRaidReturn.lua RR.DungeonOpening)
+    if not world then
+        local RR = ns.narratorRaidReturn
+        local back = RR and RR.DungeonOpening and RR.DungeonOpening(adv, seed)
+        if back then opening = opening .. " " .. CUT .. back end
+    end
     -- (phase 4: one sentence of the place itself, and of the hour under
     -- the open sky; Banks/Bank_Atmosphere.lua)
-    do
+    -- (a note, a thin day made into a book by hand, has none of this:
+    -- no word of the place, nobody introduced in a sentence of their own)
+    local note = Plan.BelowGate(adv, world, P)
+    if not note then
         local Atmosphere = ns.NARRATOR_BANKS.atmosphere
         local air = Atmosphere.Line(pen, placeName, world, adv.dayPart)
         if air then opening = opening .. " " .. CUT .. MINOR .. air end
@@ -230,20 +282,20 @@ function ns.BuildBook(adv)
         if tanks ~= 1 then tank = nil end
         if healers ~= 1 then healer = nil end
         local key = (tank and healer and "open.roles") or (tank and "open.tank") or (healer and "open.healer") or nil
-        if key then opening = opening .. " " .. CUT .. MINOR .. pen.Line(key, { tank = tank and pen.Name(tank), healer = healer and pen.Name(healer) }) end
+        if key then opening = opening .. " " .. CUT .. Tale.FILL .. pen.Line(key, { tank = tank and pen.Name(tank), healer = healer and pen.Name(healer) }) end
     end
     -- (here go the lines about anyone the tale never brings forward)
     opening = opening .. INTRO_AT
-    if not solo then
+    if not solo and not note then
         local who = People.Intro(pen, read)
-        if who then opening = opening .. " " .. CUT .. MINOR .. who end
+        if who then opening = opening .. " " .. CUT .. Tale.FILL .. who end
     end
 
     -- 1.0: the steps taken while nothing was recording open the book
     -- (yours since the last run, a companion's while you were apart)
     local road = Levels.OffRecord(pen, read)
 
-    -- 1.0.4: the story is planned before it is worded (NarratorPlan.lua)
+    -- 1.1.0: the story is planned before it is worded (NarratorPlan.lua)
     local plan = Plan.Build(read, seed)
     local blocks = Tale.Build(read, pen, plan)
     local gatherOpen
@@ -264,7 +316,7 @@ function ns.BuildBook(adv)
     if brief then
         for n = #blocks, 1, -1 do if blocks[n].kind == "meanwhile" then table.remove(blocks, n) end end
     end
-    local chapters = Tale.Chapters(blocks, brief and 1 or (world and 4 or 5), world, plan)
+    local chapters = Tale.Chapters(blocks, (brief or note) and 1 or (world and 4 or 5), world, plan)
 
     local bosses = R.Bosses(events)
     local hard = not world and R.Hardest(bosses) or nil
@@ -380,7 +432,7 @@ function ns.BuildBook(adv)
         local tries = {}
         -- (1.0: the gathering and the way home are named for what they are)
         if ch.named then tries[#tries + 1] = pen.Raw(ch.named, { place = place }) end
-        -- 1.0.4: a chapter the plan cut is named for what its act turns
+        -- 1.1.0: a chapter the plan cut is named for what its act turns
         -- on (the lord of the place for the climax, never a lesser boss
         -- that fell on the way to him)
         local t = ch.title
@@ -412,14 +464,16 @@ function ns.BuildBook(adv)
     -- 0.8.3: the moments of the run each paragraph tells (seconds from
     -- its start), so the map beside the book keeps pace with the pages
     local spans, paras = {}, {}
-    -- (1.0.4: and what Page 1 of the short tale is laid out from: each
+    -- (1.1.0: and what Page 1 of the short tale is laid out from: each
     -- chapter's name and its paragraphs with their rank in the plan)
     local page, cur = {}, nil
     local function Para(text, t0, t1, b)
         table.insert(out, text)
         paras[#paras + 1] = #out
         spans[#spans + 1] = { math.floor(t0), math.floor(math.max(t0, t1)) }
-        cur.paras[#cur.paras + 1] = { at = #out, rank = b and b.rank or (b == false and 1) or 2, weight = b and b.weight or 0 }
+        cur.paras[#cur.paras + 1] = { at = #out, t0 = math.floor(t0), t1 = math.floor(math.max(t0, t1)),
+            rank = b and b.rank or (b == false and 1) or 2, weight = b and b.weight or 0,
+            fill = b and b.fill or nil, soul = b and (b.soul or (b.gems and #b.gems > 0)) or nil }
     end
     local function Marked(list)
         local parts = {}
@@ -440,7 +494,8 @@ function ns.BuildBook(adv)
         elseif ch.wipe then emblem = "storm"
         elseif entered then emblem = "cave"
         elseif ch.first then emblem = world and "travel" or "cave"
-        elseif ch.final and not world and #chapters > 1 and killed > 0 then emblem = "victory"
+        -- (phase 6: a run that left the place standing does not end under the victory emblem)
+        elseif ch.final and not world and #chapters > 1 and killed > 0 and plan.archetype ~= "unfinished_delve" then emblem = "victory"
         elseif ch.boss then emblem = "boss"
         elseif ch.talky then emblem = world and "tavern" or "camp"
         elseif world then emblem = errands and "quest" or "travel"
@@ -452,7 +507,7 @@ function ns.BuildBook(adv)
         local lead = i == 1 and (gatherOpen or opening) or nil
         if i == 1 and road then
             for _, p in ipairs(road.paras) do Para(CUT .. MINOR .. p, 0, 0, false) end
-            if road.line then lead = CUT .. MINOR .. road.line .. " " .. lead end
+            if road.line then lead = CUT .. Tale.FILL .. road.line .. " " .. lead end
         end
         if i == 1 and brief then lead = lead .. " " .. CUT .. pen.Line("end.brief", { place = place }) end
         for _, b in ipairs(ch.blocks) do
@@ -479,7 +534,8 @@ function ns.BuildBook(adv)
     -- tale never brings forward gets a line of their own in the opening
     local extra = People.Introduce(pen, out, paras)
     local more = ""
-    for _, s in ipairs(extra) do more = more .. " " .. CUT .. MINOR .. s end
+    if note then extra = {} end
+    for _, s in ipairs(extra) do more = more .. " " .. CUT .. Tale.FILL .. s end
     local marked = {}
     for _, i in ipairs(paras) do
         local text = out[i]:gsub(INTRO_AT, function() local m = more more = "" return m end)
@@ -488,7 +544,7 @@ function ns.BuildBook(adv)
         marked[i] = text
         out[i] = Tale.Unmark(text)
     end
-    -- 1.0.4: Page 1 of the short tale, from the same sentences (the
+    -- 1.1.0: Page 1 of the short tale, from the same sentences (the
     -- book's last paragraph is its ending: Page 1 keeps it)
     for _, c in ipairs(page) do
         for _, p in ipairs(c.paras) do p.text = marked[p.at] end
@@ -502,7 +558,19 @@ function ns.BuildBook(adv)
         if used2[t] then t = pen.Raw(world and "chapter.onWorld" or "chapter.on") end
         used2[t] = true
         return t
-    end)
+    end, function(sentence)
+        -- (1.1.0: how much a quoted line landed, so that when Page 1 must
+        -- choose between two real lines the flat one goes first)
+        local best
+        for _, g in ipairs(pen.quoted or {}) do
+            local u = g.u
+            if u and sentence:find(g.text, 1, true) then
+                local n = ns.narratorTalk.Spark(u)
+                if not best or n > best then best = n end
+            end
+        end
+        return best
+    end, Scenes.Look(pen, read, adv))
     -- (and behind its quotes, what was really said: NarratorCards.lua)
     if ns.narratorCards then ns.narratorCards.Attach(scenes, pen, read) end
 
@@ -622,7 +690,7 @@ function ns.SaveBuiltBook(adv)
     local ok, id = ns.SetAdventureStory(adv.id, text)
     if ok then
         local st = ns.FindStory and ns.FindStory(id)
-        -- 1.0.4: with the book go the scenes of its short tale's first
+        -- 1.1.0: with the book go the scenes of its short tale's first
         -- page, written from the same plan (NarratorScenes.lua)
         if st then st.quick, st.spans, st.taleScenes = true, PackSpans(spans), scenes end
         ns.Debug("run", "built-in book written for " .. tostring(adv.title))

@@ -256,7 +256,7 @@ function N.Place()
     end
 end
 
--- (1.0.4) the note is first in the stack above the chat; a spot it was
+-- (1.1.0) the note is first in the stack above the chat; a spot it was
 -- dragged to takes it out of the stack
 if UI.AboveChat then UI.AboveChat.Add(f, 1, { free = function() return ns.NoteSpot() ~= nil end }) end
 
@@ -361,7 +361,7 @@ local function Still(m)
     return not ok or yes and true or false
 end
 
--- 1.0.4: nothing shows while the setup letter is being offered or open
+-- 1.1.0: nothing shows while the setup letter is being offered or open
 -- (UI_Setup.lua); the line goes on when it is put away or signed
 local function Held()
     return UI.LoginHold and UI.LoginHold() and true or false
@@ -396,6 +396,15 @@ function N.Answer(i)
     if cur ~= m or state == "hidden" then return true end
     Leave()
     return true
+end
+
+-- Is a note showing or waiting? (1.1.0: a memory never comes over one)
+function N.Busy()
+    if cur and state ~= "hidden" then return true end
+    for _, m in ipairs(queue) do
+        if not m.answered then return true end
+    end
+    return false
 end
 
 function N.DontAsk()
@@ -444,7 +453,7 @@ end
 ns.Listen("ask", Add)
 ns.Listen("tell", Add)
 
--- 1.0.4: the old RPChronicler folder is still installed (Core/SavedData.lua
+-- 1.1.0: the old RPChronicler folder is still installed (Core/SavedData.lua
 -- only says so): a plain note with one button, never a question
 ns.RegisterMessage("duplicateAddon", { head = "Two copies", exempt = true })
 ns.Listen("duplicateAddon", function(say)

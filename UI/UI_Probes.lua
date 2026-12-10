@@ -156,7 +156,13 @@ function P.Run()
     return found
 end
 
-ns.On("PLAYER_LOGIN", function()
+-- (1.1.0a) probed after the world has been entered, not at login: the game
+-- takes the book's faces a moment after that, and a probe at login read
+-- "false" and logged "refused at first" for every face, every time
+local probed = false
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if probed then return end
+    probed = true
     local function Go()
         local ok, found = pcall(P.Run)
         if not ok then
@@ -173,3 +179,159 @@ ns.On("PLAYER_LOGIN", function()
     end
     if C_Timer and C_Timer.After then C_Timer.After(3, Go) else Go() end
 end)
+
+-- =========================================================
+-- PLAY PROBES (1.1.0a test builds only). While the author plays,
+-- Retold writes down what this client does at a campfire, on a flight
+-- and while typing, into the self-check ("found", key "play") so a
+-- later feature can lean on facts instead of guesses. Debug log only:
+-- nothing is shown, played or said in chat.
+--
+--  * V1 new buffs on the player seen out of combat (name and spell
+--    id): a minute at a campfire names its buff; UNIT_AURA seen;
+--  * V2 rest: PLAYER_UPDATE_RESTING and IsResting;
+--  * V3 flight: UnitOnTaxi and PLAYER_CONTROL_LOST / GAINED brackets;
+--  * V5 IsEquippedItem and the item count for a worn item;
+--  * V6 the chat edit box readable while typing;
+--  * V7 which of the game's windows exist, UnitExists("npc");
+--  * V9 the mouse functions a hover area needs.
+-- (V4, a clickable chat link, would put a line in chat, so it is not
+-- probed here; V8 is a look and is judged by eye.)
+-- =========================================================
+local PLAY_WINDOWS = {
+    "MerchantFrame", "GossipFrame", "QuestFrame", "MailFrame", "BankFrame", "AuctionHouseFrame", "AuctionFrame",
+    "ClassTrainerFrame", "TradeFrame", "LootFrame", "WorldMapFrame", "GameMenuFrame", "CinematicFrame", "MovieFrame",
+    "TaxiFrame", "ItemTextFrame", "ChatFrame1EditBox",
+}
+local PLAY_CAP = 40
+
+function P.PlayRun(play)
+    local started = GetTime and GetTime() or 0
+    local function Note(text)
+        local list = play.timeline
+        if #list >= PLAY_CAP then return end
+        list[#list + 1] = string.format("%.0fs %s", (GetTime and GetTime() or 0) - started, text)
+    end
+    local function Flag(fn, ...)
+        if not fn then return "missing" end
+        local ok, v = pcall(fn, ...)
+        if not ok then return "error" end
+        if ns.IsSecret and ns.IsSecret(v) then return "secret" end
+        return tostring(v)
+    end
+    local function InCombat()
+        return UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player")) or false
+    end
+
+    -- V1: every helpful aura, by spell id
+    local function Scan()
+        local seen, readable = {}, false
+        local get = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+        if not get then play.auraApi = "missing"; return seen end
+        for i = 1, 60 do
+            local ok, data = pcall(get, "player", i, "HELPFUL")
+            if not ok then play.auraApi = "error"; break end
+            if not data then break end
+            readable = true
+            local id = ns.SafeNum(data.spellId)
+            if id then seen[id] = ns.SafeStr(data.name) or "?" end
+        end
+        play.auraApi = readable and "readable" or (play.auraApi or "no auras")
+        return seen
+    end
+    local known
+    local function Baseline()
+        known = Scan()
+        Note("buff baseline taken")
+    end
+    ns.On("UNIT_AURA", function(_, unit)
+        if unit ~= "player" or not known then return end
+        play.unitAuraFires = (play.unitAuraFires or 0) + 1
+        if InCombat() then return end
+        local now = Scan()
+        for id, name in pairs(now) do
+            if not known[id] then
+                known[id] = name
+                local entry = name .. "#" .. id
+                play.newBuffs[#play.newBuffs + 1] = entry
+                Note("new buff " .. entry)
+                if #play.newBuffs > PLAY_CAP then table.remove(play.newBuffs, 1) end
+            end
+        end
+    end)
+
+    -- V2
+    ns.On("PLAYER_UPDATE_RESTING", function()
+        play.restingEvents = (play.restingEvents or 0) + 1
+        Note("PLAYER_UPDATE_RESTING IsResting=" .. Flag(IsResting))
+    end)
+
+    -- V3
+    ns.On("PLAYER_CONTROL_LOST", function()
+        Note("PLAYER_CONTROL_LOST taxi=" .. Flag(UnitOnTaxi, "player"))
+        if C_Timer and C_Timer.After then
+            C_Timer.After(1.5, function() Note("1.5s after control lost: taxi=" .. Flag(UnitOnTaxi, "player")) end)
+        end
+    end)
+    ns.On("PLAYER_CONTROL_GAINED", function()
+        Note("PLAYER_CONTROL_GAINED taxi=" .. Flag(UnitOnTaxi, "player"))
+    end)
+
+    -- V5: a worn item (the main hand, else the chest)
+    local function Gear()
+        local id
+        for _, slot in ipairs({ 16, 5, 1 }) do
+            local ok, v = pcall(GetInventoryItemID, "player", slot)
+            v = ok and ns.SafeNum(v) or nil
+            if v then id = v break end
+        end
+        play.itemId = id or "none worn"
+        if not id then return end
+        play.isEquippedItem = Flag(IsEquippedItem, id)
+        play.itemCount = Flag(C_Item and C_Item.GetItemCount, id, true)
+        play.itemCountOld = Flag(GetItemCount, id, true)
+    end
+
+    -- V6: the chat edit box while typing
+    if hooksecurefunc and ChatEdit_ActivateChat then
+        hooksecurefunc("ChatEdit_ActivateChat", function(box)
+            if play.chatBox then return end
+            local active = Flag(ChatEdit_GetActiveWindow)
+            local text = box and box.GetText and Flag(box.GetText, box) or "no box"
+            play.chatBox = "activated; ChatEdit_GetActiveWindow=" .. (active ~= "nil" and "a frame" or "nil") .. " text readable=" .. tostring(text ~= "error")
+        end)
+    else
+        play.chatBox = "ChatEdit_ActivateChat missing"
+    end
+
+    -- V7 and V9, once
+    local function Once()
+        local have, none = {}, {}
+        for _, name in ipairs(PLAY_WINDOWS) do
+            if _G[name] then have[#have + 1] = name else none[#none + 1] = name end
+        end
+        play.windowsFound = table.concat(have, ", ")
+        play.windowsMissing = table.concat(none, ", ")
+        play.unitExistsNpc = Flag(UnitExists, "npc")
+        local f = CreateFrame("Frame")
+        play.mouseApis = string.format("SetMouseMotionEnabled=%s SetMouseClickEnabled=%s SetPropagateMouseClicks=%s SetPropagateMouseMotion=%s",
+            tostring(f.SetMouseMotionEnabled ~= nil), tostring(f.SetMouseClickEnabled ~= nil),
+            tostring(f.SetPropagateMouseClicks ~= nil), tostring(f.SetPropagateMouseMotion ~= nil))
+        Gear()
+        Baseline()
+    end
+    Once()
+end
+
+if ns.IsTestBuild and ns.IsTestBuild() then
+    ns.On("PLAYER_LOGIN", function()
+        local play = { timeline = {}, newBuffs = {} }
+        if ns.SelfCheckNote then ns.SelfCheckNote("play", play) end
+        local function Go()
+            local ok, err = pcall(P.PlayRun, play)
+            if not ok then ns.Debug("info", "Play probes failed: " .. tostring(err)) end
+        end
+        -- a few seconds after login, so the login's own buffs are the baseline
+        if C_Timer and C_Timer.After then C_Timer.After(8, Go) else Go() end
+    end)
+end

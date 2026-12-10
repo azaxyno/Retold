@@ -143,9 +143,6 @@ local study = {
         scroll   = { rect = { 0.078, 0.869, 0.179, 0.114 }, label = "TOP",
             tag = { rect = { 0.240, 0.884, 0.073, 0.066 }, picture = ART .. "tag-import.png",
                 shade = "floor", ground = "keytag", tint = { 0.80, 0.74, 0.66 } } },
-        -- the first visit's sealed letter lies on the open ledger
-        letter   = { rect = { 0.476, 0.679, 0.066, 0.068 }, label = "TOP", level = 3, picture = ART .. "letter.png", shade = "table",
-            ground = "lying" },
         -- 1.0: letters from people met on the road lie on the purple
         -- Companions book: one pile for 1 to 4 people, the tied bundle for
         -- 5 or more. Dev/room/make_letter_art.py cuts them; one rect fits all.
@@ -1031,6 +1028,33 @@ local study = {
         quill = "Interface\\AddOns\\Retold\\Media\\Book\\quill.png",
         check = "Interface\\Buttons\\UI-CheckBox-Check",
         arrow = ART .. "arrow.png",
+        -- the ink of a link on the paper (1.1.0: the welcome card and its note)
+        link = "8a5a00",
+        -- 1.1.0 (the author's art, Dev/room/make_welcome_art.py): the
+        -- welcome card's own ink stamp (book, quill and flame in a double
+        -- ring), the campfire divider (the card and the news letter), and
+        -- the ember: a slow hearth glow behind the stamp and a few embers
+        -- drifting up behind the card. Embers and glow follow Room motion
+        -- (UI.roomMotion.On); with it off the glow stands still at `rest`
+        -- and there are no embers.
+        welcome = {
+            stamp = "Interface\\AddOns\\Retold\\Media\\Paper\\retold-welcome-stamp.png",
+            stampSize = 84, turn = -3,
+            divider = "Interface\\AddOns\\Retold\\Media\\Paper\\retold-campfire-divider.png",
+            dividerW = 288, dividerH = 36, dividerAlpha = 0.9,
+            ember = "Interface\\AddOns\\Retold\\Media\\Paper\\retold-ember-particle.png",
+            glow = { size = 150, color = { 1.00, 0.70, 0.42 }, low = 0.16, high = 0.34, rest = 0.24, secs = 4 },
+            -- each ember: x (share of the card's width; outside 0..1 is
+            -- beside it), its size, how far it rises, how long it takes,
+            -- how far it sways, its brightest and when it first starts
+            embers = {
+                { x = -0.10, size = 18, rise = 300, secs = 11.0, sway = 14, peak = 0.55, delay = 0.0 },
+                { x = -0.05, size = 12, rise = 240, secs = 8.5, sway = -10, peak = 0.40, delay = 3.2 },
+                { x = 1.07, size = 16, rise = 340, secs = 12.5, sway = -16, peak = 0.50, delay = 1.4 },
+                { x = 1.13, size = 10, rise = 220, secs = 9.0, sway = 9, peak = 0.35, delay = 5.1 },
+                { x = 1.03, size = 13, rise = 280, secs = 10.0, sway = 12, peak = 0.45, delay = 7.0 },
+            },
+        },
     },
 
     -- the glow and the gold name of the object under the mouse
@@ -1051,6 +1075,19 @@ local study = {
         ink = { 0.16, 0.09, 0.03 }, muted = "6a4a26", lum = 0.26,
         shadow = { 3, -4, 0.40 } },
     labelColor = "ffd100",
+
+    -- 1.1.0 (sets, C5): an armor set made whole stands on the mantel as a
+    -- small keepsake: the set's helm (else its chest, else its last piece)
+    -- as the game draws it, in a round brass rim, set up between the two
+    -- candles (UI_RoomTrophies.lua). `from`, `to`: the stretch of the
+    -- mantel's top they share (x, shares of the width); `foot`: the line
+    -- they stand on (y); `size`: one keepsake's width; `most`: how many
+    -- stand there (the newest; the rest are named on hover); `tone`:
+    -- desaturated and warmed toward the room so a bright icon never
+    -- outshines the painting.
+    trophies = { from = 0.765, to = 0.875, foot = 0.4965, size = 0.026, most = 3, shade = "mantel", ground = "stand",
+        rim = "Interface\\AddOns\\Retold\\Media\\Tale\\rim-small.png", icon = 0.74,
+        tone = { desaturate = 0.30, tint = { 0.92, 0.86, 0.78 } }, hover = { 1.00, 0.96, 0.90 } },
 }
 
 UI.ROOM_THEMES = { study = study }

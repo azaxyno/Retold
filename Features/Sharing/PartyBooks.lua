@@ -3,13 +3,13 @@ local ADDON_NAME, ns = ...
 -- =========================================================
 -- Party book notes (1.0): when you start recording a book while in a
 -- group, Retold tells the group's other Retold copies that a
--- book has begun, and theirs shows a quiet note ("Mushram started a book
--- of this dungeon"). Only through the game's addon messages, to your own
+-- tale becomes a book, and theirs shows a quiet note ("The tale of this
+-- dungeon becomes a book for Mushram"). Only through the game's addon messages, to your own
 -- group (party, raid or dungeon group): never chat, and players without
 -- Retold see nothing. What is sent is the kind of run and nothing
 -- else ("B dungeon"). Options > Privacy > Party book notes turns it off;
 -- then nothing is sent or read.
--- 1.0.4: a book you start (a dungeon, a hand-started run) tells at once;
+-- 1.1.0: a book you start (a dungeon, a hand-started run) tells at once;
 -- the silent party run tells only if it is kept, after it ended. On the
 -- receiving side, notes that arrive within a few seconds of each other
 -- are one note ("A and B are keeping books"), and the note comes once for
@@ -34,7 +34,7 @@ local P = {}
 ns.partyBooks = P
 
 local function On()
-    return ns.Get("partyBookNote") ~= false
+    return ns.Get("partyBookNote") ~= false and not ns.Dormant()
 end
 
 local function Register()
@@ -54,10 +54,12 @@ end
 
 local function Now() return GetTime and GetTime() or 0 end
 
--- Tell the group a book began (true when it was sent)
+-- Tell the group a tale becomes a book (true when it was sent)
 function P.Send(kind)
     kind = KINDS[kind] and kind or "world"
     if not On() then return false end
+    -- 1.1.0: never from a raid: a note there could reach dozens of people (fixed, not a switch)
+    if (IsInRaid and ns.SafeBool(IsInRaid())) or ns.InstanceKind() == "raid" then return false end
     local channel = GroupChannel()
     if not channel or not Register() then return false end
     local now = Now()
@@ -69,22 +71,19 @@ function P.Send(kind)
     return ok and true or false
 end
 
-ns.RegisterMessage("partyBook", { head = "A book begins",
+ns.RegisterMessage("partyBook", { head = "A tale becomes a book",
     dontAsk = { label = "Don't tell me when others start a book", key = "partyBookNote", value = false,
         word = "party book notes", where = "Options > Notifications" } })
 
--- True when `who` is you or another character of this account
+-- True when `who` is you or another character of this account. 1.1.0:
+-- by the full name (Share.lua's name layer), so another "Elaini" in the
+-- group is not you; a name that comes as a first name alone still is.
 function P.IsMine(who)
     if type(who) ~= "string" or who == "" then return false end
-    local low = who:lower()
-    local short = ns.StripRealm(UnitName and UnitName("player"))
-    if short and short:lower() == low then return true end
-    if ns.SameCharacter and ns.SameCharacter(who, ns.Me and ns.Me()) then return true end
-    local first = low:match("^(%S+)%s")
-    if short and first and first == short:lower() then return true end
+    if ns.ShareIsMe(who) then return true end
     local chars = RetoldDB and type(RetoldDB.chars) == "table" and RetoldDB.chars or {}
     for name in pairs(chars) do
-        if type(name) == "string" and ns.SameCharacter(name, who) then return true end
+        if type(name) == "string" and ns.ShareSameName(name, who) then return true end
     end
     return false
 end
@@ -100,9 +99,9 @@ local function NoticeSay(b)
     end
     if only then what = WORD[only] or what end
     local n = #names
-    if n == 1 then return names[1] .. " started a book of " .. what .. "." end
-    if n == 2 then return names[1] .. " and " .. names[2] .. " are keeping books of " .. what .. "." end
-    if n == 3 then return names[1] .. ", " .. names[2] .. ", and " .. names[3] .. " are keeping books of " .. what .. "." end
+    if n == 1 then return "The tale of " .. what .. " becomes a book for " .. names[1] .. "." end
+    if n == 2 then return "The tale of " .. what .. " becomes a book for " .. names[1] .. " and " .. names[2] .. "." end
+    if n == 3 then return "The tale of " .. what .. " becomes a book for " .. names[1] .. ", " .. names[2] .. ", and " .. names[3] .. "." end
     return "Quills are out across the whole company: your companions are chronicling this tale together."
 end
 
@@ -120,8 +119,9 @@ function P.Heard(msg, channel, sender)
     if not On() or not GROUP[channel] then return false end
     local kind = type(msg) == "string" and msg:match("^B (%a+)$")
     if not kind or not KINDS[kind] then return false end
-    local who = ns.StripRealm(sender)
-    if not who or who == "" then return false end
+    -- (1.1.0: the full name: "Bram-Redfen" is Bram Redfen, not any Bram)
+    local who = ns.ShareFullName(sender)
+    if not who then return false end
     -- 1.0.1: never about yourself (the group's messages come back to the
     -- sender too, and a full "First Last" name is not the short one) or
     -- one of your own characters
@@ -150,7 +150,7 @@ ns.OnRun("started", function(run)
     if type(run) ~= "table" or ns.RunOrigin(run) == "party" then return end
     pcall(P.Send, run.kind)
 end)
--- (1.0.4: told once, at the moment it earns its book, while the party is
+-- (1.1.0: told once, at the moment it earns its book, while the party is
 -- still there; judged at the end with nothing told again)
 ns.Listen("partyEarned", function(run)
     if type(run) ~= "table" then return end

@@ -15,7 +15,7 @@ local ADDON_NAME, ns = ...
 --    the dungeon drops them at once.
 -- =========================================================
 
--- 1.0.4: handledRunId (was `asked`): the run that already covers this party;
+-- 1.1.0: handledRunId (was `asked`): the run that already covers this party;
 -- seen: who has been with you, and since when (the run's core forms from it)
 local P = { since = nil, lines = {}, handledRunId = nil, handledNames = nil, seen = {}, keeping = false, pending = nil, leadUp = nil, where = nil }
 local AUTO_PARTY_WARMUP = 90 -- seconds together outside an instance before silent auto-start
@@ -32,7 +32,7 @@ local function Inside()
     return inside and true or false
 end
 
--- A party of players with another who is online and close (1.0.4: a friend
+-- A party of players with another who is online and close (1.1.0: a friend
 -- who logged off without leaving the group, or is far away, is not company)
 local function InParty()
     if not (IsInGroup and IsInGroup()) then return false end
@@ -50,7 +50,7 @@ end
 
 -- Whether the buffer should keep lines (and promote at 90s)
 local function Wanted()
-    return ns.Get("partyNote") and not P.handledRunId and InParty() and not Inside() and not ns.GetActiveAdventure()
+    return ns.Get("partyNote") and not ns.Dormant() and not P.handledRunId and InParty() and not Inside() and not ns.GetActiveAdventure()
 end
 
 -- the chat a run would have written, kept for the last minutes only
@@ -112,7 +112,7 @@ function ns.PartyNoteTick()
     -- of its old company left is a different party
     local here = ns.HereNames and ns.HereNames() or {}
     local nowT = Now()
-    -- (1.0.4: everyone who was here before has gone and others stand there
+    -- (1.1.0: everyone who was here before has gone and others stand there
     -- within one tick: another party, its minutes begin now, with none of
     -- the old party's chat)
     if next(P.seen) and next(here) then
@@ -186,7 +186,7 @@ ns.OnRun("started", function(run)
     Drop()
 end)
 
--- 1.0.4: when the run that covered the party ends, the party is free to
+-- 1.1.0: when the run that covered the party ends, the party is free to
 -- be recorded again (a teleport, a re-invite, a run that switched into a
 -- dungeon): unless the player's own choice ended it. Finish the book, and
 -- later Discard or Forget, keep it handled until the party's company changes.

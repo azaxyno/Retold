@@ -33,6 +33,13 @@ end
 function ns.InstanceKind()
     if not IsInInstance then return "world", false end
     local inside, instanceType = IsInInstance()
+    -- (1.1.0: a raid is whatever the game calls one, listed here or not.
+    -- Where IsInInstance gives no kind, the instance's own info is asked)
+    if inside and instanceType ~= "raid" and instanceType ~= "party" and GetInstanceInfo then
+        local ok, _, kind = pcall(GetInstanceInfo)
+        kind = ok and ns.SafeStr(kind) or nil
+        if kind == "raid" or kind == "party" then instanceType = kind end
+    end
     if inside and instanceType == "raid" then return "raid", true end
     if inside and instanceType == "party" then return "dungeon", true end
     return "world", inside and true or false
@@ -54,7 +61,7 @@ end
 
 -- 0.6.4: the Dungeon Journal id of the instance you are in, or nil
 function ns.JournalInstance()
-    if not (EJ_GetInstanceForMap and C_Map and C_Map.GetBestMapForUnit) then return nil end
+    if not (type(EJ_GetInstanceForMap) == "function" and C_Map and type(C_Map.GetBestMapForUnit) == "function") then return nil end
     local okM, mapID = pcall(C_Map.GetBestMapForUnit, "player")
     mapID = okM and ns.SafeNum(mapID) or nil
     if not mapID then return nil end
@@ -80,7 +87,8 @@ local dungeonList
 function ns.DungeonList()
     if dungeonList then return dungeonList end
     local list = {}
-    if EJ_GetNumTiers and EJ_SelectTier and EJ_GetInstanceByIndex then
+    if type(EJ_GetNumTiers) == "function" and type(EJ_SelectTier) == "function" and type(EJ_GetInstanceByIndex) == "function"
+        and type(EJ_GetCurrentTier) == "function" then
         local okT, oldTier = pcall(EJ_GetCurrentTier)
         local okN, tiers = pcall(EJ_GetNumTiers)
         local seen = {}
@@ -183,7 +191,7 @@ function ns.JournalBosses()
     return out
 end
 
--- 1.0.4: how many bosses the Dungeon Journal lists for a dungeon (by its
+-- 1.1.0: how many bosses the Dungeon Journal lists for a dungeon (by its
 -- name), or nil when it does not say
 function ns.JournalBossCount(instanceName)
     if type(instanceName) ~= "string" or instanceName == "" then return nil end
@@ -238,7 +246,7 @@ function ns.ForEachGroupUnit(fn)
     end
 end
 
--- 1.0.4: a group member who counts as "with you": online AND close. Close,
+-- 1.1.0: a group member who counts as "with you": online AND close. Close,
 -- in this order: in sight; on the same map; in the zone you are in by the
 -- group roster. A friend who logged off without leaving the group, or is on
 -- another continent, is not.
@@ -434,6 +442,16 @@ function ns.ItemLook(e)
     end
     look.icon = not ns.IsMissingIcon(icon) and icon or nil
     return look
+end
+-- (1.1.0) what the game knows of an item: { ilvl, minLevel, subType,
+-- classID, bindType, equipLoc, q }, or nil while it does not know it yet
+function ns.ItemInfo(linkOrId)
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if not get or linkOrId == nil then return nil end
+    local ok, name, _, q, ilvl, minLevel, _, subType, _, equipLoc, _, _, classID, subClassID, bindType = pcall(get, linkOrId)
+    if not ok or not ns.SafeStr(name) then return nil end
+    return { q = ns.SafeNum(q), ilvl = ns.SafeNum(ilvl), minLevel = ns.SafeNum(minLevel), subType = ns.SafeStr(subType),
+        equipLoc = ns.SafeStr(equipLoc), classID = ns.SafeNum(classID), subClassID = ns.SafeNum(subClassID), bindType = ns.SafeNum(bindType) }
 end
 function ns.ItemWaiting(id) return itemWaits[tonumber(id) or 0] == true end
 function ns.ItemArrived(id)

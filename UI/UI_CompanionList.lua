@@ -107,8 +107,8 @@ end
 
 -- The face from the figure's texture: the top of the head down HEAD of
 -- the figure, a square around its middle
-local function DrawFace(r, key, near)
-    local look = ns.CompanionLook(key)
+local function DrawFace(r, key, near, seen)
+    local look = seen or ns.CompanionLook(key)
     local tex, unknown = ns.ShadowTexture(look.race, look.sex)
     local top = F.SHADOW_TOP[tostring(tex):match("([%w_]+)%.png$") or ""] or F.SHADOW_TOP.unknown
     local side = math.max(0.12, (F.SHADOW_FEET - top) * HEAD)
@@ -193,6 +193,9 @@ function L.Fill(keys, near, top, bottom, pinnedHere)
         end
     end
 end
+
+-- (the faces from the road, UI_CompanionTabs.lua, draw rows the same way)
+L.NewRow, L.DrawFace = NewRow, DrawFace
 
 function L.Hide()
     for _, r in ipairs(L.rows) do r.key = nil r:Hide() end

@@ -10,3 +10,4 @@ ignore:
   - docs
   - "*.pdf"
   - Export_Stories.bat
+  - mockups

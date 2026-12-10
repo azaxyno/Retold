@@ -9,7 +9,7 @@
 --    sentences in a row, and the wording picked from NarratorWords.lua.
 --  * Talk.Tell(u, pen, para, o) adds the sentences of one utterance to a
 --    paragraph. It never guesses: a line it can neither retell by a safe
---    pattern nor quote clean is left out. Swearing is never printed.
+--    pattern nor quote is left out. A quote is the line as typed (1.1.0).
 -- Local only: it reads the reading of a saved run and stores nothing.
 local _, ns = ...
 local S = ns.narratorSpeech
@@ -28,7 +28,7 @@ function Talk.NewPen(read, seed)
     local W = ns.NarratorWords()
     local P = read.people
     local pen = { read = read, P = P, W = W, n = tonumber(seed) or 1, last = {}, quotes = 0 }
-    -- 1.0.4 (phase 4): what the paragraph being written has said so far
+    -- 1.1.0 (phase 4): what the paragraph being written has said so far
     -- (pen.NewPara starts it afresh; see pen.Subject and pen.Ref below)
     pen.disc = { mentionedInPara = {} }
     local said = {}
@@ -65,7 +65,7 @@ function Talk.NewPen(read, seed)
     -- Oggleflint"), or the name alone when it already says what it is
     -- ("Twilight Lord Kelris"). A boss with no row (BossWords.lua) keeps
     -- its name. The comma after the name goes when the sentence ends there
-    -- (pen.Raw). 1.0.4: `brief` (a boss in a montage of several) goes
+    -- (pen.Raw). 1.1.0: `brief` (a boss in a montage of several) goes
     -- straight to the short look and the name.
     local bossSaid = {}
     function pen.Boss(foe, brief)
@@ -120,7 +120,7 @@ function Talk.NewPen(read, seed)
         pen.n = (pen.n * 1103515245 + 12345) % 2147483648
         return (pen.n % n) + 1
     end
-    -- 1.0.4 (writer overhaul, phase 1): the Cooldown Ring. The wording
+    -- 1.1.0 (writer overhaul, phase 1): the Cooldown Ring. The wording
     -- is still rolled from the run's seed (pen.Roll), so a rebuild of the
     -- same run is the same book; the ring only steps past a pick that
     -- the last few sentences already used: the same template line (last
@@ -193,7 +193,7 @@ function Talk.NewPen(read, seed)
     end
     -- the subject of a sentence: "she" when the sentence before was hers
     -- and nobody else it could mean was named since
-    -- 1.0.4 (phase 4): the paragraph's discourse state, pen.disc:
+    -- 1.1.0 (phase 4): the paragraph's discourse state, pen.disc:
     --   activeSubject    the full name of the last single subject
     --   lastGender       "he", "she" or "they" (no pronoun known) of it
     --   mentionedInPara  everyone the paragraph has named so far
@@ -270,14 +270,11 @@ function Talk.NewPen(read, seed)
     -- a line of a flavor bank (Stories/Banks/): `group` of bank `name`,
     -- only when every fact the group declares it needs is in `facts`
     function pen.Bank(name, group, facts, slots)
-        local b = ns.NARRATOR_BANKS and ns.NARRATOR_BANKS[name]
-        b = b and (b[ns.NarratorLanguage()] or b.enUS)
-        local g = b and b[group]
-        if not g or type(g.need) ~= "table" then return nil end
-        for _, need in ipairs(g.need) do
-            if not (facts and facts[need]) then return nil end
-        end
-        return pen.Raw("bank." .. name .. "." .. group, slots, g.lines)
+        -- (the need check is the banks' own rule: ns.BankLines, BankPick.lua;
+        -- the pick stays the book's: its seed and its cooldown ring)
+        local lines = ns.BankLines(name, group, facts)
+        if not lines then return nil end
+        return pen.Raw("bank." .. name .. "." .. group, slots, lines)
     end
     function pen.Other(full)
         full = P.Full(full)
@@ -291,7 +288,7 @@ function Talk.NewPen(read, seed)
         local t = {}
         local pr, name = P.Pron(who), First(P.Full(who))
         t.S = pen.Subject(who)
-        -- (1.0.4: with no known pronoun the object is "them", never the name
+        -- (1.1.0: with no known pronoun the object is "them", never the name
         -- again: "Mira pulled them back", not "Mira pulled Elaini back")
         t.he, t.him, t.his, t.himself = pr and pr.sub or name, pr and pr.obj or "them", pr and pr.pos or W.Possessive(name), pr and pr.refl or name
         if to then
@@ -308,16 +305,22 @@ end
 -- =========================================================
 -- A quote: the speaker's own words, cleaned, or nil
 -- =========================================================
-local function QuoteOf(text, pen)
+local function QuoteOf(text, pen, always)
     local q, meta = S.Tidy(text, pen.P.Cap)
-    if not q or S.HasSwear(q) then return nil end
+    -- (1.1.0: a short reply kept for the line it answers, "mb sry", is
+    -- quoted although it is a throwaway on its own)
+    if not q and always then
+        q = S.Clean(text)
+        local n = Count(q, "[%w']+")
+        meta = { words = n, short = n <= 3, shouted = false }
+        if q == "" then q = nil end
+    end
+    if not q then return nil end
     -- an item link reads as its name
     q = q:gsub("%[([^%]]+)%]", "%1")
     if meta.short then
         -- a few words sit inside the narrator's sentence
         q = q:gsub("[%.!%?,]+$", "")
-        local first = q:match("^([%a']+)")
-        if first and first ~= "I" and not first:find("^I'") and not pen.P.Cap(first:lower()) then q = q:gsub("^%u", string.lower) end
         return q, meta
     end
     if not q:find("[%.!%?]$") then q = q .. "." end
@@ -326,10 +329,10 @@ end
 Talk.QuoteOf = QuoteOf
 
 -- The acts the narrator retells in its own words, best first
-local RETELL = { ownup = 9, forgot = 8, giveup = 8, request = 7, askhave = 6, askmind = 6, need = 5, think = 5, tell = 4, plan = 4, say = 1 }
+local RETELL = { ownup = 9, cause = 9, forgot = 8, giveup = 8, request = 7, askhave = 6, askmind = 6, need = 5, think = 5, tell = 4, plan = 4, say = 1 }
 -- For these the retelling says more than the line itself, even when the
 -- line landed
-local RETELL_FIRST = { ownup = true, forgot = true, request = true, giveup = true, askhave = true, askmind = true }
+local RETELL_FIRST = { ownup = true, cause = true, forgot = true, request = true, giveup = true, askhave = true, askmind = true }
 local MAX_CLAUSE = 14
 
 -- the narrator spells its own sentence right
@@ -343,7 +346,7 @@ end
 
 local function Clause(a, pen)
     local c = a.clause
-    if type(c) ~= "string" or c == "" or S.HasSwear(c) or Count(c, "%S+") > MAX_CLAUSE then return nil end
+    if type(c) ~= "string" or c == "" or Count(c, "%S+") > MAX_CLAUSE then return nil end
     c = Spell(c)
     -- a loose "then" or "now" at the end only ties the line to the talk
     -- around it ("she could go after Anacondra then")
@@ -360,6 +363,37 @@ local function Answer(u)
     end
     return nil
 end
+
+-- 1.1.0: how much a line someone said is worth keeping beside another
+-- real line (Page 1's cut, the words kept on Page 2): its own score,
+-- and more when it was said in character, laughed at, answered back,
+-- shouted, or said after a fall. Flags only; no word is read here.
+function Talk.Spark(u)
+    if type(u) ~= "table" then return 0 end
+    return (tonumber(u.score) or 0) + (u.inCharacter and 6 or 0) + (u.landed and 6 or 0) + (u.reaction and 4 or 0)
+        + (u.isComeback and 3 or 0) + (u.shout and 3 or 0) + (u.replyKept and 3 or 0) + (u.afterFall and 2 or 0) + (u.dying and 2 or 0)
+end
+
+-- 1.1.0: would this clause read rough when retold? A thing named bare
+-- after a word that takes one ("needed to get manuscript in the water"):
+-- the speaker dropped an article, and the narrator's sentence would too.
+-- Such a line is quoted as it was said (Talk.Tell).
+local function Rough(clause)
+    if type(clause) ~= "string" then return false end
+    local L = ns.NarratorLexicon()
+    local takes = false
+    for w in ns.StripColors(clause):gmatch("%S+") do
+        local bare = w:gsub("[%.,!%?;:]+$", "")
+        local low = bare:lower()
+        if takes and low ~= "" and not L.bareOk[low] and not L.takesThing[low] and bare == low and low:find("^%l+$")
+            and not low:find("s$") and not low:find("ing$") and not low:find("ed$") and not low:find("ly$") then
+            return true
+        end
+        takes = L.takesThing[low] == true and w == bare
+    end
+    return false
+end
+Talk.Rough = Rough
 
 -- One act of an utterance in the narrator's words. Returns the sentence
 -- (its first letter not yet set up) and what follows it, or nil.
@@ -382,7 +416,7 @@ local function RetellAct(u, a, pen, o)
             end
             return Raw("say.ownup", { clause = clause })
         elseif a.thing then return Raw("say.ownupThing", { thing = a.thing })
-        elseif a.sorryFor and not S.HasSwear(a.sorryFor) then return Raw("say.ownupFor", { what = Spell(a.sorryFor) })
+        elseif a.sorryFor then return Raw("say.ownupFor", { what = Spell(a.sorryFor) })
         elseif u.afterFall then return Raw("say.ownupPlain") end
     elseif act == "forgot" then
         if clause and (Count(clause, "%S+") >= 5 or o.near) then return Raw("say.forgot", { clause = clause }) end
@@ -397,7 +431,7 @@ local function RetellAct(u, a, pen, o)
         if yn and u.answer.throwaway then return s, pen.Line(yn == "yes" and "react.yes" or "react.no", { who = pen.Other(who) }) end
         return s
     elseif act == "askhave" then
-        if not a.thing or S.HasSwear(a.thing) then return nil end
+        if not a.thing then return nil end
         local s = Raw(a.to and "say.askhave" or "say.askhaveAll", { thing = a.thing })
         local yn, who = Answer(u)
         if yn and a.to and who == pen.P.Full(a.to) then
@@ -410,6 +444,9 @@ local function RetellAct(u, a, pen, o)
         local yn = Answer(u)
         if yn and u.answer.throwaway then return s, pen.Line("react.nobodyMinded") end
         return s
+    elseif act == "cause" then
+        -- only as the talk about a fall; anywhere else it is an ordinary line
+        if u.afterFall and a.cause then return Raw("say.cause", { thing = a.cause }) end
     elseif act == "tell" then
         if not clause then return nil end
         if a.may then return a.to and Raw("say.tellMay", { clause = clause }) or nil end
@@ -439,7 +476,7 @@ local function RetellAct(u, a, pen, o)
                 for _, x in ipairs(v.acts or {}) do if x.act == "thanks" then thanks = true end end
             end
         end
-        local key = "say.giveup" .. (a.cursing and "Cursing" or "") .. (thanks and "Thanks" or "")
+        local key = "say.giveup" .. (thanks and "Thanks" or "")
         return Raw(key)
     end
     return nil
@@ -503,7 +540,7 @@ local function QuoteLead(u, pen, meta, o)
         or (close and pen.toldWho ~= u.who and (pen.toldQuote or u.isComeback or u.isBanter or u.punchline))
     if toTold and not u.question then t.verb = Verb(u, pen, "answered") return pen.Raw("quote.answered", t) end
     if close and pen.toldWho == u.who and pen.toldQuote and not u.question then return pen.Raw("quote.wentOn", t) end
-    -- (1.0.4: a chant or a battle cry is led in by where it was raised)
+    -- (1.1.0: a chant or a battle cry is led in by where it was raised)
     if u.cheer and not o.about and not u.question then
         local f = Bank.LineFacts(u, pen.read)
         local led = pen.Bank("exchanges", (f["before:boss"] and "cheer.before:boss") or (f["after:bosskill"] and "cheer.after:bosskill")
@@ -528,6 +565,21 @@ local function Laughers(u, pen)
         if not seen[who] then seen[who] = true names[#names + 1] = pen.Other(who) end
     end
     return pen.W.List(names)
+end
+
+-- An emote as a deed in the past ("hissed at Mira"), the other players
+-- of the party named as the book names them, "you" the player; nil when
+-- it is no plain emote (W.Emote). who: whose emote it is.
+function Talk.EmoteDeed(text, own, who, pen)
+    local deed = pen.W.Emote(text, own)
+    if not deed then return nil end
+    for _, p in ipairs(pen.P.list) do
+        if p.name ~= who and deed:find(p.name, 1, true) then
+            local a, b = deed:find(p.name, 1, true)
+            deed = deed:sub(1, a - 1) .. pen.Other(p.name) .. deed:sub(b + 1)
+        end
+    end
+    return (deed:gsub("%f[%a]your%f[%A]", pen.W.Possessive(First(pen.P.you))):gsub("%f[%a]you%f[%A]", First(pen.P.you)))
 end
 
 -- =========================================================
@@ -556,18 +608,14 @@ function Talk.Tell(u, pen, para, o)
 
     -- an emote is told as a deed
     if u.kind == "emote" then
-        local deed = W.Emote(u.text, u.own)
+        local deed = Talk.EmoteDeed(u.text, u.own, u.who, pen)
         if deed then
-            for _, p in ipairs(pen.P.list) do
-                if p.name ~= u.who and deed:find(p.name, 1, true) then
-                    local a, b = deed:find(p.name, 1, true)
-                    deed = deed:sub(1, a - 1) .. pen.Other(p.name) .. deed:sub(b + 1)
-                end
-            end
-            deed = deed:gsub("%f[%a]your%f[%A]", W.Possessive(First(pen.P.you))):gsub("%f[%a]you%f[%A]", First(pen.P.you))
             local t = pen.Slots(u.who)
             t.deed = deed
             Put(pen.Raw("say.emote", t))
+            -- (1.1.0: the sound the game gives it, "Ouch.", is a beat of its own)
+            local sound = W.EmoteTail(u.text)
+            if sound then Put(sound) end
             pen.toldAt, pen.toldWho, pen.toldQuote = u.tEnd or u.t, u.who, false
         end
         return #para - before
@@ -580,7 +628,7 @@ function Talk.Tell(u, pen, para, o)
         t.lang = tg.lang
         local onlyCurse = #tg.said > 0
         for _, m in ipairs(tg.said) do if m ~= "curse" then onlyCurse = false end end
-        local q = not onlyCurse and QuoteOf(u.text, pen) or nil
+        local q = QuoteOf(u.text, pen)
         if not q then
             if onlyCurse then Put(pen.Raw("tongue.cursed", t)) end
             return #para - before
@@ -606,14 +654,17 @@ function Talk.Tell(u, pen, para, o)
         return #para - before
     end
 
-    local gem = u.cheer or u.landed or u.isComeback or u.comeback or u.banter or u.isBanter or u.tooSoon or u.afterSoon or u.inCharacter
+    local gem = u.setupOf or u.reaction or u.echo or u.replyKept or u.dying or u.goodbye or u.shout or u.qaQ or u.qaA or u.parting or u.cheer or u.landed or u.isComeback or u.comeback or u.banter or u.isBanter or u.tooSoon or u.afterSoon or u.inCharacter
         or u.stranger or u.punchline or o.plain or o.quote
     local strong = false
     for _, a in ipairs(u.real or {}) do if RETELL_FIRST[a.act] then strong = true end end
 
     local function TryQuote()
-        local q, meta = QuoteOf(u.text, pen)
+        -- (1.1.0: a shouted warning is quoted as the shout, a why or how with a question mark)
+        -- (zero censorship: the whole line as typed, so a shout keeps the words that set it up)
+        local q, meta = QuoteOf(u.text, pen, u.replyKept and true or nil)
         if not q then return false end
+        if u.qaQ and not q:find("[%.!%?]$") then q = q .. "?" elseif u.qaQ then q = q:gsub("%.$", "?") end
         if meta.short and not u.stranger and not o.plain and not u.afterSoon and not (u.tooSoon and u.soonSure) then
             -- a short line and its short answer share one sentence
             local prev = para[#para]
@@ -638,11 +689,14 @@ function Talk.Tell(u, pen, para, o)
         pen.quotes = pen.quotes + 1
         -- (the words as they stand on the page: NarratorCards.lua)
         pen.said = q
+        -- (every line quoted in the book, for the back cover's pick)
+        pen.quoted = pen.quoted or {}
+        pen.quoted[#pen.quoted + 1] = { text = q, u = u }
         return true
     end
 
     local quoted = false
-    if gem and not strong then quoted = TryQuote() end
+    if gem and (not strong or u.setupOf or u.replyKept) then quoted = TryQuote() end
     if not quoted then
         -- the acts worth retelling, the two best, in the order they were said
         local acts = {}
@@ -653,6 +707,14 @@ function Talk.Tell(u, pen, para, o)
         while #acts > 2 do table.remove(acts) end
         table.sort(acts, function(x, y) return x.i < y.i end)
         local told = 0
+        -- (1.1.0: a retelling that would read rough is no retelling: the
+        -- line stands as it was said)
+        local rough = false
+        for _, x in ipairs(acts) do rough = rough or Rough(Clause(x.a, pen)) end
+        if rough then
+            quoted = TryQuote()
+            if quoted then acts = {} told = 1 end
+        end
         for _, x in ipairs(acts) do
             local s, more = RetellAct(u, x.a, pen, o)
             if s then

@@ -31,7 +31,7 @@ local THROWAWAY = { laugh = true, noise = true, agree = true, deny = true, ready
     back = true, pause = true, praise = true, sorry = true, unsure = true, coming = true }
 M.THROWAWAY = THROWAWAY
 -- How much an act is worth telling, before what happened around it
-local WEIGHT = { tongue = 7, ownup = 6, forgot = 5, giveup = 5, request = 4, need = 3, think = 3, askhave = 3, askmind = 3,
+local WEIGHT = { tongue = 7, ownup = 6, cause = 4, forgot = 5, giveup = 5, request = 4, need = 3, think = 3, askhave = 3, askmind = 3,
     offer = 2, tell = 2, plan = 2, ask = 1, askway = 1, mana = 1, curse = 0, say = 0, way = 0 }
 local SEED = 6
 
@@ -39,12 +39,12 @@ local SEED = 6
 -- the game table's ("today we bathe these caverns in glorious fire").
 -- Strict on purpose: a line it lets through may be quoted as it is.
 -- OwnWords: how many words of its own a line has, nil when it is table
--- talk (jargon, chat shorthand, numbers, links, swearing, smileys).
+-- talk (jargon, chat shorthand, numbers, links, smileys).
 local function OwnWords(text)
     if type(text) ~= "string" or #text < 12 or text:find("[%d%[%]|/=%*_]") then return nil end
     if text:find("%u%u%u%u") or text:find("[%?!][%?!][%?!]") then return nil end
     if ns.IsOocText and ns.IsOocText(text) then return nil end
-    if S.HasSwear(text) or S.NoSmileys(text) ~= text then return nil end
+    if S.NoSmileys(text) ~= text then return nil end
     local L = ns.NarratorLexicon()
     local words, own = 0, 0
     for w in text:lower():gmatch("[%a']+") do
@@ -107,9 +107,20 @@ local function People(adv, events)
         return p and G.person[tonumber(p.sex) or 0] or nil
     end
     -- the party member a word names, or nil when none or more than one fit
+    -- (asked for every word of every line: each word is worked out once)
+    local personOf = {}
+    local PersonOf
     function P.Person(word)
         word = tostring(word or ""):lower()
         if P.firsts[word] then return P.firsts[word] end
+        local known = personOf[word]
+        if known == nil then
+            known = PersonOf(word) or false
+            personOf[word] = known
+        end
+        return known or nil
+    end
+    function PersonOf(word)
         local hit, hits = nil, 0
         local function Hit(name) if hit ~= name then hit, hits = name, hits + 1 end end
         if #word >= 4 then
@@ -177,15 +188,20 @@ local function People(adv, events)
             if #w >= 5 and not TITLE[w:lower()] and not L.common[w:lower()] then words[w:lower()] = w end
         end
     end
+    local capOf = {}
     function P.Cap(word)
         local low = tostring(word or ""):lower()
         if words[low] then return words[low] end
+        local known = capOf[low]
+        if known ~= nil then return known or nil end
+        known = false
         if #low >= 6 then
             for key, w in pairs(words) do
-                if #key >= 6 and S.Near(low, key, 1) then return w end
+                if #key >= 6 and S.Near(low, key, 1) then known = w break end
             end
         end
-        return nil
+        capOf[low] = known
+        return known or nil
     end
     -- a retelling with the capitals of the names it holds ("twilight
     -- acolytes" -> "Twilight Acolytes")
@@ -214,6 +230,11 @@ end
 -- What was said: lines of one voice a breath apart are one utterance
 -- =========================================================
 local BREATH = 10
+local NEED_AGAIN = 600  -- seconds: the same voice pressing the same need again is told once
+local QA_SETUP = 45     -- seconds back from a "why" or "how" to the line it asks about
+local ECHO = 20         -- seconds: short reactions of other voices to an answer
+local DYING = 15        -- seconds after one's own fall: the words said going down
+local STAR_REACH = 15
 
 local function Utterances(events, P)
     local out = {}
@@ -221,6 +242,23 @@ local function Utterances(events, P)
         if e.kind == "chat" then
             local who = P.Full(e.who)
             local text = S.Clean(e.text)
+            -- 1.1.0: a slip the speaker put right themselves within a
+            -- quarter of a minute ("shotcut" ... "shortcut*") is mended
+            -- in the line it belongs to, and the star line says no more
+            local fix = text ~= "" and S.StarFix and S.StarFix(text)
+            if fix then
+                for k = #out, math.max(1, #out - 6), -1 do
+                    local was = out[k]
+                    if e.t - was.tEnd > STAR_REACH then break end
+                    if was.kind == "chat" and was.who == who then
+                        for pi = #was.parts, 1, -1 do
+                            local mended = S.Mend(was.parts[pi], fix)
+                            if mended then was.parts[pi], text = mended, "" break end
+                        end
+                        break
+                    end
+                end
+            end
             if text ~= "" and not (ns.IsOocText and ns.IsOocText(text)) then
                 local last = out[#out]
                 if last and last.kind == "chat" and last.who == who and e.t - last.tEnd <= BREATH and last.channel == e.channel
@@ -271,6 +309,9 @@ local function Understand(u, prev, P, hint)
     for _, part in ipairs(u.parts) do
         local _, throwaway = S.Kind(part)
         if not throwaway then
+            -- (1.1.0: a line that goes on from the one before is no new
+            -- sentence: its capital goes, unless it is a name or "I")
+            -- (1.1.0, zero censorship: the line stays as it was typed)
             keep[#keep + 1] = (#keep > 0 and not keep[#keep]:find("[%.%?!,]$")) and (", " .. part) or ((#keep > 0 and " " or "") .. part)
         end
     end
@@ -278,10 +319,18 @@ local function Understand(u, prev, P, hint)
     u.words = select(2, u.text:gsub("%S+", ""))
     u.hasLaugh = S.HasLaugh(table.concat(u.parts, " "))
     u.question = u.text:find("%?") ~= nil
-    -- 1.0.4: a playful chant or battle cry is never table talk and never
+    -- 1.1.0: a warning shouted in capitals ("DONT CLICK IT") is a line
+    -- of its own, quoted as it was shouted
+    local Ex0 = ns.narratorExchanges
+    if Ex0 and Ex0.IsShout then
+        for _, part in ipairs(u.parts) do
+            if Ex0.IsShout(part) then u.shout = part break end
+        end
+    end
+    -- 1.1.0: a playful chant or battle cry is never table talk and never
     -- dropped, however short ("pow pow pow yay"); it is told lightly
     local Ex = ns.narratorExchanges
-    if Ex and u.kind == "chat" and Ex.IsCheer(table.concat(u.parts, " ")) and not S.HasSwear(u.text) then
+    if Ex and u.kind == "chat" and Ex.IsCheer(table.concat(u.parts, " ")) then
         u.cheer, u.throwaway, u.laugh = true, false, false
         if u.act == "noise" or THROWAWAY[u.act] then u.act = "say" end
     end
@@ -306,7 +355,17 @@ local function Happened(events, P)
             table.insert(H.kills, e)
         elseif e.kind == "death" then
             e.who = P.Full(e.who)
-            if P.Is(e.who) then table.insert(H.deaths, e) end
+            -- (1.1.0: an older log can hold one fall twice in the same
+            -- second, by the first name and by the full one: one fall)
+            local was = H.deaths[#H.deaths]
+            for k = #H.deaths, 1, -1 do
+                was = H.deaths[k]
+                if was.t ~= e.t or was.who == e.who then break end
+                was = nil
+            end
+            -- (H.deathLines: the lines as the log holds them, for the check of a book written before this)
+            if P.Is(e.who) then H.deathLines = (H.deathLines or 0) + 1 end
+            if P.Is(e.who) and not (was and was.t == e.t and was.who == e.who) then table.insert(H.deaths, e) end
         elseif e.kind == "wipe" then
             table.insert(H.wipes, e)
         elseif e.kind == "cc" or e.kind == "level" or e.kind == "loot" or e.kind == "left" or e.kind == "petdeath" or e.kind == "petback" or e.kind == "rez" then
@@ -396,7 +455,7 @@ local function Threads(utts, P)
             for w in low:gmatch("%a+") do
                 local stem = Stem(w)
                 if #w >= 3 and #stem >= 3 and not L.common[w] and not L.common[stem] and not person[w] and not L.class[w] and not L.direction[w]
-                    and not S.Kind(w) and not seen[stem] and not L.swear[w] and not L.chatspeak[w] and not L.imperative[w] then
+                    and not S.Kind(w) and not seen[stem] and not L.chatspeak[w] and not L.imperative[w] then
                     seen[stem] = true
                     Touch(stem, w, u, false)
                 end
@@ -438,12 +497,14 @@ end
 function M.Read(adv)
     local events = R.Events(adv)
     local P = People(adv, events)
-    -- 1.0.4: what a friend did while away from the party is set apart
+    -- 1.1.0: what a friend did while away from the party is set apart
     -- first, so a fall or a step far away is never told as the party's own
     local apart = ns.narratorMeanwhile and ns.narratorMeanwhile.Spans(events, P) or {}
     local H = Happened(events, P)
     H.apartFalls = apart.falls or 0
     local utts = Utterances(events, P)
+    -- (1.1.0) a raid's talk is capped before it is understood (R.CapUtterances)
+    if adv.isRaid then utts = R.CapUtterances(utts, events) end
     -- each utterance understood; a tongue just heard is a hint for the next
     local hint, hintAt
     for n, u in ipairs(utts) do
@@ -546,6 +607,59 @@ function M.Read(adv)
         end
     end
 
+    -- 1.1.0: a "why" or "how" answered flatly and quickly is a joke
+    -- between friends (the answer is never read as a plea or a plan): the
+    -- question and its answer are told together
+    do
+        local L0 = ns.NarratorLexicon()
+        for n, u in ipairs(utts) do
+            if Party(u) and not u.throwaway and not u.qaA and u.words <= 4 then
+                local first = tostring(u.parts[1] or ""):lower():match("^%s*([%a']+)")
+                if first and L0.qaOpen[first] then
+                    for k = n + 1, math.min(#utts, n + 4) do
+                        local v = utts[k]
+                        if v.t - u.tEnd > 20 then break end
+                        if Party(v) and v.who ~= u.who and not v.throwaway and not v.question and v.words >= 3 and not u.qaQ then
+                            u.qaQ, v.qaA = v, u
+                            -- laughter beside it
+                            for j = n + 1, math.min(#utts, k + 2) do
+                                if utts[j].hasLaugh or utts[j].laugh then u.qaLaugh, v.qaLaugh = true, true end
+                            end
+                            if not u.hasLaugh and not (u.answer and u.answer ~= v) then u.answer, v.answers = v, u end
+                            -- (zero censorship fixes: what the "why" was asked about. The
+                            -- line that started it: another voice, up to four lines and
+                            -- QA_SETUP seconds back, the one with the most words)
+                            local setup
+                            for j = n - 1, math.max(1, n - 4), -1 do
+                                local b = utts[j]
+                                if u.t - b.tEnd > QA_SETUP then break end
+                                if Party(b) and b.kind == "chat" and b.who ~= u.who and not b.throwaway and not b.qaA and b.words >= 3
+                                    and (not setup or b.words > setup.words) then setup = b end
+                            end
+                            if setup then setup.setupOf, u.qaSetup = u, setup end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 1.1.0: the last minutes of a dungeon run: a friend who has left the
+    -- party still speaks in /say, and is still one of them
+    local endAll = events[#events] and events[#events].t or 0
+    if adv.kind ~= "world" then
+        local left = {}
+        for _, e in ipairs(events) do
+            if e.kind == "party" and not e.joined and e.who and P.Is(e.who) then left[P.Full(e.who)] = e.t end
+        end
+        for _, u in ipairs(utts) do
+            if u.kind == "chat" and left[u.who] and u.t >= left[u.who] and endAll - u.t <= 180 and u.who ~= P.you then
+                u.party, u.parting = true, true
+            end
+        end
+    end
+
     -- lines that landed, comebacks, speaking too soon
     local L = ns.NarratorLexicon()
     local PLAIN_ANSWER = { way = true, askway = true, mana = true, ask = true, askhave = true, askmind = true, request = true, tell = true }
@@ -640,6 +754,32 @@ function M.Read(adv)
         end
     end
 
+    -- 1.1.0 (zero censorship fixes). Words said going down: a line within
+    -- DYING seconds of the speaker's own fall is theirs, whatever it says
+    for _, e in ipairs(events) do
+        if e.kind == "death" and e.who and P.Is(e.who) then
+            local full = P.Full(e.who)
+            for _, u in ipairs(utts) do
+                -- (not in a wipe: there everyone is down, and the talk is about why)
+                if u.kind == "chat" and u.who == full and not u.throwaway and u.t >= e.t and u.t - e.t <= DYING
+                    and not (u.afterFall and u.afterFall.wipe) then u.dying = true end
+            end
+        end
+    end
+    -- the party's own goodbye after the last fight ("gg bois"): a line
+    -- that opens on a word of praise and says a little more
+    do
+        local lastK, endT0 = nil, events[#events] and events[#events].t or 0
+        for _, k in ipairs(H.kills) do lastK = math.max(lastK or 0, tonumber(k.t) or 0) end
+        for _, u in ipairs(utts) do
+            if Party(u) and u.kind == "chat" and not u.throwaway and u.words >= 2 and u.words <= 8 and not u.question
+                and ((lastK and u.t >= lastK and adv.kind ~= "world" and endT0 - u.t <= 300) or endT0 - u.t <= 150) then
+                local first = tostring(u.parts[1] or ""):lower():match("^%s*([%a']+)")
+                if first and L.kinds.praise[first] then u.goodbye = true end
+            end
+        end
+    end
+
     -- the score of each thing said
     for _, u in ipairs(utts) do
         if Party(u) and not u.throwaway then
@@ -656,11 +796,30 @@ function M.Read(adv)
             if u.lastWords then s = s + 4 end
             if u.afterFall then
                 s = s + 1
-                if u.act == "ownup" or u.act == "think" or u.act == "forgot" or u.act == "askhave" or (u.main and u.main.denies) then s = s + 3 end
+                if u.act == "ownup" or u.act == "cause" or u.act == "think" or u.act == "forgot" or u.act == "askhave" or (u.main and u.main.denies) then s = s + 3 end
                 if u.afterFall.wipe then s = s + 2 end
             end
             if u.inCharacter then s = s + 6 end
             if u.cheer and not u.inCharacter then s = s + 6 end
+            -- 1.1.0: a shouted warning, most of all by a boss; a flat answer
+            -- to a why or how; a friend's last words at the door out; and
+            -- routine buff requests, which weigh nothing
+            if u.shout then
+                s = s + 4
+                for _, e in ipairs(events) do
+                    if (e.kind == "engage" or e.kind == "bosskill") and e.t >= u.t - 60 and e.t <= u.t + 90 then s = s + 2 break end
+                end
+            end
+            if u.qaA then s = s + (u.qaLaugh and 7 or 5) end
+            if u.qaQ then s = s + 3 end
+            if u.parting then s = s + 4 end
+            if u.dying then s = s + 5 end
+            if u.goodbye then s = s + 4 end
+            if not u.afterFall and not u.shout and u.act ~= "cause" then
+                for w in tostring(u.text):lower():gmatch("[%a']+") do
+                    if L.buffTalk[w] then u.buffTalk = true s = math.max(0, s - 5) break end
+                end
+            end
             if u.thread then s = s + (u.threadEdge and 3 or 2) end
             if u.words >= 8 then s = s + 1 end
             if u.answers and u.answers.act ~= "askway" and not THROWAWAY[u.act] then s = s + 1 end
@@ -835,6 +994,57 @@ function M.Read(adv)
         end
     end
 
+    -- 1.1.0: the party's own goodbye is told in their words
+    for _, u in ipairs(utts) do if u.goodbye and not u.picked then Pick(u, "goodbye") end end
+
+    -- 1.1.0: one voice pressing the same need twice within ten minutes
+    -- ("we still need a quest" ... "need to get these quest done asap") is
+    -- told once: the time it was said after a fall, else the later one
+    do
+        local lastNeed = {}
+        for _, u in ipairs(utts) do
+            if u.picked == true and u.kind == "chat" and u.act == "need" and not u.inArc then
+                local was = lastNeed[u.who]
+                if was and u.t - was.t <= NEED_AGAIN and was.thread and (u.thread or u.afterFall) then
+                    if was.afterFall and not u.afterFall then u.picked = nil else was.picked = nil lastNeed[u.who] = u end
+                else
+                    lastNeed[u.who] = u
+                end
+            end
+        end
+    end
+
+    -- 1.1.0 (zero censorship fixes): what belongs to a told line is told
+    -- with it, in the speakers' own words:
+    --  * the line a "why" or "how" was asked about (u.setupOf);
+    --  * what the others said to an answer, each in a word or two
+    --    (u.echo: "jholy shit i didnt know" ... "fck", "danm");
+    --  * the sorry a line that landed drew at once (u.replyKept: "mb sry").
+    for n, u in ipairs(utts) do
+        if u.picked and u.picked ~= "farewell" then
+            if u.qaSetup then Pick(u.qaSetup, "setup") end
+            if u.answers and u.answers.picked and u.answers.question and u.act == "say" and u.who ~= u.answers.who then
+                u.reaction = true
+                for k = n + 1, math.min(#utts, n + 3) do
+                    local v = utts[k]
+                    if v.t - u.tEnd > ECHO then break end
+                    if Party(v) and v.kind == "chat" and v.who ~= u.who and v.who ~= u.answers.who and not v.throwaway and not v.question
+                        and v.words <= 3 and not v.picked then
+                        v.echo = u
+                        Pick(v, "echo")
+                    end
+                end
+            end
+            if (u.inCharacter or u.landed or u.isComeback) and not u.afterFall then
+                local v = utts[n + 1]
+                if v and v.kind == "chat" and Party(v) and v.who ~= u.who and v.t - u.tEnd <= ECHO and (v.act == "sorry" or v.act == "ownup") and v.words <= 4 and not v.picked then
+                    v.replyKept = u
+                    Pick(v, "reply")
+                end
+            end
+        end
+    end
+
     -- counts: the same thing happening to the same person
     local C = { cc = {}, ccWhat = {}, way = {}, mana = {}, forgot = {}, lines = {}, deaths = {}, firstDown = {}, landed = {},
         flee = 0, fights = 0, longest = nil, emotes = {}, said = 0 }
@@ -894,7 +1104,7 @@ function M.Read(adv)
 
     local read = { adv = adv, events = events, people = P, happened = H, utts = utts, threads = threads, counts = C, farewell = farewell,
         duration = dur, budget = budget, world = world, place = place }
-    -- 1.0.4: what friends said to each other, and the verified facts of
+    -- 1.1.0: what friends said to each other, and the verified facts of
     -- each fight (both read the run only; nothing is stored)
     read.apart = apart
     read.exchanges = ns.narratorExchanges and ns.narratorExchanges.Build(read) or {}

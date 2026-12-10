@@ -84,6 +84,8 @@ local function Gather(run, upTo, span)
                     or body:match("^%[BOSS ENGAGED%] (.-) %(") or body:match("^%[BOSS ENGAGED%] (.+)$")
                 foe = foe or f
                 local who = body:match("^%[DEATH%] (.-) fell to ") or body:match("^%[DEATH%] (.-) died")
+                -- 1.1.0: an older line may name a first name alone
+                if who and ns.RunMemberName then who = ns.RunMemberName(who, run) or who end
                 if who then table.insert(fell, 1, who) end
             end
         end
@@ -240,7 +242,9 @@ local function OnLine(run, entry)
     elseif base:match("^WIPE") then
         Want(run, "wipe", {})
     elseif base == "DEATH" then
-        Want(run, "fall", { who = body:match("^%[DEATH%] (.-) fell to ") or body:match("^%[DEATH%] (.-) died") })
+        local who = body:match("^%[DEATH%] (.-) fell to ") or body:match("^%[DEATH%] (.-) died")
+        if who and ns.RunMemberName then who = ns.RunMemberName(who, run) or who end
+        Want(run, "fall", { who = who })
     elseif base == "LEVEL" then
         local who, n = body:match("^%[LEVEL%] (.-) reached level (%d+)")
         Want(run, "level", { who = who, n = tonumber(n) })

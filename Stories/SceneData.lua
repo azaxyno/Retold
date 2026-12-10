@@ -115,6 +115,7 @@ ns.BOSS_LOOKS = {
     ["Garr"] = { 12057, 12110, "Molten Core" },
     ["Gasher"] = { 5713, 6698 },
     ["Gehennas"] = { 12259, 13030, "Molten Core" },
+    ["Geilhast"] = { 6243, 1773, "Blackfathom Deeps" },
     ["Gelihast"] = { 6243, 1773, "Blackfathom Deeps" },
     ["Gelk"] = { 13741, 9427, "Maraudon" },
     ["General Angerforge"] = { 9033, 8756, "Blackrock Depths" },

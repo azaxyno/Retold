@@ -193,7 +193,7 @@ local WHY = {
 -- 1.0 (the author): "Told freely" is a short red mark; what it means shows when
 -- the mouse is over it
 ns.TOLD_FREELY_MARK = "(!) Told freely"
-ns.TOLD_FREELY_TIP = "This telling was adjusted: some parts differ from what was recorded."
+ns.TOLD_FREELY_TIP = "Some numbers in this telling differ from what was recorded."
 function ns.StoryTrustNotes(st)
     local t = ns.StoryTrust(st)
     local out = {}
@@ -221,9 +221,11 @@ end
 -- new version only when it changed what a run records or how a book is
 -- made from it; a version that changed neither leaves it, so a recording
 -- is never called older for a number alone. 1.0.0: who finished each
--- boss, friends' level ups, the people met on how many evenings.
+-- boss, friends' level ups, the people met on how many evenings. 1.1.0
+-- (Mor, 10 Dec): where a run began and how it ended, the fight facts, the
+-- new writer and the two pages.
 -- =========================================================
-ns.FULL_DETAIL_SINCE = "1.0.1"
+ns.FULL_DETAIL_SINCE = "1.1.0"
 
 -- true and the version (nil when none was saved) for an older recording;
 -- false for a current one, a book written without a recording, the live

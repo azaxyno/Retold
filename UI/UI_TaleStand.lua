@@ -427,7 +427,7 @@ function S.Open()
     -- (the author 5 Dec: the stand gives the book, closed, with the short tale's
     -- card beside its cover; the card opens the two pages)
     if UI.OpenStoryBook then
-        UI.OpenStoryBook(st.id)
+        UI.OpenChronicle(st.id)
         if ns.MarkTaleRead then ns.MarkTaleRead(st.id) end
         S.Sync()
     elseif UI.OpenTale and UI.OpenTale(st.id) then

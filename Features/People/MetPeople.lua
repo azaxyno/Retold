@@ -147,7 +147,7 @@ end
 -- duel or craft. info (optional): unit (fills class, race, level, guild),
 -- dungeon, role. Returns the key, or nil when nothing was kept.
 function ns.RememberMet(name, how, info)
-    if not ns.Get("metRemember") then return nil end
+    if not ns.Get("metRemember") or ns.Dormant() then return nil end
     local switch = ns.MET_KINDS[how]
     if not switch or not ns.Get(switch) then return nil end
     if type(name) ~= "string" then return nil end
@@ -206,7 +206,7 @@ end
 -- a meeting by itself): "bosses" (a boss killed together) or "whole" (a
 -- whole dungeon together). Returns the key, or nil.
 function ns.AddMetFact(name, field)
-    if not ns.Get("metRemember") or (field ~= "bosses" and field ~= "whole") then return nil end
+    if not ns.Get("metRemember") or ns.Dormant() or (field ~= "bosses" and field ~= "whole") then return nil end
     if type(name) ~= "string" or name == "" then return nil end
     local key = ns.MetKey(ns.StripHonorRank(Trim(ns.StripRealm(name) or "")))
     local met = Store()
@@ -276,6 +276,7 @@ function ns.ForgetMetPeople()
     for key in pairs(met) do
         if not RetoldDB.players[key] then met[key] = nil; gone = gone + 1 end
     end
+    if ns.ForgetBondReceipts then ns.ForgetBondReceipts() end
     ns.Notify("metChanged", nil)
     return gone
 end

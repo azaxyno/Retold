@@ -116,9 +116,9 @@ do
         local adv = UI.GetSelectedAdventure()
         -- (1.0.1: a run without a book asks how to write it)
         if adv and adv.capture == "quiet" and not ns.StoryForRun(adv.id) then
-            -- (1.0.4: a run kept quiet: its book is made on a click)
+            -- (1.1.0: a run kept quiet: its book is made on a click)
             local id, why = ns.MakeQuietBook(adv.id)
-            if id and UI.OpenStoryBook then UI.OpenStoryBook(id) elseif not id then UI.SetStatus(why or "No book was made.", "error") end
+            if id and UI.OpenChronicle then UI.OpenChronicle(id) elseif not id then UI.SetStatus(why or "No book was made.", "error") end
         elseif adv and not ns.StoryForRun(adv.id) then A.CreateMenu(self, adv) else A.ReadBook(adv) end
     end)
 end
@@ -417,7 +417,7 @@ function A.RunMenu(anchor, adv, onlyDelete)
     local items = {}
     if not onlyDelete then
         if st then
-            items[#items + 1] = { text = "Read the book", fn = function() UI.OpenStoryBook(st.id) end }
+            items[#items + 1] = { text = "Read the book", fn = function() UI.OpenChronicle(st.id) end }
             items[#items + 1] = { text = st.quick and "Tell it richer with your own AI..." or "Tell it again with your own AI...",
                 fn = function() if UI.OpenTellRicher then UI.OpenTellRicher(adv) end end }
         elseif ns.BookWorthy(adv) then

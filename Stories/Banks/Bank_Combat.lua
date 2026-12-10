@@ -1,4 +1,4 @@
--- Retold - Banks/Bank_Combat.lua (1.0.4, writer overhaul phase 4)
+-- Retold - Banks/Bank_Combat.lua (1.1.0, writer overhaul phase 4)
 -- How a fight is told, for the built-in writer: the sentences of a
 -- spotlight fight and of a run of routine bosses. Data only, one table
 -- per language; picked through pen.Bank (Run-ID seed, cooldown ring).

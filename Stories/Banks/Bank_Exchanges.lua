@@ -1,4 +1,4 @@
--- Retold - Banks/Bank_Exchanges.lua (1.0.4, writer overhaul phase 4)
+-- Retold - Banks/Bank_Exchanges.lua (1.1.0, writer overhaul phase 4)
 -- How talk between friends is told when the narrator tells it in its
 -- own words, and how a chant or a line in another tongue is led in.
 -- Data only, one table per language; picked through pen.Bank (Run-ID
@@ -35,7 +35,7 @@ local enUS = {
         "{who} {a}had words{z}{topic}.", "{who} {a}did not see eye to eye{z}{topic}, and said so.", "There were {a}sharp words{z} between {who}{topic}." } },
     ["friction.pace"] = { need = { "friction", "pace" }, lines = {
         "{who} {a}had words{z} over the pace of it.", "{who} {a}had it out{z} about how fast to go.",
-        "{who} {a}fell out{z} over the pulls, and how fast to take them." } },
+        "{who} {a}fell out{z} over the fights, and how fast to take them." } },
     ["dispute"] = { need = { "intent:dispute" }, lines = {
         "{who} {a}argued{z}{topic}.", "{who} {a}fell to arguing{z}{topic}.", "It came to {a}an argument{z} between {who}{topic}." } },
     -- where it fell
@@ -46,7 +46,11 @@ local enUS = {
 
     -- other talk, one plain sentence
     ["strategy"] = { need = { "intent:strategy" }, lines = {
-        "{who} {a}talked over{z} how to go about the fighting.", "{who} {a}put their heads together{z} over the pulls.", "There was {a}talk of how to fight{z}, between {who}." } },
+        "{who} {a}talked over{z} how to go about the fighting.", "{who} {a}put their heads together{z} over the fights ahead.", "There was {a}talk of how to fight{z}, between {who}." } },
+    -- (phase 6: a warning given just before a lord's fight)
+    ["strategy.before:boss"] = { need = { "intent:strategy", "before:boss" }, lines = {
+        "{who} {a}went over{z} what to watch for in the fight ahead.", "Before the next fight {who} {a}talked through{z} what to look out for.",
+        "{who} {a}had a word{z} about the fight that was coming, and what to keep clear of." } },
     ["strategy.after:wipe"] = { need = { "intent:strategy", "after:wipe" }, lines = {
         "After the fall {who} {a}talked over{z} how to do it better.", "On their feet again, {who} {a}went over{z} how to take it this time." } },
     ["route_debate"] = { need = { "intent:route_debate" }, lines = {
@@ -67,6 +71,22 @@ local enUS = {
         "{who} {a}talked{z} for a while.", "{who} {a}talked it over{z}.", "There was {a}some talk{z} between {who}." } },
     ["discussion.after:wipe"] = { need = { "intent:discussion", "after:wipe" }, lines = {
         "After the fall {who} {a}talked it over{z}.", "On their feet again, {who} {a}talked over{z} what had happened." } },
+
+    -- (1.1.0) what one voice kept doing through the run: who it was and
+    -- what they kept doing, never a number
+    ["voice.leading"] = { need = { "voice:leading" }, lines = {
+        "{S} gave most of the orders, and the rest of them followed.", "It was {S} who called the shots, again and again.",
+        "{S} did the calling through the run, and the party went as it was called." } },
+    ["voice.lost"] = { need = { "voice:lost" }, lines = {
+        "{S} had to ask the way more than once.", "More than once {S} lost the way, and asked it again." } },
+    ["voice.hurrying"] = { need = { "voice:hurrying" }, lines = {
+        "{S} kept pressing the others to go faster.", "{S} wanted it quicker, and said so more than once." } },
+    ["voice.mana"] = { need = { "voice:mana" }, lines = {
+        "{S} ran short of mana more than once, and said so.", "More than once {S} had to call for a pause to drink." } },
+    -- (1.1.0) the player's own way back after a wipe, from the places the recorder logged
+    ["wayback"] = { need = { "wayback" }, lines = {
+        "{S} went back the long way round, by {place}.", "{S} walked the long way back, by {place}.",
+        "The way back for {S} led round by {place}." } },
 
     -- a chant or a battle cry: the lead of the quote
     ["cheer"] = { need = { "cheer" }, lines = {

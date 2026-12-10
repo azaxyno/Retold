@@ -11,8 +11,8 @@ local UI = ns.UI
 -- which adventure it goes with (by its Run ID). Problems are said in plain
 -- words. A friend's share code is recognised and goes to the Gifts shelf.
 -- With a recording behind it the story is held against it
--- (ns.StoryStrays, Stories/StoryTrust.lua): a telling that strays too far
--- from what was recorded lists what is not in the recording and asks
+-- (ns.StoryStrays, Stories/StoryTrust.lua): a telling whose numbers or
+-- whole-run claims differ from what was recorded lists them and asks
 -- "Keep it, marked" (ns.MarkToldFreely) or "Don't import". Nothing is saved
 -- until a link is clicked; Escape and closing never save.
 --
@@ -37,10 +37,6 @@ UI.AllRuns = AllRuns
 
 local function Plain(s) return ns.StripColors(tostring(s or "")) end
 
--- what each kind of stray is called on the page
--- (1.0: each stray in plain words: what the AI added that the recording
--- doesn't hold)
-local STRAY_WORD = { name = "not there", boss = "a boss nobody fought", item = "an item nobody found", quote = "never said" }
 UI.STRAY_SHOWN = 4   -- strays named on the page; the rest are "and N more"
 
 -- The first lines of the story's first chapter, for the check's quote
@@ -207,18 +203,10 @@ function UI.StoryPaste(parent, width, boxH)
         local out = {}
         for i, s in ipairs(list) do
             if i > UI.STRAY_SHOWN then break end
-            local t = Plain(type(s) == "table" and s.text or s)
-            if #t > 48 then t = t:sub(1, 45) .. "..." end
-            local kind = type(s) == "table" and s.kind
-            -- a count: "Quests: 3, recorded 1" reads "3 quests (the recording has 1)"
-            local label, said, real = t:match("^(.-): (.-), recorded (.+)$")
-            if kind == "count" and label then
-                out[#out + 1] = said .. " " .. label:lower() .. " (the recording has " .. real .. ")"
-            elseif kind == "quote" then
-                out[#out + 1] = "\"" .. t .. "\" (" .. STRAY_WORD.quote .. ")"
-            else
-                out[#out + 1] = STRAY_WORD[kind] and (t .. " (" .. STRAY_WORD[kind] .. ")") or t
-            end
+            -- (each fact in the same words as the book's hover)
+            local t = Plain(ns.StrayWords and ns.StrayWords(s) or (type(s) == "table" and s.text or s))
+            if #t > 64 then t = t:sub(1, 61) .. "..." end
+            out[#out + 1] = t
         end
         local more = #list - #out
         return table.concat(out, ", ") .. (more > 0 and (" and " .. more .. " more") or "")
@@ -258,7 +246,7 @@ function UI.StoryPaste(parent, width, boxH)
             if #title > 40 then title = title:sub(1, 37) .. "..." end
             head = "|cff8a2a1a" .. title .. "|r  |cff7a624a" .. table.concat(parts, ", ") .. "|r"
             if r.free then
-                line = "|cffb3140f" .. ns.TOLD_FREELY_MARK .. ":|r |cff4b3424some parts were adjusted and differ from the recording:|r |cff8a2a1a" .. Names(r.strays) ..
+                line = "|cffb3140f" .. ns.TOLD_FREELY_MARK .. ":|r |cff4b3424this book differs from the recording:|r |cff8a2a1a" .. Names(r.strays) ..
                     ".|r\n|cff4b3424Keep it with a red \"Told freely\" mark on the book, or don't import it.|r"
             elseif #r.problems > 0 then
                 line = "|cff8a2a1a" .. r.problems[1] .. "|r"
@@ -464,7 +452,7 @@ function imp.OpenRunMenu(anchor)
         items[#items + 1] = { text = Plain(adv.title or adv.zone or "Adventure") .. ", " .. tostring(adv.startDate or ""):sub(1, 10) .. has,
             fn = function() imp.frame.targetAdvId = id; imp.ShowFor(); imp.p.Check() end }
     end
-    UI.OpenMenu(anchor, items, { width = 300 })
+    UI.OpenMenu(anchor, items, { width = 400 })
     if UI.menu and UI.menu.Raise then UI.menu:Raise() end
 end
 

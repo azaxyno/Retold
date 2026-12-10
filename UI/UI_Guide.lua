@@ -2,32 +2,15 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- THE GUIDE AND THE HINTS (0.8.0, part 7, the first visit).
+-- THE TOUR AND THE HINTS. (1.1.0: the welcome left for UI_Welcome.lua.)
 --
--- The guide: a small note of paper with one gold arrow walks five steps,
--- only the basics (0.8.3, the author, 3 Dec: short and to the point):
--- record an adventure (the quill), make the book (it opens the Journal),
--- the Library (the bookcase), read a book (it opens the example book) and
--- Companions (it opens them). The author, 3 Dec, after a try: the guide
--- shows the Journal and a book open, not only an arrow at them. The first
--- two carry a small example of the note the game really shows then
--- (UI.note.Sample, the same words as the real one). An example book, a
--- dungeon tale with your own character in it, stands on the top board
--- while it runs and is never saved (Stories/FirstVisit.lua); while it is
--- open the note stands beside it and says who is on its first page.
---   It starts by itself after the very first signing of the letter, and
---   once more at most if it was put off. "Skip" and "Done" end
---   it for the whole account (0.8.3: the one way out on the note; no
---   "Later" beside it). Escape, a fight or closing the window put it
---   away, and nothing of it is left behind.
---   "Show the guide again": Options > About.
+-- The tour (1.0): a letter's "Show me" walks one small note with a gold
+-- arrow through the things it names (G.Tour(steps), UI_News.lua).
 --
 -- The hints: one line at the foot of the page it belongs to, until the
 -- player has done what it speaks of.
 --
--- The note's paper, inks and arrow: the theme's `sheet`.
---   UI.StartGuide(again)   again = the player asked for it
---   UI.OfferGuide()        after the first signing
+-- The notes' paper, inks and arrow: the theme's `sheet`.
 -- =========================================================
 local R = UI.room
 local T = UI.ROOM_THEME
@@ -70,7 +53,7 @@ note.next:SetPoint("BOTTOMLEFT", 10, 10)
 note.skip = UI.CreateSleekButton(note, 52, 22, "Skip", "danger")
 note.skip:SetPoint("BOTTOMRIGHT", -10, 10)
 note.skip.tipTitle = "|cffffd100Skip|r"
-note.skip.tipText = "Ends the guide for good. Options (the brass key) > About shows it again."
+note.skip.tipText = "Ends the tour. The What's new page shows it again."
 
 local arrow = CreateFrame("Frame", nil, UI.frame)
 arrow:SetFrameLevel(base + 121)
@@ -114,50 +97,10 @@ local function Bob(on)
 end
 
 -- =========================================================
--- The five steps. section: the page the step opens (BOOK is the study).
--- target(): the frame the arrow points at, or nil (then the note waits at
--- the foot of the window). where: the note stands ABOVE, BELOW or RIGHT of
--- its target. open(): what the step opens in the study (the example book).
+-- The example book on the shelf
 -- =========================================================
 
-local function ExampleSpine()
-    local S = UI.shelf
-    for _, b in ipairs((S and S.spines) or {}) do
-        if b:IsShown() and b.open and b.open.id == ns.EXAMPLE_ID then return b end
-    end
-    return nil
-end
-
--- Example of the note shown when an adventure becomes a book by itself
--- (Stories/BookOffer.lua; ns.DUNGEON_ASK and ns.BOOK_ASK stay for opt-in asking)
-local function BookWrittenExample()
-    return { kind = "bookWritten",
-        say = "|cffeceff1Wailing Caverns|r earned its binding, and now stands on your shelf.",
-        buttons = { { label = "Open it" }, { label = "Forget", notNow = true } } }
-end
-
-local STEPS = {
-    { section = "BOOK", where = "ABOVE", target = function() return UI.quill end, title = "Record an adventure",
-      text = "Dungeons and longer adventures with a party are kept quietly in the background. Click the quill any time to start a solo tale by hand (Options > Recording can ask first). When a run ends, a short note lets you open or forget the book:",
-      example = BookWrittenExample },
-    { section = "ADVENTURES", title = "Make the book",
-      text = "This is the Journal, the open ledger: every adventure you keep lives here, and worthy runs bind themselves into books on your shelf with a note to Open it, Tell it richer, or Forget:",
-      example = BookWrittenExample },
-    -- (0.8.3 test: above the bookcase there is no room, and below it the
-    -- note covered the unfinished books: it stands beside the bookcase)
-    { section = "BOOK", where = "RIGHT", target = function() return UI.shelf and UI.shelf.caseBtn end, title = "The Library",
-      text = "Your books stand in the bookcase. Click it to see them all, shelved by place." },
-    { section = "BOOK", where = "BELOW", inset = 0.4, target = ExampleSpine, title = "Read a book",
-      text = "Click a book to open it. This one is an example: it leaves when the guide ends.",
-      open = function() G.OpenExample() end },
-    { section = "PLAYERS", title = "Companions",
-      text = "These are your Companions, the people you travel with. What you note about them comes back in your books." },
-}
--- While the example book is open, the note stands beside it with this
-G.BESIDE_BOOK = { title = "Read a book",
-    text = "Your books open like this one, an example that leaves when the guide ends. On its first page you stand in the middle with your party: in colour the friends the game saw up close, in plain ink the ones it did not." }
-G.STEPS = STEPS
-G.steps = STEPS   -- the steps being walked (1.0: or a letter's own, G.Tour)
+G.steps = {}   -- the steps being walked (a letter's own, G.Tour)
 
 local function BookOpen()
     local K = UI.book
@@ -243,36 +186,7 @@ function G.Place(force)
     Bob(true)
 end
 
--- Takes the example book off its shelf and opens it at its first page
--- (the party scene), as a click on it would
-function G.OpenExample()
-    local spine = ExampleSpine()
-    if spine and UI.motion and UI.motion.Dust then pcall(UI.motion.Dust, spine) end
-    local B = UI.storyBook
-    if B and B.OpenBook then
-        B.OpenBook({ kind = "story", id = ns.EXAMPLE_ID })
-    elseif UI.OpenStoryBook then
-        UI.OpenStoryBook(ns.EXAMPLE_ID)
-    end
-    -- past the cover, once it is on the desk
-    local function Past()
-        local K = UI.book
-        local open = ns.state.bookOpen
-        if G.active and K and K.state == "FRONT" and K.OpenCover and open and open.id == ns.EXAMPLE_ID then
-            pcall(K.OpenCover, "FRONT")
-        end
-    end
-    if C_Timer and C_Timer.After then C_Timer.After(0.9, Past) else Past() end
-    ns.SelfCheckSeen("guide", "example book opened by the guide")
-end
-
--- The example book is the open one
-local function ExampleOpen()
-    local open = ns.state.bookOpen
-    return BookOpen() and open and open.id == ns.EXAMPLE_ID or false
-end
-
--- Writes a step (or the words beside the book) on the note and sizes it
+-- Writes a step on the note and sizes it
 function G.Fill(c)
     note.title:SetText(UI.HeadText(c.title))
     note.body:SetText(R.Ink(type(c.text) == "function" and c.text() or c.text))
@@ -288,44 +202,22 @@ function G.Fill(c)
     note:SetHeight(32 + math.max(24, h) + extra + 44)
 end
 
--- 0.8.3 (the author): while the example book is open, the note stands
--- beside it, at the window's lower right, and says who is on its first
--- page; closing the book brings the step back
-function G.Beside()
-    G.placedOn = "beside"
-    G.Fill(G.BESIDE_BOOK)
-    Bob(false)
-    arrow:Hide()
-    local K = UI.book
-    local over = K and K.frame and (K.frame:GetFrameLevel() or 0) + 60 or 0
-    note:SetFrameLevel(math.max(base + 120, over))
-    note:ClearAllPoints()
-    note:SetPoint("BOTTOMRIGHT", UI.frame, "BOTTOMRIGHT", -18, 40)
-    note:Show()
-    ns.SelfCheckSeen("guide", "party note beside the example book")
-end
-
--- While the guide runs, a quiet look four times a second keeps the note
--- by its target (a list that was redrawn, a resized window). An open book
--- has the window to itself: the note waits until it is closed (the
--- example book keeps it beside it).
+-- =========================================================
+-- Keeping the notes where they belong
+-- =========================================================
+-- While a note shows, a quiet look four times a second keeps it by its
+-- target (a list that was redrawn, a resized window). An open book has
+-- the window to itself: the note waits until it is closed.
 function G.Follow()
     if not G.active then return end
     if BookOpen() then
-        if ExampleOpen() then
-            if G.placedOn ~= "beside" then G.Beside() end
-        elseif note:IsShown() then
+        if note:IsShown() then
             Bob(false)
             arrow:Hide()
             note:Hide()
             G.placedOn = false
         end
         return
-    end
-    if G.placedOn == "beside" then
-        note:SetFrameLevel(base + 120)
-        G.Fill(G.steps[G.step])
-        G.placedOn = false
     end
     if not note:IsShown() then
         note:Show()
@@ -370,7 +262,8 @@ function G.Go(n)
     if step.open then step.open() end
 end
 
--- how: "done", "skipped", or "later" (put away: nothing is written)
+-- how: "done" or "skipped"; "later" (put away by Escape, a fight or
+-- closing the window). Nothing of it is saved.
 function G.End(how)
     if not G.active then return end
     G.active = false
@@ -380,66 +273,27 @@ function G.End(how)
     note:Hide()
     G.placedOn = nil
     if R.SetLeafFoot then R.SetLeafFoot(0) end
-    -- the example book goes back on its shelf, and then away
-    local open = ns.state.bookOpen
-    if UI.ShelveBook and BookOpen() and open and open.id == ns.EXAMPLE_ID then pcall(UI.ShelveBook) end
-    ns.ShowExample(false)
     -- (Done on the last page: back to the study, where it all began)
     if how == "done" and UI.frame:IsShown() and ns.state.section ~= "BOOK" then UI.ShowSection("BOOK") end
-    -- (a letter's tour is not the guide: it leaves the guide as it was)
-    if (how == "done" or how == "skipped") and not G.tour then
-        ns.GuideEnd(how)
-        -- (1.0: a letter for everyone waits for the first visit's guide,
-        -- then comes right after it)
-        if UI.ShowNews and C_Timer and C_Timer.After then
-            C_Timer.After(0.5, function()
-                if UI.frame:IsShown() and not G.active and ns.WhatsNewToShow() then UI.ShowNews(false) end
-            end)
-        end
-    end
-    if G.tour then ns.Debug("ui", "1.0 tour " .. tostring(how)) end
-    G.tour, G.steps = nil, STEPS
-    G.ShowHint(ns.state.section)
+    ns.Debug("ui", "1.0 tour " .. tostring(how))
+    G.tour, G.steps = nil, {}
+    if UI.frame:IsShown() then G.ShowHint(ns.state.section) end
     return true
 end
 
 note.next:SetScript("OnClick", function() G.Go(G.step + 1) end)
 note.skip:SetScript("OnClick", function() G.End("skipped") end)
 
--- again: the player asked for it (it is not counted as an offer, and it
--- never makes the guide come back by itself)
-function UI.StartGuide(again)
-    if G.active then return true end
-    if InCombatLockdown and InCombatLockdown() then
-        if again then print("|cffffd100Retold|r The guide waits until you leave combat. Ask for it again then.") end
-        return false
-    end
-    if UI.setup and UI.setup.frame:IsShown() then return false end
-    if not again then ns.GuideOffered() end
-    G.steps, G.tour = STEPS, nil
-    G.auto = not again
-    G.asked = true
-    G.active = true
-    G.ShowHint(ns.state.section)   -- (the tip leaves: one helper at a time)
-    ns.ShowExample(true)
-    if UI.news and UI.news:IsShown() then UI.news:Hide() end
-    if not UI.frame:IsShown() then Retold_Open("", "BOOK") end
-    G.Go(1)
-    return true
-end
-
--- 1.0 (O3): a letter's "Show me": one step per new thing it names (a
--- list of steps like STEPS). No example book; it never counts as the
--- guide, and Escape, a fight or closing put it away like the guide.
+-- 1.0 (O3): a letter's "Show me": one step per new thing it names. No
+-- example book; Escape, a fight or closing put it away.
 function G.Tour(steps)
     if G.active or type(steps) ~= "table" or #steps == 0 then return false end
     if InCombatLockdown and InCombatLockdown() then
         print("|cffffd100Retold|r The tour waits until you leave combat.")
         return false
     end
-    if UI.setup and UI.setup.frame:IsShown() then return false end
+    if (UI.setup and UI.setup.frame:IsShown()) or (UI.welcome and UI.welcome.active) then return false end
     G.steps, G.tour = steps, true
-    G.asked = true
     G.active = true
     G.ShowHint(ns.state.section)
     if UI.news and UI.news:IsShown() then UI.news:Hide() end
@@ -449,30 +303,7 @@ function G.Tour(steps)
     return true
 end
 
--- After the very first signing of the letter
-function UI.OfferGuide()
-    if ns.GuideState() ~= "new" then return false end
-    if UI.StartGuide(false) then return true end
-    -- it could not start now (a fight): that was its first offer, and it
-    -- comes once more the next time the window opens
-    ns.GuideOffered()
-    return false
-end
-
--- Put off once: it comes back the first time the window opens in a
--- later session
-UI.frame:HookScript("OnShow", function()
-    if G.asked or G.active or ns.GuideState() ~= "later" then return end
-    if UI.setup and UI.setup.Pending() then return end
-    -- (the What's new page comes first; the guide waits for the next time)
-    if ns.WhatsNewToShow() then return end
-    G.asked = true
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0.3, function() if UI.frame:IsShown() then UI.StartGuide(false) end end)
-    end
-end)
-
--- Escape, a fight and closing the window put the guide away
+-- Escape, a fight and closing the window put the tour away
 -- (an open book closes first: Escape is then the book's own step back)
 UI.OnEscape(function()
     if G.active and not BookOpen() then
@@ -505,7 +336,7 @@ G.HINTS = HINTS
 function G.HintFor(section)
     -- 0.8.1: one helper at a time: no tip while the guide runs or a book
     -- is open (the book has the window to itself)
-    if G.active or (UI.setup and UI.setup.Pending()) then return nil end
+    if G.active or (UI.setup and UI.setup.Pending()) or (UI.welcome and UI.welcome.active) then return nil end
     if section == "BOOK" and BookOpen() then return nil end
     for _, h in ipairs(HINTS) do
         if h.section == section and ns.HintWanted(h.key) then

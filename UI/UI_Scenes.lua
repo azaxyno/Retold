@@ -16,6 +16,33 @@ local ClassRGB, ClearSlotModel, FIG_ASPECT, FitModel, Hex, MEDIA, NearUnit, NewS
 local Scene = {}
 Scene.__index = Scene
 
+-- 1.1.0 (seen in game: the party figures were missing when a book opened
+-- straight at its pages, from the tale, a memory or the welcome, and came
+-- back once a page was turned). Those pages are drawn in the same moment
+-- the book starts to fade in from fully clear, so the figures' models
+-- were set and placed while nothing of the page could be seen, and the
+-- game then drew them empty. A scene now draws its ink figures at once
+-- and sets the models only once the page is fully seen, as a turned page
+-- is (Scene:WaitStep); a page that dims while its models are being
+-- placed has them placed again once it is back (Scene:WatchStep).
+-- How much of a frame can be seen: 0 hidden or clear, 1 fully seen
+local function SeenAlpha(f)
+    if not (f and f.IsVisible and f:IsVisible()) then return 0 end
+    if f.GetEffectiveAlpha then
+        local ok, a = pcall(f.GetEffectiveAlpha, f)
+        if ok and type(a) == "number" then return a end
+    end
+    local a, p, n = 1, f, 0
+    while p and p ~= UIParent and n < 30 do
+        local ok, v = pcall(p.GetAlpha, p)
+        if ok and type(v) == "number" then a = a * v end
+        local okP, q = pcall(p.GetParent, p)
+        p = okP and type(q) == "table" and q or nil
+        n = n + 1
+    end
+    return a
+end
+
 -- parent: the frame it lives in. 0.6.7: the mouse wheel always zooms over
 -- the scene. opts.spread: the figures stand side by side, none behind
 -- another (the big window). opts.onBig: Enlarge, and a click on the scene.
@@ -121,6 +148,8 @@ function UI.CreateStoryScene(parent, opts)
     end)
     f:SetScript("OnUpdate", function(_, elapsed)
         if self.fade then self:FadeStep(elapsed) end
+        if self.wait then self:WaitStep(elapsed) end
+        if self.watch then self:WatchStep(elapsed) end
         if self.theme and ns.Get("bookMotion") then
             self.driftT = (self.driftT or 0) + (elapsed or 0)
             self.driftWait = (self.driftWait or 0) + (elapsed or 0)
@@ -137,9 +166,16 @@ function UI.CreateStoryScene(parent, opts)
         self.panX, self.panY = d.px + dx, d.py + dy
         self:Layout()
     end)
-    f:SetScript("OnHide", function() self:Release() end)
+    f:SetScript("OnHide", function()
+        self.wait, self.watch, self.placeNo = nil, nil, 0
+        self.proofTurn = (self.proofTurn or 0) + 1
+        self:Release()
+    end)
     f:SetScript("OnSizeChanged", function() self:Layout() self:Drift(self.driftT) end)
-    f:SetScript("OnShow", function() if self.story then self:Refresh() end end)
+    f:SetScript("OnShow", function()
+        self.placeNo = 0
+        if self.story then self:Refresh() end
+    end)
     return self
 end
 
@@ -334,12 +370,126 @@ function Scene:FadeStep(elapsed)
     if a >= 1 then self.fade = nil self.revealed = true end
 end
 
--- Fills the slots for the current view (who is Real, who is a shadow)
-function Scene:Refresh()
+-- 1.1.0: waits, a frame at a time, until the scene is fully seen, then
+-- sets the models. Never in the moment it was asked (a fade may begin
+-- right after), and never more than 3 seconds (then it is noted).
+function Scene:WaitStep(elapsed)
+    local w = self.wait
+    local a = SeenAlpha(self.frame)
+    w.frames = w.frames + 1
+    w.t = w.t + (elapsed or 0)
+    w.low = math.min(w.low, a)
+    local steady = w.lastA ~= nil and math.abs(a - w.lastA) < 0.01
+    w.lastA = a
+    if w.frames < 2 then return end
+    local ready = a >= 0.99 or (steady and a >= 0.5 and w.t >= 0.5) or w.t >= 3
+    if not ready then return end
+    self.wait = nil
+    w.at = a
+    self.waited = w
+    self:Refresh("place")
+end
+
+-- 1.1.0: while the models are being placed (a few seconds), a page that
+-- dims to under half and comes back has them placed again, once
+function Scene:WatchStep(elapsed)
+    local w = self.watch
+    w.t = w.t + (elapsed or 0)
+    local a = SeenAlpha(self.frame)
+    if a < 0.5 then w.dipped = math.min(w.dipped or 1, a) end
+    if w.dipped and a >= 0.99 then
+        self.watch = nil
+        if (self.redoLeft or 0) > 0 then
+            self.redoLeft = self.redoLeft - 1
+            ns.Debug("ui", string.format("party figures: the page dimmed to %.2f while they were placed, so they are placed again", w.dipped))
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("party figures redo", string.format("dimmed to %.2f", w.dipped)) end
+            self:Refresh("redo")
+        end
+        return
+    end
+    if w.t > 4 and not w.dipped then self.watch = nil end
+end
+
+-- 1.1.0: the models are set; the scene is watched for a few seconds and
+-- what the game shows is written to the debug log 2.5 seconds later
+function Scene:Placed()
+    local n = 0
+    for i = 1, #(self.members or {}) do
+        local s = self.slots[i]
+        if s and s.model and s.model:IsShown() then n = n + 1 end
+    end
+    if self.bossSlot and self.bossSlot.bossModel and self.bossSlot.bossModel:IsShown() then n = n + 1 end
+    self.watch = n > 0 and { t = 0 } or nil
+    self.proofTurn = (self.proofTurn or 0) + 1
+    local turn = self.proofTurn
+    if C_Timer and C_Timer.After then
+        C_Timer.After(2.5, function() if self.proofTurn == turn then self:Proof() end end)
+    end
+end
+
+-- 1.1.0 (in-game proof): one line per figure of what the game really
+-- shows (how it is drawn, model shown and visible, how clear, loaded or
+-- not, size and place on the screen, the ink figure under it), on the
+-- first open and after a page turn, and one self-check line per scene
+-- (one line per figure for the first 40 scenes of a session, then only
+-- the scene's own line, so the log stays short)
+local proofs = 0
+function Scene:Proof()
+    if not (self.frame:IsVisible() and self.members) then return end
+    proofs = proofs + 1
+    local each = proofs <= 40
+    local which = self.placeWhy or "?"
+    local w = self.waited
+    local waited = w and string.format("waited %.2fs, lowest %.2f", w.t or 0, w.low or 1) or "no wait"
+    local models, seen, loaded = 0, 0, 0
+    local function N(v) return math.floor((tonumber(v) or -1) + 0.5) end
+    local count = #self.members
+    for i = 1, count do
+        local s = self.slots[i]
+        local m = s and s.model
+        if m and m:IsShown() then
+            models = models + 1
+            local a = SeenAlpha(m)
+            local state = F.ModelState and F.ModelState(s) or "?"
+            if a >= 0.99 then seen = seen + 1 end
+            if state:find("^loaded") or state:find("^box %d") then loaded = loaded + 1 end
+            local okA, own = pcall(m.GetAlpha, m)
+            if each then ns.Debug("ui", string.format("party figure %d of %d (%s): %s model shown, visible %s, alpha %.2f (own %.2f), %s, %dx%d at %d,%d, ink figure %s",
+                i, count, which, tostring(s.figPath or "?"), tostring(m:IsVisible()), a, okA and tonumber(own) or -1, state,
+                N(m:GetWidth()), N(m:GetHeight()), N(m:GetLeft()), N(m:GetBottom()), s.shadow:IsShown() and "showing" or "hidden")) end
+        elseif s and each then
+            ns.Debug("ui", string.format("party figure %d of %d (%s): ink drawing only, %s", i, count, which,
+                (s:IsVisible() and s.shadow:IsShown()) and "shown" or "NOT shown"))
+        end
+    end
+    ns.Debug("ui", string.format("party figures (%s): %d of %d models fully seen, %d loaded, %s", which, seen, models, loaded, waited))
+    if ns.SelfCheckSeen then
+        ns.SelfCheckSeen("party figures", string.format("%s: %d/%d seen, %d loaded, %s", which, seen, models, loaded, waited))
+    end
+end
+
+-- Fills the slots for the current view (who is Real, who is a shadow).
+-- 1.1.0: asked from outside, it draws the ink figures at once and the
+-- models once the scene is fully seen (mode "place", from WaitStep);
+-- "redo" is the second placing after the page dimmed (WatchStep).
+function Scene:Refresh(mode)
     local st = self.story
     if not st then return end
     self:Release()
     self.fade, self.revealed = nil, nil
+    local hold = mode ~= "place"
+    self.proofTurn = (self.proofTurn or 0) + 1
+    if hold then
+        if mode ~= "redo" then self.redoLeft = 1 end
+        self.watch = nil
+        self.redoing = mode == "redo"
+        self.wait = { t = 0, frames = 0, low = SeenAlpha(self.frame) }
+    else
+        self.placeNo = (self.placeNo or 0) + 1
+        self.placeWhy = (self.redoing and "redone after the page dimmed")
+            or (self.placeNo == 1 and "first open") or "after a page turn"
+        self.redoing = nil
+    end
     local views = self:Views()
     if self.view > #views then self.view = 1 end
     local v = views[self.view]
@@ -372,8 +522,8 @@ function Scene:Refresh()
         local unit = units[i]
         local key = tostring((ns.ShadowTexture(p.race, p.sex))):match("([%w_]+)%.png$")
         s.fitTop = SHADOW_TOP[key or ""] or SHADOW_TOP.unknown
-        local real = unit and ShowReal(s, unit, (m.isYou and st.gear) or (not m.isYou and p.gear) or nil)
-        local stand = not real and likeAll and ShowStandIn(s, p)
+        local real = not hold and unit and ShowReal(s, unit, (m.isYou and st.gear) or (not m.isYou and p.gear) or nil)
+        local stand = not hold and not real and likeAll and ShowStandIn(s, p)
         -- part 7: the race shadow stands there until the model is placed
         -- (Scene:Reveal hides it), so a figure is never just a glow
         local tex, unknown = ns.ShadowTexture(p.race, p.sex)
@@ -412,7 +562,19 @@ function Scene:Refresh()
         s.name:SetShadowOffset(self.page and 0 or 1, self.page and 0 or -1)
         if self.page and UI.book and UI.book.Inked then s.name:SetText(UI.book.Inked(s.name:GetText())) end
         ClearSlotModel(s)
-        ShowBoss(s, v.boss, st, v.pose)
+        if hold then
+            -- (until the scene is fully seen: the boss's ink shape)
+            if s.bossModel then s.bossModel:Hide() end
+            s.icon:SetTexture(UI.BookArt("bossInk"))
+            s.icon:SetTexCoord(0, 1, 0, 1)
+            s.icon:SetVertexColor(0.20, 0.12, 0.08, 0.85)
+            s.icon:ClearAllPoints()
+            s.icon:SetAllPoints(s)
+            s.icon:Show()
+            s.tipTitle, s.tipText = "|cffdc143c" .. v.boss .. "|r", "Boss"
+        else
+            ShowBoss(s, v.boss, st, v.pose)
+        end
         s.tipText = s.tipText .. "\n|cff8f9ba8Click for what it dropped.|r"
         s.onClick = function(slot) UI.OpenFigure(st, { name = v.boss }, false, true) end
         s:Show()
@@ -434,6 +596,7 @@ function Scene:Refresh()
     local multi = #views > 1
     if multi then self.prev:Show(); self.next:Show() else self.prev:Hide(); self.next:Hide() end
     self:Layout()
+    if not hold then self:Placed() end
 end
 
 -- Positions the figures for the frame's size, zoom and camera.

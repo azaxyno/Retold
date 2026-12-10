@@ -22,7 +22,7 @@ local function Later(sec, fn)
     if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
 end
 
--- 1.0.4: the decision about a run (judged, kept or quiet, its counters and
+-- 1.1.0: the decision about a run (judged, kept or quiet, its counters and
 -- audit line) is made the moment it ends; only the note on screen waits
 local NOTE_DELAY = 4
 
@@ -84,6 +84,9 @@ end
 
 -- "Make it a book now?" (true when asked)
 function ns.OfferBook(run)
+    -- 1.1.0: a book is never asked for: worthy runs become books by themselves
+    -- (autoBook) and the rest wait in the Journal
+    do return false end
     if not ns.Get("quickBookAsk") or not Bookable(run) then return false end
     local title = Title(run)
     Later(NOTE_DELAY, function()
@@ -108,7 +111,7 @@ local function DungeonMapKey(run)
     return tostring(run.instanceID or run.instanceName or run.zone or "")
 end
 
--- 1.0.4: who may speak in a run's count: you and the people recorded with
+-- 1.1.0: who may speak in a run's count: you and the people recorded with
 -- you. Chat from anyone else (a city's /say, a stranger's emote) is not
 -- the party's.
 local function PartySpeakers(run)
@@ -226,15 +229,18 @@ function ns.BuildCaptureAuditText()
     return table.concat(lines, "\n")
 end
 
+-- 1.1.0: on a repeat (inside the day) a rare (blue) drop alone no longer
+-- makes a book: only an epic or a set piece does (ns.DungeonPrize, asked
+-- before this). Wipes, deaths, a close call, levels and party talk stay.
 local function IsDramaticDungeon(run)
     if (tonumber(run.wipes) or 0) >= 1 then return true end
     if (tonumber(run.deaths) or 0) >= 2 then return true end
     if run.closest ~= nil then return true end
-    local rareLoot, levels, clutch, chat = CountRunSignals(run)
-    return rareLoot >= 1 or levels >= 1 or clutch >= 1 or chat >= 4
+    local _, levels, clutch, chat = CountRunSignals(run)
+    return levels >= 1 or clutch >= 1 or chat >= 4
 end
 
--- 1.0.4: the party gate. One table, so calibrating it is one place (and
+-- 1.1.0: the party gate. One table, so calibrating it is one place (and
 -- Dev/CAPTURE_AUDIT.md says how). Time together is the run's length minus
 -- the warm-up, the minutes you were away from the keyboard and the minutes
 -- a friend was apart from you.
@@ -346,8 +352,13 @@ end
 function ns.AutoDungeonWorthSaving(run, now)
     if type(run) ~= "table" or run.kind ~= "dungeon" or not Bookable(run) then return false, "empty" end
     local db = RetoldDB
-    -- 1.0.4: a peek is not a book: a boss kill, a wipe or ten minutes inside
+    -- 1.1.0: a peek is not a book: a boss kill, a wipe or ten minutes inside
     local inside = (tonumber(ns.GetRunDuration(run)) or 0) - (tonumber(run.afkSecs) or 0)
+    -- a run that switched in from the road counts only the time since it
+    -- stepped in (the party's minutes outside are not time inside)
+    if tonumber(run.switchedAt) and tonumber(run.startTime) then
+        inside = inside - math.max(0, run.switchedAt - run.startTime)
+    end
     if #(type(run.bossKills) == "table" and run.bossKills or {}) == 0
         and (tonumber(run.wipes) or 0) == 0 and inside < 600 then
         return false, "door_peek"
@@ -358,11 +369,19 @@ function ns.AutoDungeonWorthSaving(run, now)
     local mapKey = DungeonMapKey(run)
     local byMap = db and type(db.lastDungeonSaveByMap) == "table" and db.lastDungeonSaveByMap or nil
     local last = byMap and tonumber(byMap[mapKey]) or nil
-    -- 1.0.4: the visit that was saved is never its own repeat
+    -- 1.1.0: the visit that was saved is never its own repeat
     local byRun = db and type(db.lastDungeonRunByMap) == "table" and db.lastDungeonRunByMap or nil
     if last and byRun and byRun[mapKey] ~= nil and byRun[mapKey] == run.id then last = nil end
     local t = tonumber(now) or time()
     if last and (t - last) >= 0 and (t - last) <= REPEAT_WINDOW then
+        -- 1.1.0 (Features/Repeats): a new crew is a new story, and an epic
+        -- or a set piece for you or a friend makes the book by itself
+        if ns.DungeonNewCrew and ns.DungeonNewCrew(run, byRun and byRun[mapKey]) then return true, "repeat_new_crew" end
+        local prize = ns.DungeonPrize and ns.DungeonPrize(run)
+        if prize then
+            run.prize = prize
+            return true, "repeat_prize"
+        end
         if IsDramaticDungeon(run) then return true, "repeat_dramatic" end
         return false, "repeat_quiet"
     end
@@ -440,7 +459,7 @@ end
 
 -- a dungeon book was saved: the honeymoon and repeat counters move
 local function CountDungeonSave(run)
-    -- (1.0.4: a simulated run, /retold simdungeon, never uses up the first
+    -- (1.1.0: a simulated run, /retold simdungeon, never uses up the first
     -- two dungeons or sets a dungeon's last save)
     if run.kind ~= "dungeon" or run.isSimulated or type(RetoldDB) ~= "table" then return end
     RetoldDB.totalAutoSavedDungeons = (tonumber(RetoldDB.totalAutoSavedDungeons) or 0) + 1
@@ -451,7 +470,7 @@ local function CountDungeonSave(run)
 end
 
 -- 0.8.3.1: the book written by itself, and a note that says so (true
--- when written). 1.0.4: the book and its counters are written at once;
+-- when written). 1.1.0: the book and its counters are written at once;
 -- the note comes a few seconds later.
 function ns.AutoBook(run, chosen, auditReason)
     if not (chosen or ns.Get("autoBook")) or not Bookable(run) then return false end
@@ -477,17 +496,24 @@ function ns.AutoBook(run, chosen, auditReason)
     return true
 end
 
--- 1.0.4: the run's verdict. "kept": it counts (bonds, letters, a
+-- 1.1.0: the run's verdict. "kept": it counts (bonds, letters, a
 -- companion's shared list); "quiet": judged not worth a book, it stays in
 -- the Journal and counts for nobody, and goes first when the cap is hit.
 -- The verdict is written on the run at once and told to anyone listening
 -- ("runJudged": the party book note).
-local function Judge(run, capture)
+local function Judge(run, capture, why)
     run.capture = capture
     run.judged = true
     local adv = ns.FindAdventure and ns.FindAdventure(run.id)
     if adv and adv ~= run then adv.capture, adv.judged = capture, true end
-    ns.Notify("runJudged", run, capture)
+    ns.Notify("runJudged", run, capture, why)
+end
+
+-- 1.1.0: a feature that judges one kind of run registers its gate here:
+-- fn(run) returns true or false, and why. (Features/Repeats: raids.)
+local gates = {}
+function ns.RegisterBookGate(kind, fn)
+    if type(kind) == "string" and type(fn) == "function" then gates[kind] = fn end
 end
 
 -- The gate a run must pass to become a book by itself: "party" for the
@@ -502,10 +528,14 @@ local function Gate(run)
         local ok, why = ns.AutoDungeonWorthSaving(run)
         return ok, why, "dungeon"
     end
+    if gates[run.kind] and Bookable(run) then
+        local ok, why = gates[run.kind](run)
+        return ok, why, run.kind
+    end
     return true, nil, nil
 end
 
--- 1.0.4: a run judged "quiet" (not worth a book by itself) becomes a kept
+-- 1.1.0: a run judged "quiet" (not worth a book by itself) becomes a kept
 -- one when the player asks for its book (the Journal's "Make the book").
 -- Returns the book's id, or nil and why.
 function ns.MakeQuietBook(runId)
@@ -516,6 +546,10 @@ function ns.MakeQuietBook(runId)
         local st = ns.StoryForRun and ns.StoryForRun(run.id)
         return st and st.id or nil
     end
+    -- 1.1.0: a repeat that sits in a season already has its telling there: the
+    -- season's book opens, the same road is not told twice
+    local season = run.seasonId and ns.SeasonOf and ns.SeasonOf(run.id)
+    if season and season.storyId and ns.FindStory and ns.FindStory(season.storyId) then return season.storyId end
     if not Bookable(run) then return nil, "That run has too little in it for a book yet." end
     if not ns.AutoBook(run, true) then return nil, "The book could not be written." end
     run.capture = "kept"
@@ -557,17 +591,18 @@ function ns.BookForEndedRun(run)
         return ns.OfferBook(run) and "asked" or nil
     end
     if not Bookable(run) then Judge(run, "kept") return nil end
-    local ask = ns.Get("quickBookAsk")
+    local ask = false   -- 1.1.0: a book is never asked for
     if ns.Get("autoBook") then
         if Asked(run) and ask then Judge(run, "kept") return ns.OfferBook(run) and "asked" or nil end
-        if run.kind == "dungeon" then
-            local ok, why = ns.AutoDungeonWorthSaving(run)
+        if run.kind == "dungeon" or gates[run.kind] then
+            local ok, why
+            if run.kind == "dungeon" then ok, why = ns.AutoDungeonWorthSaving(run) else ok, why = gates[run.kind](run) end
             if not ok then
                 ns.LogCaptureDecision(run, "skipped", why)
-                Judge(run, "quiet")
+                Judge(run, "quiet", why)
                 return nil
             end
-            Judge(run, "kept")
+            Judge(run, "kept", why)
             return ns.AutoBook(run, false, why) and "written" or nil
         end
         Judge(run, "kept")
@@ -581,27 +616,41 @@ end
 -- With autoBook on it is the player's forgotten Stop: the book is written
 -- and a note on login says so (true; Recording/Events.lua then does not
 -- offer to resume it). Otherwise false, and the usual welcome back asks.
+-- How long ago, in words, for a time away of more than an hour
+function ns.AwayWords(secs)
+    secs = tonumber(secs) or 0
+    local h = math.floor(secs / 3600)
+    if h < 2 then return "over an hour ago" end
+    if h < 24 then return "about " .. h .. " hours ago" end
+    local d = math.floor(h / 24)
+    if d < 2 then return "a day ago" end
+    return d .. " days ago"
+end
+
 function ns.WriteForgottenRun(run, now)
     if type(run) ~= "table" or not ns.Get("autoBook") then return false end
     if ns.IsMine and not ns.IsMine(run) then return false end
     local last = tonumber(run.interruptedAt or run.lastSeen or run.endTime)
     if not last or (now or time()) - last <= ns.FORGOTTEN_AFTER then return false end
     if not Bookable(run) then return false end
-    -- 1.0.4: the same gate as a run that ended in front of you; a run that
+    -- 1.1.0: the same gate as a run that ended in front of you; a run that
     -- fails it stays in the Journal, quiet, and no question is asked
     local pass, why = Gate(run)
     if not pass then
         ns.LogCaptureDecision(run, "skipped", why)
-        Judge(run, "quiet")
+        Judge(run, "quiet", why)
         return true
     end
     local ok, id = Write(run)
     if not ok then return false end
     CountDungeonSave(run)
     Judge(run, "kept")
+    -- (10 Dec: the note says how long ago it really was, and "left the
+    -- game" is not said: a disconnect or a change of character is a leaving too)
+    local ago = ns.AwayWords((now or time()) - last)
     -- (asked a moment after the loading screen, as the usual welcome back is)
     Later(3, function() ns.Ask({ kind = "forgottenRun", stay = true,
-        say = "Welcome back. |cffeceff1" .. Title(run) .. "|r was still being written when you logged out, more than an hour ago. It is finished now, and a book on your shelf.",
+        say = "Welcome back. |cffeceff1" .. Title(run) .. "|r was still being written when you left, " .. ago .. ". It is finished now, and a book on your shelf.",
         buttons = {
             { label = "Open it", fn = function() ns.Notify("openBook", id) end },
             { label = "Thank you", notNow = true },
@@ -610,12 +659,15 @@ function ns.WriteForgottenRun(run, now)
 end
 
 ns.OnRun("ended", function(run)
+    -- (a run cut short by a logout is judged by the login, which knows how
+    -- long the player was away: Recording/Events.lua)
+    if type(run) == "table" and run.interrupted then return end
     pcall(ns.BookForEndedRun, run)
 end)
 
 -- A run that ended but was never judged (the game closed in the moment
 -- between): judged at the next login. Only runs that carry a pending
--- verdict (1.0.4 and later) and ended within the last day.
+-- verdict (1.1.0 and later) and ended within the last day.
 ns.On("PLAYER_LOGIN", function()
     ns.EnsureDB()
     local now = time()

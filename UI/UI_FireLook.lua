@@ -243,8 +243,8 @@ do
     local rows, y = O.SettingRows(p, -24, {
         { key = "awayReading", label = "Read by the fire when you're away",
           tip = "Off (default). On: when you have been away for two minutes, the study opens by itself by the fire while your latest book's words drift across the room a few sentences at a time, chapter by chapter, and then go on to your older books. Any key or a click closes it; a click on the book opens that story. It never opens in combat, in a dungeon, raid or battleground, on a flight, in a queue or while dead, and it steps aside for ElvUI's away screen; another addon's away screen is put away while it shows. It only shows your own saved stories; nothing is recorded or sent." },
-        { key = "readerShown", label = "Your character in the armchair (! experimental)",
-          tip = "Off (default). (!) Experimental: sits your character in the armchair with your book, in simple home clothes. This is a first version and may still look off for some races. Off: the armchair stays empty and the words drift across the room." },
+        { key = "readerShown", label = "Your character in the armchair (Experimental)",
+          tip = "On by default for a Skyborne, off for every other race. Experimental: sits your character in the armchair with your book, in simple home clothes. This is a first version and may still look off for some races. Off: the armchair stays empty and the words drift across the room." },
     })
     local intro = O.Note(p, "|cffd8dee9How it looks while you read by the fire. Untouched, it stays as it first was.|r", 0, y - 8)
     local box = FK.Build(p)

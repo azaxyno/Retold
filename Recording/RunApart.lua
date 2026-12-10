@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- Apart (1.0.4): a friend of a silent party run's core who is still in your
+-- Apart (1.1.0): a friend of a silent party run's core who is still in your
 -- group and online but not close to you is "apart". The run goes on (see
 -- Recording/RunGrace.lua); what they do out there is kept as plain facts for
 -- the book's "Meanwhile" (Stories/NarratorMeanwhile.lua), as the game shows

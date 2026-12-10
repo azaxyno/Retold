@@ -1,4 +1,4 @@
--- Retold - NarratorPlanWords.lua (1.0.4, writer overhaul phase 3)
+-- Retold - NarratorPlanWords.lua (1.1.0, writer overhaul phase 3)
 -- The sentences the story plan needs (NarratorPlan.lua), added to the
 -- built-in writer's own table (NarratorWords.lua) and picked the same
 -- way: by the run's seed, through the cooldown ring. The same rules
@@ -141,3 +141,40 @@ T["meanwhile.back"] = { "Then {he} came back.", "After that {he} rejoined the pa
 -- ---------------------------------------------------------
 T["end.unbeaten"] = { "{foe} still stood when they left.", "They left with {foe} still standing." }
 T["end.unfinished"] = { "They did not see the end of {place} that day.", "The end of {place} was not theirs to see that day." }
+
+-- ---------------------------------------------------------
+-- (phase 3 wrap-up) The same one down again within a short while
+-- (Plan.FELL_AGAIN): one rough stretch. Needs: two falls of {who} in
+-- the log that close together; {foes} the foes of the later fall;
+-- "the same" only when both falls name the same foes; "third" only
+-- on a third fall inside the same stretch. {whom} / {whose} are "her"
+-- or the name. No count as a figure, no reason, no blame.
+-- ---------------------------------------------------------
+T["fall.againTo"] = { "{who} fell again, this time to {foes}.", "Then {who} went down once more, to {foes}." }
+T["fall.stretch"] = { "Both falls came within a short while of each other.", "That made it twice in a short while, a rough stretch of the day for {whom}.",
+    "Twice down, and close together: it was a hard stretch for {whom}." }
+T["fall.stretchSame"] = { "The same foes had brought {whom} down only a short while before.", "Both falls came close together, and to the same foes.",
+    "Twice now, and to the same foes: it was a rough stretch for {whom}." }
+T["fall.stretchMore"] = { "It was the third time in a short while. It was not {whose} day.", "Three times down, and close together: the day was not going {whose} way." }
+
+-- ---------------------------------------------------------
+-- (phase 3 wrap-up) A familiar face (Pe.Tier): three or more recorded
+-- runs and roads together, or a saved companion. Never the look
+-- ("a gnome warrior"); the history instead. Each line needs its fact:
+--   met     where the two first met ({place}, from the companion page
+--           or the first meeting the addon saw);
+--   many    Pe.FAMILIAR or more runs and roads together in the books;
+--   before  at least one;
+--   comp    saved as a companion, nothing else known.
+-- appos.* follows the name between commas; intro.* stands alone when
+-- the tale has no place for it. {owner} is the book's owner by name,
+-- so a shared book still reads right.
+-- ---------------------------------------------------------
+T["appos.known.met"] = { "{owner}'s companion since {place}", "whom {owner} had known since {place}", "at {owner}'s side since {place}" }
+T["appos.known.many"] = { "who had shared many a road with {owner}", "no stranger at {owner}'s side", "an old companion of {owner}'s road" }
+T["appos.known.before"] = { "who had travelled with {owner} before", "no stranger to {owner}" }
+T["appos.known.comp"] = { "one of {owner}'s own companions", "a companion of {owner}'s" }
+T["intro.known.met"] = { "{name} had been at {owner}'s side since {place}.", "{owner} had known {name} since {place}." }
+T["intro.known.many"] = { "{name} had shared many a road with {owner}.", "{name} was no stranger at {owner}'s side." }
+T["intro.known.before"] = { "{name} had travelled with {owner} before.", "{name} was no stranger to {owner}." }
+T["intro.known.comp"] = { "{name} was one of {owner}'s own companions.", "{owner} counted {name} as a companion." }

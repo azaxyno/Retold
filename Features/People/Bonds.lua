@@ -30,13 +30,24 @@ local ADDON_NAME, ns = ...
 --     cleared, a save or a raise between you, a lot said), raisedYou /
 --     savedYou / youSaved = { [place] = true }, wipedCleared = { [place]
 --     = wipes before it was cleared }, longRun = { [place] = true },
---     talked = { [place] = lines said } }
+--     talked = { [place] = lines said },
+--     1.1.0: lastBookAt (when the newest shared book or run began) and
+--     lastBookId (that book's id, or the run's id when it has no book),
+--     receipts (times together that made no book: BondReceipts.lua) }
+-- 1.1.0 (companions overhaul): a run judged too thin for a book
+-- (capture "quiet") is read only through its receipt, so it builds the
+-- bond (its evening, its moments) but tells nothing a book would (no
+-- quote, deed, item, boss or dungeon count). A fire shared is a receipt
+-- too. Runs not judged yet (a party run still "pending") count for no one.
 -- =========================================================
 
 local B = { cache = nil, stamp = nil }
 ns.bonds = B
 
 local PASSING_SECS = 600
+-- moments that belong to the whole run (Moments.lua): someone there for
+-- only a small part of it did not share them
+local RUN_WIDE = { hardClear = true, longNight = true, shortHanded = true, firstClear = true, keptGoing = true }
 -- 1.0 (the author, 4 Dec): one run together is a letter only when it stood
 -- out: this many wipes and still two bosses down, this long, or this
 -- many lines said by them (a save or a raise between you counts too)
@@ -47,6 +58,20 @@ local CHAT = { Party = true, ["Party Leader"] = true, Raid = true, ["Raid Leader
     ["Instance Leader"] = true, Say = true, Yell = true }
 
 local function Trim(s) return ((tostring(s or "")):match("^%s*(.-)%s*$")) end
+
+-- 1.1.0: a feature may narrow who a telling counts (a crowd's night names
+-- only a few). fn(src, parts) returns the list to use; it never adds anyone.
+local rosterFilters = {}
+function ns.RegisterRosterFilter(fn)
+    if type(fn) == "function" then rosterFilters[#rosterFilters + 1] = fn end
+end
+local function FilterRoster(src, parts)
+    for _, fn in ipairs(rosterFilters) do
+        local ok, out = pcall(fn, src, parts)
+        if ok and type(out) == "table" then parts = out end
+    end
+    return parts
+end
 
 -- A name as a key: no realm, no honor rank. A lone first name is not
 -- enough (only first and last together are unique on Forever).
@@ -242,6 +267,7 @@ end
 local function Read(map, me, run, st, bookOnly)
     local src = run or st
     local parts = type(src.participants) == "table" and src.participants or (st and st.participants) or {}
+    parts = FilterRoster(src, parts)
     local dungeon = src.kind == "dungeon" or src.kind == "raid"
     local bossNames = {}
     for _, x in ipairs(type(src.bossKills) == "table" and src.bossKills or {}) do
@@ -325,9 +351,15 @@ local function Read(map, me, run, st, bookOnly)
             local b = Bond(map, key)
             if run and not bookOnly then
                 local kinds = {}
-                for k in pairs(mom[key:match("^(%S+)"):lower()] or {}) do kinds[k] = true end
-                if dungeon and bosses > 0 and (not secs or duration <= 0 or secs >= duration * 0.6) then kinds.whole = true end
+                local most = not secs or duration <= 0 or secs >= duration * 0.6
+                for k in pairs(mom[key:match("^(%S+)"):lower()] or {}) do
+                    -- (1.1.0: what the whole run was, only for who was there for most of it)
+                    if most or not RUN_WIDE[k] then kinds[k] = true end
+                end
+                if dungeon and bosses > 0 and most then kinds.whole = true end
                 if place and (errands or 0) > 0 then kinds.errands = true end
+                -- (1.1.0: a feature's own bar for this kind of time together)
+                if ns.moments.Settle then kinds = ns.moments.Settle(run, key, kinds, { most = most, me = me }) end
                 local foe, foeN, foeBoss
                 if kinds.hardClear and ns.moments.WipeFoe then foe, foeN, foeBoss = ns.moments.WipeFoe(run) end
                 table.insert(b.times, { at = at, secs = duration, where = (dungeon and where) or place or where, dungeon = dungeon,
@@ -385,6 +417,11 @@ local function Read(map, me, run, st, bookOnly)
             if at > 0 then
                 b.first = (b.first and math.min(b.first, at)) or at
                 b.last = (b.last and math.max(b.last, at)) or at
+                -- 1.1.0: the newest book (or run, when it has no book) you shared
+                if not b.lastBookAt or at >= b.lastBookAt then
+                    b.lastBookAt = at
+                    b.lastBookId = (st and st.id) or (run and run.id) or nil
+                end
             end
             if type(p) == "table" then
                 -- (the newest telling knows them best)
@@ -434,29 +471,56 @@ local function Everyone()
     local db = RetoldDB
     local runs, books, mine = {}, {}, {}
     for _, a in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
-        -- (1.0.4: a run judged not worth a book feeds no one's bond)
-        if type(a) == "table" and not a.shared and ns.RunCounts(a) then runs[#runs + 1] = a end
+        if type(a) == "table" and not a.shared then runs[#runs + 1] = a end
     end
     for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do
         if type(st) == "table" and (st.story or "") ~= "" then books[#books + 1] = st end
     end
     for name in pairs(type(db.chars) == "table" and db.chars or {}) do mine[#mine + 1] = name end
     for _, x in ipairs(runs) do if ns.OwnerOf and ns.OwnerOf(x) then mine[#mine + 1] = ns.OwnerOf(x) end end
-    return runs, books, mine
+    return runs, books, mine, ns.BondReceipts and ns.BondReceipts(true) or {}
 end
+
+-- A receipt read into the bonds: only the time together and its moments
+local function ReadReceipt(map, me, r)
+    local at = tonumber(r.at) or 0
+    if at <= 0 or type(r.people) ~= "table" then return end
+    local moments = type(r.moments) == "table" and r.moments or {}
+    for _, name in ipairs(r.people) do
+        local key = NameOf(name)
+        if key and not (me and ns.SameCharacter(key, me)) then
+            local b = Bond(map, key)
+            local kinds = {}
+            for _, k in ipairs(type(moments[name]) == "table" and moments[name] or {}) do kinds[k] = true end
+            table.insert(b.times, { at = at, secs = tonumber(r.secs) or 0, where = r.zone, dungeon = r.kind == "dungeon",
+                wipes = tonumber(r.wipes) or 0, few = tonumber(r.few), kinds = kinds, foe = r.foe, foeN = r.foeN,
+                foeBoss = r.foeBoss, receipt = true })
+            b.receipts = (b.receipts or 0) + 1
+            local night = ns.MetEvening and ns.MetEvening(at) or at
+            if not b.nights[night] then b.nights[night] = true b.evenings = b.evenings + 1 end
+            b.first = (b.first and math.min(b.first, at)) or at
+            b.last = (b.last and math.max(b.last, at)) or at
+        end
+    end
+end
+B.Read = function(map, me, run) return Read(map, me, run, nil) end
 
 function ns.Bonds(everyone)
     if type(RetoldDB) ~= "table" then return {} end
-    local runs, books, mine
+    local runs, books, mine, receipts
     if everyone then
-        runs, books, mine = Everyone()
+        runs, books, mine, receipts = Everyone()
     else
         runs = ns.MyRuns and ns.MyRuns() or {}
         books = ns.GetStories and ns.GetStories() or {}
+        receipts = ns.BondReceipts and ns.BondReceipts() or {}
     end
     local me = ns.Me and ns.Me() or nil
+    local lastR = receipts[#receipts]
     local stamp = (everyone and "all:" or "") .. tostring(me) .. ":" .. #runs .. ":" .. #books .. ":"
-        .. tostring(books[1] and books[1].importedAt) .. ":" .. tostring(runs[1] and runs[1].id)
+        .. tostring(books[1] and books[1].importedAt) .. ":" .. tostring(runs[1] and runs[1].id) .. ":"
+        .. #receipts .. ":" .. tostring(lastR and lastR.at) .. ":" .. tostring(lastR and lastR.people and #lastR.people)
+        .. ":" .. tostring(B.gen or 0)
     local slot = everyone and "all" or "mine"
     B.caches = B.caches or {}
     local c = B.caches[slot]
@@ -487,8 +551,29 @@ function ns.Bonds(everyone)
             pcall(Read, map, me, dup and nil or run, st, dup)
         end
     end
+    -- (a run that counts is read in full; a quiet one through its receipt,
+    -- saved or, while the run is still in the Journal, made here)
+    local counted, saved = {}, {}
     for _, run in ipairs(runs) do
-        if not used[run] then pcall(Read, map, me, run, nil) end
+        if type(run) == "table" and run.id and (used[run] or ns.RunCounts(run)) then counted[run.id] = true end
+    end
+    for _, st in ipairs(books) do
+        if type(st) == "table" and st.runId then counted[st.runId] = true end
+    end
+    for _, r in ipairs(receipts) do
+        if type(r) == "table" and not (r.runId and counted[r.runId]) then
+            if r.runId then saved[r.runId] = true end
+            pcall(ReadReceipt, map, me, r)
+        end
+    end
+    for _, run in ipairs(runs) do
+        if not used[run] and ns.RunCounts(run) then
+            pcall(Read, map, me, run, nil)
+        elseif not used[run] and type(run) == "table" and run.capture == "quiet" and run.id and not saved[run.id]
+            and ns.BondReceiptOf then
+            local ok, r = pcall(ns.BondReceiptOf, run, me)
+            if ok and r then pcall(ReadReceipt, map, me, r) end
+        end
     end
     for _, other in ipairs(mine or {}) do
         for k in pairs(map) do if ns.SameCharacter(k, other) then map[k] = nil end end
@@ -520,7 +605,9 @@ function ns.BondWeight(b)
         + (b.bosses or 0) * 2 + (b.quote and 10 or 0)
 end
 
-function B.Forget() B.caches = nil end
+function B.Forget() B.caches = nil B.gen = (B.gen or 0) + 1 end
 -- (a book kept, renamed or thrown away; the counts in the stamp catch the rest)
 ns.Listen("storyAdded", B.Forget)
 ns.Listen("shelfChanged", B.Forget)
+ns.Listen("bondReceipt", B.Forget)
+ns.Listen("runJudged", B.Forget)

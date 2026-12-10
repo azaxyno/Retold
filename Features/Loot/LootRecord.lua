@@ -18,13 +18,18 @@ local selfLoot = {} -- 0.8.0: item name (lower case) -> the loot key, for "put i
 -- source: "crafted", "from Arugal", "quest reward", "bought", "traded",
 -- "mail", "gathered (Mining)", "won roll", "looted" ... or nil.
 -- isNotable: green or better (goes into the Notable Loot header too).
-function ns.RecordAdventureLoot(coloredLink, plainText, looter, source, isNotable, rawLink)
+-- facts (1.1.0, optional): { contested = true } when you needed the item
+-- too and lost the roll (kept only while Loot sources are on)
+function ns.RecordAdventureLoot(coloredLink, plainText, looter, source, isNotable, rawLink, facts)
     local activeRun = ns.GetActiveAdventure()
     if not activeRun or activeRun.paused then return end
     local cleanItem = plainText or ns.CleanText(coloredLink) or ""
     if cleanItem == "" then return end
     local who = looter and ns.ResolveCanonicalPlayerName(ns.StripRealm(looter)) or nil
-    if not ns.LogOn("lootSource") then source = nil end
+    -- (1.1.0: what a stranger of a raid night found is not kept: Recording/RaidCapture.lua)
+    if who and ns.NameIsCompany and ns.NameIsCompany(who) then return end
+    if not ns.LogOn("lootSource") then source, facts = nil, nil end
+    local contested = type(facts) == "table" and facts.contested and true or nil
 
     -- 0.6.5: a won roll and the loot line for the same item ("X won: Y",
     -- then "X receives loot: Y") are one drop, not two
@@ -33,7 +38,7 @@ function ns.RecordAdventureLoot(coloredLink, plainText, looter, source, isNotabl
     if prev and prev.run == activeRun.id and (time() - prev.at) <= 10
         and (source == "won roll" or prev.src == " (won roll)") then
         if source == "won roll" and prev.src ~= " (won roll)" then
-            if prev.entry then prev.entry.source = "won roll" end
+            if prev.entry then prev.entry.source = "won roll" if contested then prev.entry.contested = true end end
             prev.src = " (won roll)"
             if prev.handle and who then
                 UpdateTimeline(activeRun, prev.handle, "[LOOT] " .. who .. " received " .. base0 .. (prev.n > 1 and (" x" .. prev.n) or "") .. prev.src)
@@ -69,10 +74,12 @@ function ns.RecordAdventureLoot(coloredLink, plainText, looter, source, isNotabl
             id = d.id, -- 0.7.1: the real item, for its tooltip in the book
             -- 1.0.1: the game's own link, whole (suffix "of the Monkey" and all)
             link = (type(rawLink) == "string" and rawLink:find("item:", 1, true)) and rawLink or nil,
+            contested = contested,
         }
         table.insert(activeRun.keyLoot, entry)
     elseif entry and qty > 0 then
         entry.n = (entry.n or 1) + qty
+        if contested then entry.contested = true end
     end
     local short = ns.StripRealm(UnitName("player"))
     if who and (who == (ns.PlayerName and ns.PlayerName()) or who == short or ns.SplitFullName(who) == short) then

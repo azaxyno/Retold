@@ -12,7 +12,8 @@ local SAY_PARTNER_WINDOW = 120   -- your /say answers who spoke to you in the la
 local GIFT_COPPER = 100000       -- a gift: at least 10 gold ...
 local GIFT_QUALITY = 2           -- ... or a green item or better
 local QUALITY = { RARE = 3, EPIC = 4, LEGENDARY = 5 }
-local AGAIN_AFTER = 3600         -- "met again" only after an hour apart
+local AGAIN_AFTER = 18 * 3600    -- "met again" only after 18 hours apart ...
+local AGAIN_GREW = 3600          -- ... or after an hour when they have grown a level since
 local AGAIN_COOLDOWN = 6 * 3600  -- and at most once per person per evening
 local SEEN_STEP = 60             -- seconds between two saved sightings of one person
 
@@ -48,12 +49,15 @@ end
 -- ---------------------------------------------------------
 -- Grouped together: 10 minutes in the same group, a dungeon or raid at once
 -- ---------------------------------------------------------
--- 1.0.4: only people who are online and close count as grouped with you
+-- 1.1.0: only people who are online and close count as grouped with you
 local function GroupNow()
     local now = {}
+    local raid = IsInRaid and ns.SafeBool(IsInRaid())
     ns.ForEachHereUnit(function(u)
         do
             local name = ns.GetUnitFullName(u) or ns.SafeStr(UnitName(u))
+            -- (1.1.0: in a raid only the companions you added are met; the rest of the host is never remembered)
+            if raid and not (name and ns.CompanionByName(name)) then name = nil end
             if name and name ~= "" and name ~= UNKNOWNOBJECT and name ~= "Unknown" then now[name] = u end
         end
     end)
@@ -121,7 +125,7 @@ function ns.MetTick()
                 if live and type(live.runOf[name]) == "table" then live.runOf[name].runId = activeId end
             end
         end
-        -- 1.0.4: a dungeon counts as run together after ten minutes inside
+        -- 1.1.0: a dungeon counts as run together after ten minutes inside
         -- together, or a boss killed (two minutes at the door are not a run)
         local proven = false
         if visit then
@@ -332,6 +336,124 @@ ns.On("CHAT_MSG_SYSTEM", function(_, msg)
 end)
 
 -- ---------------------------------------------------------
+-- By the fire (1.1.0, companions overhaul): a rest at a campfire shared
+-- with someone is a small moment between you (Moments.lua "byTheFire"),
+-- kept as a bond receipt (BondReceipts.lua). The fire itself is the one
+-- campfire watch in Features/Recall/RecallWhen.lua (its "campfire"
+-- signal: the campfire buff, or your own fire and a minute standing
+-- still). Shared means, while you rest there:
+--   a party member close by (within about 28 yards, or drawn near you
+--   when the game can't say) for two minutes, or
+--   a few lines of /say or emotes both ways with someone (whoever is near
+--   enough for /say to reach you).
+-- Only a full name counts (first and last together are unique on
+-- Forever); counts and times only, never a word of what was said.
+-- ---------------------------------------------------------
+local FIRE_SHARE_SECS = 120   -- a party member near the fire this long
+local FIRE_TALK = 2           -- lines each way that make an exchange by the fire
+local FIRE_LIT_LIFE = 900     -- a fire known only from your own cast lasts this long
+local FIRE_CHECK = 30         -- how often the party is looked at while the fire burns
+
+local function Clock() return GetTime and GetTime() or 0 end
+
+local function FireOn()
+    local f = M.fire
+    if not f then return nil end
+    if f.lit and Clock() - f.since > FIRE_LIT_LIFE then M.fire = nil return nil end
+    return f
+end
+
+local function FireName(name)
+    name = name and ns.StripRealm(name)
+    if not name or name == "" or IsMe(name) then return nil end
+    if not name:find("%S%s+%S") and ns.ResolveCanonicalPlayerName then
+        name = ns.ResolveCanonicalPlayerName(name) or name
+    end
+    return name:find("%S%s+%S") and name or nil
+end
+
+local function FireNote(f, name)
+    if f.noted[name] then return end
+    f.noted[name] = true
+    if ns.NoteByTheFire and ns.NoteByTheFire(name, f.zone) then
+        ns.Debug("met", "by the fire with " .. name)
+    end
+end
+
+-- Close enough to share the fire: the game's 28-yard check where it
+-- answers, else drawn near you
+local function NearMe(u)
+    if CheckInteractDistance then
+        local ok, near = pcall(CheckInteractDistance, u, 4)
+        if ok and near ~= nil then return ns.SafeBool(near) == true end
+    end
+    return UnitIsVisible ~= nil and ns.SafeBool(UnitIsVisible(u)) == true
+end
+
+function ns.MetFireTick()
+    local f = FireOn()
+    if not f or not ns.Get("metRemember") then return end
+    if (InCombatLockdown and InCombatLockdown()) then return end
+    local t, here = Clock(), {}
+    ns.ForEachHereUnit(function(u)
+        local name = FireName(ns.GetUnitFullName(u) or ns.SafeStr(UnitName(u)))
+        if name and NearMe(u) then
+            here[name] = true
+            f.near[name] = f.near[name] or t
+            if t - f.near[name] >= FIRE_SHARE_SECS then FireNote(f, name) end
+        end
+    end)
+    for name in pairs(f.near) do if not here[name] then f.near[name] = nil end end
+end
+
+local function FireWatch(token)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(FIRE_CHECK, function()
+            if M.fire and M.fire.token == token then
+                pcall(ns.MetFireTick)
+                FireWatch(token)
+            end
+        end)
+    end
+end
+
+ns.Listen("campfire", function(on, source)
+    if not on then M.fire = nil return end
+    if FireOn() then return end
+    M.fireToken = (M.fireToken or 0) + 1
+    local zone = ns.SafeStr(GetRealZoneText and GetRealZoneText()) or ns.GetCurrentWhere()
+    M.fire = { since = Clock(), lit = source ~= "buff", zone = zone ~= "" and zone or nil, mine = 0, theirs = {}, near = {},
+        noted = {}, token = M.fireToken }
+    pcall(ns.MetFireTick)
+    FireWatch(M.fireToken)
+end)
+
+-- A line of /say or an emote while the fire burns
+function ns.MetFireLine(author, msg)
+    local f = FireOn()
+    if not f or not ns.Get("metRemember") or not ns.CaptureOn("say") then return end
+    local clean = msg and ns.CleanText(msg)
+    if not clean or clean == "" or ns.IsOocText(clean) then return end
+    local who = author and ns.StripRealm(author)
+    if not who or who == "" then return end
+    if IsMe(who) then
+        f.mine = f.mine + 1
+    else
+        local name = FireName(who)
+        if not name then return end
+        f.theirs[name] = (f.theirs[name] or 0) + 1
+    end
+    if f.mine < FIRE_TALK then return end
+    for name, n in pairs(f.theirs) do
+        if n >= FIRE_TALK then FireNote(f, name) end
+    end
+end
+
+ns.On({ "CHAT_MSG_SAY", "CHAT_MSG_EMOTE", "CHAT_MSG_TEXT_EMOTE" }, function(_, msg, author)
+    ns.MetFireLine(ns.SafeStr(author), ns.SafeStr(msg))
+end)
+
+-- ---------------------------------------------------------
 -- Met again (companions): "Thex Theximus, last seen 3 days ago in the
 -- Barrens", when they come into view near you (joining your group counts
 -- only when the game draws them near), and only if they are in a book. The last
@@ -343,15 +465,16 @@ local function SeenStore()
     return RetoldDB.metSeen
 end
 
+-- (1.1.0: a fourth field, their level when last seen; older lines have three)
 local function ReadSeen(key)
     local line = SeenStore()[key]
-    if type(line) ~= "string" then return 0, "", 0 end
-    local seen, where, noted = line:match("^(%d*)%^([^%^]*)%^?(%d*)$")
-    return tonumber(seen) or 0, where or "", tonumber(noted) or 0
+    if type(line) ~= "string" then return 0, "", 0, 0 end
+    local seen, where, noted, level = line:match("^(%d*)%^([^%^]*)%^?(%d*)%^?(%d*)$")
+    return tonumber(seen) or 0, where or "", tonumber(noted) or 0, tonumber(level) or 0
 end
 
-local function WriteSeen(key, seen, where, noted)
-    SeenStore()[key] = string.format("%d^%s^%d", seen or 0, (tostring(where or ""):gsub("[%^|]", "")), noted or 0)
+local function WriteSeen(key, seen, where, noted, level)
+    SeenStore()[key] = string.format("%d^%s^%d^%d", seen or 0, (tostring(where or ""):gsub("[%^|]", "")), noted or 0, level or 0)
 end
 
 -- "2026-11-26 21:40" (a companion's lastSeen) as a time, or 0
@@ -374,13 +497,18 @@ function ns.MetSawCompanion(key, unit, why)
     local entry = key and RetoldDB.players[key]
     if not entry or (entry.kind or "player") ~= "player" then return end
     local now = Now()
-    local seen, where, noted = ReadSeen(key)
+    local seen, where, noted, lastLevel = ReadSeen(key)
     if seen > 0 and now - seen < SEEN_STEP then return end
     if seen == 0 then seen = StampTime(entry.lastSeen) end
-    if ns.Get("metAgain") and seen > 0 and now - seen >= AGAIN_AFTER and now - noted >= AGAIN_COOLDOWN and InABook(key) then
+    -- their level now (the unit's, else what is saved); higher than when last seen = they grew
+    local level = (unit and UnitLevel and ns.SafeNum(UnitLevel(unit))) or tonumber(entry.level) or 0
+    if level <= 0 then level = lastLevel end
+    local grew = lastLevel > 0 and level > lastLevel
+    local apart = seen > 0 and now - seen or 0
+    if ns.Get("metAgain") and seen > 0 and (apart >= AGAIN_AFTER or (grew and apart >= AGAIN_GREW)) and now - noted >= AGAIN_COOLDOWN and InABook(key) then
         noted = now
-        local ago = ns.AgoText(seen) or "a while ago"
-        local text = "last seen " .. ago .. ((where ~= "") and (" in " .. where) or "")
+        -- (the words: MetAgainWords.lua; the note says it as one sentence)
+        local text = ns.ReunionText(key, { seen = seen, now = now, where = ns.GetCurrentWhere(), level = level, grew = grew })
         -- the name the game targets by (a companion's key can be a first
         -- name only, or one you gave them)
         local who
@@ -392,7 +520,7 @@ function ns.MetSawCompanion(key, unit, why)
         end
         ns.Notify("metAgain", key, text, why, who)
     end
-    WriteSeen(key, now, ns.GetCurrentWhere(), noted)
+    WriteSeen(key, now, ns.GetCurrentWhere(), noted, level > 0 and level or lastLevel)
 end
 
 local function SawUnit(unit, why)

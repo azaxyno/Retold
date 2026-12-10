@@ -1,4 +1,4 @@
--- Retold - NarratorCombat.lua (1.0.4, writer overhaul phase 2)
+-- Retold - NarratorCombat.lua (1.1.0, writer overhaul phase 2)
 -- The verified facts of a fight, gathered once for the writer to plan
 -- with. Forever blocks the combat log for other players, so this holds
 -- ONLY what the recording itself saw and NarratorRead.lua already parsed:
@@ -73,11 +73,15 @@ function Cb.Build(read)
     end
 
     -- boss kills: the tries before each kill (wipes and resets on the same foe)
-    local lastKill = {}
+    -- (the lost tries are picked out once: a long night has many lines and few of these)
+    local lastKill, lost = {}, {}
+    for _, w in ipairs(read.events or {}) do
+        if w.kind == "wipe" or w.kind == "reset" then lost[#lost + 1] = w end
+    end
     for _, e in ipairs(read.events or {}) do
         if e.kind == "bosskill" then
             local c = Make("boss", e.foe, e.from or (e.t - (e.dur or 0)), e.t, e)
-            for _, w in ipairs(read.events) do
+            for _, w in ipairs(lost) do
                 if w.t > (lastKill[e.foe] or -1) and w.t < e.t and w.foe == e.foe then
                     if w.kind == "wipe" then c.wipes = c.wipes + 1 elseif w.kind == "reset" then c.resets = c.resets + 1 end
                 end

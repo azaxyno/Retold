@@ -71,13 +71,17 @@ local function EscapeForEditBox(text)
     return escaped
 end
 
--- mode: "STORY" (Dungeon/Raid Story), "ADVENTURE" (Adventure Story) or "RP"
+-- mode: "STORY" (Dungeon Story), "ADVENTURE" (Adventure Story), "RAID" (Raid Story) or "RP"
 function UI.OpenSkillTemplateModal(mode)
-    if mode == "STORY" or mode == "ADVENTURE" then ns.MarkTemplateCopied() end
+    if mode == "STORY" or mode == "ADVENTURE" or mode == "RAID" then ns.MarkTemplateCopied() end
     if mode == "STORY" then
         tpl.title:SetText("|cffffd100Dungeon Story Template (press Ctrl+C to copy)|r")
         tpl.sub:SetText("|cffb0bac5Paste it into your AI once: chapters shaped by the run's story. Full Logs of dungeons start with 'use " .. ns.STORY_SKILLS.dungeon .. "'.|r")
         tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("dungeon")))
+    elseif mode == "RAID" then
+        tpl.title:SetText("|cffffd100Raid Story Template (press Ctrl+C to copy)|r")
+        tpl.sub:SetText("|cffb0bac5Paste it into your AI once: a raid night told in acts, naming only your friends. Those Full Logs start with 'use " .. ns.STORY_SKILLS.raid .. "'.|r")
+        tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("raid")))
     elseif mode == "ADVENTURE" then
         tpl.title:SetText("|cffffd100Adventure Story Template (press Ctrl+C to copy)|r")
         tpl.sub:SetText("|cffb0bac5Paste it into your AI once: open world, solo, by place and event. Those Full Logs start with 'use " .. ns.STORY_SKILLS.world .. "'.|r")

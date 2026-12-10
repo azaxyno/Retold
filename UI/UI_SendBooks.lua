@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- "Share books for research" (1.0.4), opened from the Feedback box. Two
+-- "Share books for research" (1.1.0), opened from the Feedback box. Two
 -- pages in one window, made for as little thinking as possible:
 --   1. pick: the adventures (the ones with an AI book are ticked already,
 --      else the newest), one gold button "Copy my books"; the rest of the
@@ -66,12 +66,13 @@ S.pick = pick
 local intro = Text(pick)
 intro:SetPoint("TOPLEFT", 12, -8)
 intro:SetPoint("RIGHT", -36, 0)
-intro:SetText("|cffb0bac5Help the built-in writer get better: hand over some adventures. Retold only copies text and sends nothing; " ..
+intro:SetText("|cffb0bac5Why: the built-in writer learns only from real adventures. Seeing what happened in yours beside the book it became " ..
+    "(and an AI telling, if you made one) shows what it misses, so your next books read better. Retold only copies text and sends nothing; " ..
     "you paste it on the public feedback page. Whispers, out-of-character chat and your journal are never in it.|r")
 
 local listBg = CreateFrame("Frame", nil, pick, UI.BACKDROP)
-listBg:SetPoint("TOPLEFT", 10, -52)
-listBg:SetPoint("BOTTOMRIGHT", -10, 118)
+listBg:SetPoint("TOPLEFT", 10, -66)
+listBg:SetPoint("BOTTOMRIGHT", -10, 140)
 UI.ApplyPanelLook(listBg)
 local scroll = CreateFrame("ScrollFrame", "RetoldSendBooksScroll", listBg, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 6, -6)
@@ -83,13 +84,13 @@ local empty = UI.Label(listBg, "|cff9aa5b4Nothing to hand over yet. Finished adv
 empty:SetPoint("CENTER")
 
 local sizeLine = Text(pick)
-sizeLine:SetPoint("BOTTOMLEFT", 14, 96)
+sizeLine:SetPoint("BOTTOMLEFT", 14, 118)
 sizeLine:SetPoint("RIGHT", -10, 0)
 
 -- more choices (hidden until asked for)
 local more = CreateFrame("Frame", nil, pick)
 more:SetPoint("BOTTOMLEFT", 10, 6)
-more:SetSize(420, 86)
+more:SetSize(420, 108)
 more:Hide()
 local function MakeTick(text, y)
     local cb = CreateFrame("CheckButton", nil, more, "UICheckButtonTemplate")
@@ -101,6 +102,7 @@ local function MakeTick(text, y)
 end
 local keepTick = MakeTick("|cffd8dee9Keep other players' names (otherwise: Friend A, Friend B...)|r", 0)
 local packTick = MakeTick("|cffd8dee9Pack the text smaller (fewer pastes, not readable)|r", -22)
+local recallTick = MakeTick("|cffd8dee9Add the log of memories shown (numbers only, no words)|r", -44)
 
 local function Picked()
     local out = {}
@@ -189,7 +191,7 @@ local function SetAll(fn)
     Refresh()
 end
 local withAi = UI.CreateSleekButton(more, 150, 22, "Tick the AI books", "tool")
-withAi:SetPoint("TOPLEFT", 2, -50)
+withAi:SetPoint("TOPLEFT", 2, -72)
 withAi:SetScript("OnClick", function() SetAll(function(it) return it.ai end) end)
 local allBtn = UI.CreateSleekButton(more, 70, 22, "Tick all", "tool")
 allBtn:SetPoint("LEFT", withAi, "RIGHT", 6, 0)
@@ -305,10 +307,11 @@ S.go:SetScript("OnClick", function()
     if #picked == 0 then return end
     local names = keepTick:GetChecked() and "keep" or "swap"
     local pack = packTick:GetChecked() and true or false
-    local parts, who = ns.bundle.Build(picked, { names = names, pack = pack })
+    local recall = recallTick:GetChecked() and true or false
+    local parts, who = ns.bundle.Build(picked, { names = names, pack = pack, recall = recall })
     local packedForSize = false
     if #parts > MAX_PART_BUTTONS and not pack then
-        parts, who = ns.bundle.Build(picked, { names = names, pack = true })
+        parts, who = ns.bundle.Build(picked, { names = names, pack = true, recall = recall })
         packedForSize = true
     end
     if #parts > MAX_PART_BUTTONS then
@@ -336,6 +339,7 @@ done:SetScript("OnClick", function() f:Hide() end)
 
 keepTick:SetScript("OnClick", function() S.parts = nil end)
 packTick:SetScript("OnClick", function() S.parts = nil end)
+recallTick:SetScript("OnClick", function() S.parts = nil end)
 
 do
     local box = _G.RetoldCopyBoxFrame
@@ -351,6 +355,7 @@ function UI.OpenSendBooks()
     Fill()
     keepTick:SetChecked(false)
     packTick:SetChecked(false)
+    recallTick:SetChecked(false)
     more:Hide()
     moreBtn:Show()
     steps:Hide()

@@ -17,28 +17,31 @@ local MENUS = { "MENU_UNIT_PLAYER", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", 
 
 local function Say(msg) print("|cffffd100Retold|r " .. msg) end
 
--- The whisper name of the clicked player ("Morai" or "Morai-Realm"), or nil
--- for yourself, an NPC or a name the game keeps secret
+-- The whisper name of the clicked player, or nil for yourself, an NPC or
+-- a name the game keeps secret. 1.1.0: Forever's full name ("Morai
+-- Galeclaw"); UnitName's second return is the surname there, not a realm.
+-- A chat name with a second part keeps it as the link form
+-- ("Morai-Galeclaw"); ns.ShareStoryWith tries each spelling in turn.
 function ns.ShareMenuTarget(ctx)
     if type(ctx) ~= "table" then return nil end
-    local name, realm
+    local name
     local unit = ctx.unit
     if unit and UnitExists and UnitExists(unit) then
         if not (UnitIsPlayer and ns.SafeBool(UnitIsPlayer(unit))) then return nil end
         if UnitIsUnit and ns.SafeBool(UnitIsUnit(unit, "player")) then return nil end
-        local ok, n, r = pcall(UnitName, unit)
-        if ok then name, realm = ns.SafeStr(n), ns.SafeStr(r) end
+        name = ns.ShareUnitName and ns.ShareUnitName(unit)
     end
-    if not name or name == "" then name, realm = ns.SafeStr(ctx.name), ns.SafeStr(ctx.server) end
+    if not name or name == "" then
+        name = ns.SafeStr(ctx.name)
+        local second = ns.SafeStr(ctx.server)
+        if not name or name == "" then return nil end
+        local myRealm = GetRealmName and ns.SafeStr(GetRealmName()) or nil
+        myRealm = myRealm and myRealm:gsub("%s", "") or nil
+        second = second and second:gsub("%s", "") or ""
+        if second ~= "" and second ~= myRealm and not name:find("[%s%-]") then name = name .. "-" .. second end
+    end
     if not name or name == "" then return nil end
-    if not realm or realm == "" then name, realm = name:match("^([^%-]+)%-?(.*)$") end
-    if not name or name == "" then return nil end
-    local me = ns.StripRealm(UnitName and UnitName("player"))
-    if me and name:lower() == me:lower() then return nil end
-    local myRealm = GetRealmName and ns.SafeStr(GetRealmName()) or nil
-    myRealm = myRealm and myRealm:gsub("%s", "") or nil
-    realm = realm and realm:gsub("%s", "") or ""
-    if realm ~= "" and realm ~= myRealm then return name .. "-" .. realm end
+    if ns.ShareIsMe and ns.ShareIsMe(name) then return nil end
     return name
 end
 

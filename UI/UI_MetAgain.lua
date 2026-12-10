@@ -3,9 +3,11 @@ local UI = ns.UI
 
 -- =========================================================
 -- Met again (0.8.0): a small note above the chat when a companion joins
--- your group or comes into view: "Thex Theximus, last seen 3 days ago in
--- the Barrens". Open shows their page; Target targets them through the
--- game's own secure button, set up and shown only out of combat. The note
+-- your group or comes into view, after 18 hours apart (or an hour when
+-- they have grown): "Thex Theximus, again. You last walked together in
+-- the Barrens." (1.1.0; the words: Features/People/MetAgainWords.lua).
+-- Open shows their page; Target targets them through the game's own
+-- secure button, set up and shown only out of combat. The note
 -- hides when a fight starts and a waiting one shows after it.
 -- Data side: MetEvents.lua (ns.Notify("metAgain", key, text)).
 -- =========================================================
@@ -53,7 +55,7 @@ do
 
     local function InCombat() return InCombatLockdown and InCombatLockdown() end
 
-    -- (1.0.4) second in the stack above the chat; its Target button is
+    -- (1.1.0) second in the stack above the chat; its Target button is
     -- secure, so the note is never moved in a fight
     if UI.AboveChat then UI.AboveChat.Add(n, 2, { secure = true }) end
     local function Place()
@@ -128,10 +130,12 @@ do
     local function ByNote(k, text, who)
         local entry = RetoldDB.players[k]
         if not entry then return true end
-        local name = "|cffeceff1" .. k .. "|r"
-        if (entry.epithet or "") ~= "" then name = name .. ", " .. entry.epithet .. "," end
+        -- (1.1.0: the sentence holds their name; it is coloured where it stands)
+        local say = tostring(text or "")
+        local at = say:find(k, 1, true)
+        if at then say = say:sub(1, at - 1) .. "|cffeceff1" .. k .. "|r" .. say:sub(at + #k) end
         return ns.Tell({ kind = "metAgain", secs = 8,
-            say = "You meet " .. name .. " again! " .. (text or ""):gsub("^%l", string.upper) .. ".",
+            say = say,
             buttons = { { label = "Open", fn = function() OpenPage(k) end } },
             fallback = function() if not InCombat() then Show(k, text, who) end end })
     end

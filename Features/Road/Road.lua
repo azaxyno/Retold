@@ -220,6 +220,58 @@ local function Steps(name, from, to, onlyApart)
     return out, low, high
 end
 
+-- The steps someone took in a row while nothing was recording, ending
+-- at `level` (the step an off-record mark of a book names), for its card:
+-- ns.RoadStretch(name, level) -> { from, to, steps, days, first, last,
+--   places = { zones, in the order walked }, with = { names }, apart,
+--   learned = { { what, where } } } or nil when that step was recorded
+-- in a run or is not kept. Plain facts; the card words them.
+function ns.RoadStretch(name, level)
+    level = tonumber(level)
+    local r = ns.RoadTable(name)
+    local e = r and level and r.levels[level]
+    if type(e) ~= "table" or e.run or not tonumber(e.t) then return nil end
+    -- (back to the end of the recorded run before it)
+    local t0 = e.t - ns.ROAD_LOOKBACK
+    for _, a in ipairs(RunsOf(name)) do
+        if Took(a, name) and a.startTime < e.t then
+            local stop = tonumber(a.endTime) or (a.startTime + (tonumber(a.duration) or 0))
+            if stop > t0 and stop <= e.t then t0 = stop end
+        end
+    end
+    local steps = {}
+    for _, s in ipairs(ns.RoadOf(name)) do
+        local x = s.entry
+        if s.level <= level and tonumber(x.t) and x.t > t0 and x.t <= e.t and not x.run then steps[#steps + 1] = s end
+    end
+    table.sort(steps, function(a, b) return a.level < b.level end)
+    if #steps == 0 then return nil end
+    local out = { to = level, steps = #steps, days = 0, places = {}, with = {}, learned = {}, apart = e.apart and true or nil,
+        first = steps[1].entry.t, last = e.t }
+    out.from = tonumber(steps[1].entry.from) or (steps[1].level - 1)
+    local days, seenPlace, seenWho = {}, {}, {}
+    for _, s in ipairs(steps) do
+        local x = s.entry
+        local d = Day(x.t)
+        if not days[d] then days[d] = true out.days = out.days + 1 end
+        if type(x.zone) == "string" and x.zone ~= "" and not seenPlace[x.zone] then
+            seenPlace[x.zone] = true
+            out.places[#out.places + 1] = x.zone
+        end
+        for _, n in ipairs(type(x.with) == "table" and x.with or {}) do
+            if type(n) == "string" and not seenWho[n:lower()] then
+                seenWho[n:lower()] = true
+                out.with[#out.with + 1] = n
+            end
+        end
+        local sum = s.level < level and ns.LevelSummary(name, s.level)
+        for _, l in ipairs(sum and sum.learned or {}) do
+            if #out.learned < 6 then out.learned[#out.learned + 1] = l end
+        end
+    end
+    return out
+end
+
 local function Milestones(from, to)
     local m = {}
     for lv = (from or 0) + 1, to or 0 do if ns.IsMilestone(lv) then m[#m + 1] = lv end end

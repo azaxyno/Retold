@@ -138,7 +138,7 @@ function UI.PlaceAboveChat(frame, gap, fallbackX, fallbackY)
     return false
 end
 
--- 1.0.4: the one owner of the corner above the chat. The note, the
+-- 1.1.0: the one owner of the corner above the chat. The note, the
 -- met-again note and the run notice used to place themselves, and could
 -- sit on top of each other. Now each one is added here with its place in
 -- the stack (1 the note, 2 met again, 3 run notice): the lowest one shown
@@ -730,6 +730,13 @@ function UI.DefaultSection()
 end
 
 function Retold_Open(note, section)
+    -- 1.1.0: while Retold is dormant the study waits for Begin my
+    -- chronicle: the welcome starts instead (Options stay reachable, and
+    -- the welcome itself opens the study: UI.welcome.opening)
+    if ns.Dormant() and section ~= "OPTIONS" and not (UI.welcome and UI.welcome.opening) and UI.OpenSetup then
+        UI.OpenSetup()
+        return
+    end
     UI.EnsureOptions()
     UI.DisarmCtrlCopy()
     copyFrame.closeDelay = nil

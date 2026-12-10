@@ -178,7 +178,10 @@ hint:SetText("Hold the mouse button and write your name on the line.")
 -- A pad on `parent`, w x h: a sheet with a baseline; the pen writes
 -- while the left button is held. pad.strokes, pad:SetStrokes(list),
 -- pad:Clear(); pad.onInk() runs after each new point.
-function UI.NewSignPad(parent, w, h, bare)
+-- 1.1.0 (the welcome card): `glow` lays light under the ink, one layer
+-- for each { r, g, b, a, width = px, add = true for added light }, drawn
+-- from the same strokes. Without it the pad is as it always was.
+function UI.NewSignPad(parent, w, h, bare, glow)
     local pad = CreateFrame("Frame", nil, parent)
     pad:SetSize(w, h)
     pad:EnableMouse(true)
@@ -193,6 +196,33 @@ function UI.NewSignPad(parent, w, h, bare)
     base:SetPoint("BOTTOMLEFT", 12, h * 0.22)
     base:SetPoint("BOTTOMRIGHT", -12, h * 0.22)
     pad.strokes = {}
+    -- (the light lies under the ink: each layer on a frame of its own,
+    -- the ink on one above them)
+    local hosts, ink = {}, pad
+    if type(glow) == "table" and #glow > 0 then
+        local lvl = pad:GetFrameLevel() or 1
+        for i, g in ipairs(glow) do
+            local host = CreateFrame("Frame", nil, pad)
+            host:SetAllPoints(pad)
+            host:SetFrameLevel(lvl + i)
+            host:EnableMouse(false)
+            hosts[i] = { frame = host, def = g }
+        end
+        ink = CreateFrame("Frame", nil, pad)
+        ink:SetAllPoints(pad)
+        ink:SetFrameLevel(lvl + #glow + 1)
+        ink:EnableMouse(false)
+    end
+    pad.glowHosts, pad.inkHost = hosts, ink
+    local function Blend(host)
+        if not host.def.add then return end
+        for _, l in ipairs(host.frame.inkLines or {}) do
+            if l.SetBlendMode and not l.rpcAdd then
+                pcall(l.SetBlendMode, l, "ADD")
+                l.rpcAdd = true
+            end
+        end
+    end
     local function Points()
         local n = 0
         for _, st in ipairs(pad.strokes) do n = n + #st end
@@ -200,7 +230,27 @@ function UI.NewSignPad(parent, w, h, bare)
     end
     -- (as the pen goes while the button is held; touched up by the
     -- quill when it lifts)
-    function pad.Draw() pad.used = UI.DrawInk(pad, pad.strokes, w, h, SP.INK, 2.4, pad.drawing) end
+    function pad.Draw()
+        for _, host in ipairs(hosts) do
+            UI.DrawInk(host.frame, pad.strokes, w, h, host.def, host.def.width, true)
+            Blend(host)
+        end
+        pad.used = UI.DrawInk(ink, pad.strokes, w, h, SP.INK, 2.4, pad.drawing)
+    end
+    local function Piece(host, n, a, b, color, alpha, width, add)
+        host.inkLines = host.inkLines or {}
+        local l = host.inkLines[n]
+        if not l then
+            l = host:CreateLine(nil, "OVERLAY")
+            host.inkLines[n] = l
+            if add and l.SetBlendMode then pcall(l.SetBlendMode, l, "ADD") l.rpcAdd = true end
+        end
+        l:SetColorTexture(color[1], color[2], color[3], alpha)
+        l:SetThickness(width)
+        l:SetStartPoint("TOPLEFT", host, a[1] / 1000 * w, -a[2] / 1000 * h)
+        l:SetEndPoint("TOPLEFT", host, b[1] / 1000 * w + (a == b and 1 or 0), -b[2] / 1000 * h)
+        l:Show()
+    end
     -- (while the pen is down only its newest piece is drawn: redrawing
     -- every line each move slowed the game, and the pen with it)
     function pad.DrawLast()
@@ -208,18 +258,11 @@ function UI.NewSignPad(parent, w, h, bare)
         local a, b = st and st[#st - 1], st and st[#st]
         if not (b and pad.CreateLine) then return pad.Draw() end
         a = a or b
-        pad.inkLines = pad.inkLines or {}
         pad.used = (pad.used or 0) + 1
-        local l = pad.inkLines[pad.used]
-        if not l then
-            l = pad:CreateLine(nil, "OVERLAY")
-            pad.inkLines[pad.used] = l
+        for _, host in ipairs(hosts) do
+            Piece(host.frame, pad.used, a, b, host.def, host.def[4] or 0.5, host.def.width or 6, host.def.add)
         end
-        l:SetColorTexture(SP.INK[1], SP.INK[2], SP.INK[3], 0.92)
-        l:SetThickness(2.4)
-        l:SetStartPoint("TOPLEFT", pad, a[1] / 1000 * w, -a[2] / 1000 * h)
-        l:SetEndPoint("TOPLEFT", pad, b[1] / 1000 * w + (a == b and 1 or 0), -b[2] / 1000 * h)
-        l:Show()
+        Piece(ink, pad.used, a, b, SP.INK, 0.92, 2.4)
     end
     function pad:SetStrokes(list) self.strokes = list or {} self.Draw() end
     function pad:Clear() self:SetStrokes({}) if self.onInk then self.onInk() end end

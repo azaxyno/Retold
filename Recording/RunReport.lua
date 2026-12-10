@@ -5,7 +5,7 @@ local ADDON_NAME, ns = ...
 -- its companions' notes and the Full Log for the AI storyteller.
 -- =========================================================
 
--- 1.0.4: the run type the Full Log and the story rules go by. A run saved as
+-- 1.1.0: the run type the Full Log and the story rules go by. A run saved as
 -- open world that went into an instance and killed its bosses is a dungeon
 -- run, the same way the built-in writer tells it (seen: Blackfathom Deeps,
 -- 6 bosses, handed to the AI with the open-world rules).
@@ -15,13 +15,21 @@ function ns.EffectiveRunKind(adv)
     if type(adv.bossKills) == "table" and #adv.bossKills > 0 then return "dungeon" end
     return "world"
 end
+-- 1.1.0: which story template a run is told by: a raid night with the raid
+-- facts has its own storyteller; a raid hand-started before them (legacyRaid)
+-- is still told by the dungeon one
+function ns.StoryKindOf(adv)
+    local kind = ns.EffectiveRunKind(adv)
+    if kind == "raid" and type(adv) == "table" and adv.isRaid and not adv.legacyRaid then return "raid" end
+    return kind == "world" and "world" or "dungeon"
+end
 local function IsWorld(adv) return ns.EffectiveRunKind(adv) == "world" end
 -- the label of that effective type ("Dungeon", "Open world adventure")
 local function KindLabel(adv)
     return ns.GetRunKindLabel({ kind = ns.EffectiveRunKind(adv) })
 end
 
--- 1.0.4: the clock time of a shot, in the same local clock as the timeline
+-- 1.1.0: the clock time of a shot, in the same local clock as the timeline
 -- lines around it. The shot's game file name ("WoWScrnShot_120426_232459")
 -- already carries the local time it was taken, so it reads the same on any
 -- computer; date() of the saved epoch time is the fallback (it shifts by the
@@ -317,6 +325,22 @@ function ns.StoryChapterCap(adv)
     return nil
 end
 
+-- 1.1.0: a feature may hide lines of an older recording at read time
+-- (saved data stays as it is). ns.RegisterLogFold(fn): fn(tl, adv) returns
+-- a set { [index] = true } of the lines of tl to leave out.
+local logFolds = {}
+function ns.RegisterLogFold(fn)
+    if type(fn) == "function" then logFolds[#logFolds + 1] = fn end
+end
+local function FoldedLines(tl, adv)
+    local hide = {}
+    for _, fn in ipairs(logFolds) do
+        local ok, set = pcall(fn, tl, adv)
+        if ok and type(set) == "table" then for i in pairs(set) do hide[i] = true end end
+    end
+    return hide
+end
+
 -- 0.6.3: quest objectives of a quest finished later in the run add
 -- nothing to its "Completed" line, so the Full Log leaves them out
 local function FinishedQuests(tl)
@@ -365,6 +389,7 @@ end
 -- First line of the Full Log: the trigger of the matching story skill
 function ns.GetStoryTrigger(adv)
     if adv and IsWorld(adv) then return "use " .. ns.STORY_SKILLS.world end
+    if ns.StoryKindOf(adv) == "raid" then return "use " .. ns.STORY_SKILLS.raid end
     return "use " .. ns.STORY_SKILLS.dungeon
 end
 
@@ -415,6 +440,13 @@ function ns.BuildAdventureFullLog(adv, detail)
     local mates = {}
     table.insert(out, "Roster:")
     local roster = ns.MergedRoster(adv.participants)
+    -- (a raid's company is a headcount, never a name: the roster hook does not
+    -- keep them, and a stray one is left out here too)
+    do
+        local kept = {}
+        for _, p in ipairs(roster) do if p.tier ~= "company" then kept[#kept + 1] = p end end
+        roster = kept
+    end
     if #roster > 0 then
         for _, p in ipairs(roster) do
             local rTag = ns.GetRoleTag(p.role, false)
@@ -541,8 +573,9 @@ function ns.BuildAdventureFullLog(adv, detail)
         tl = copy
     end
     local finished = FinishedQuests(tl)
+    local folded = FoldedLines(tl, adv)
     for i = 1, #tl do
-        local cleanLine = ns.StripColors(tl[i])
+        local cleanLine = not folded[i] and ns.StripColors(tl[i]) or nil
         if cleanLine and FoldedObjective(cleanLine, finished) then cleanLine = nil end
         -- Lines from before 0.6.3 say "[SHOT 2]": give them the full ID
         if cleanLine and code then cleanLine = cleanLine:gsub("%[SHOT (%d+)%]", "[SHOT " .. code .. "-%1]") end
@@ -573,7 +606,7 @@ function ns.BuildAiText(adv, withRules, detail)
         return first .. "\nTemplate version: " .. tostring(ns.TEMPLATE_VERSION or "?") .. "\n" .. rest
     end
     -- 0.8.0: the rules come with the copy, so the "use <skill>" line is left out
-    local tpl = ns.StoryTemplate(ns.EffectiveRunKind(adv))
+    local tpl = ns.StoryTemplate(ns.StoryKindOf(adv))
     return "Write a story from the Retold Full Log at the end of this message. Follow the story rules below; " ..
         "they come with Retold " .. tostring(ns.VERSION or "") .. ", so they always match it, and they replace any older skill of the same name.\n\n" ..
         "---- STORY RULES ----\n" .. tostring(tpl or "") .. "\n\n---- FULL LOG ----\n" .. rest

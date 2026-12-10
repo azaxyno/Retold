@@ -244,6 +244,80 @@ local function ResetScale(s)
     if a and a.SetScale then pcall(a.SetScale, a, 1) end
 end
 
+-- 1.1.0 (seen in game: two companions drew pitch black on the wall while
+-- the others beside them drew fine). A ModelScene made here had no light
+-- of its own, only whatever the game started it with, and a figure whose
+-- body was still being put together when it first drew could stay dark.
+-- Every figure now gets its own soft light from the front (the ambient
+-- part alone keeps a body from ever drawing black), and it is set again
+-- whenever the figure shows, once it is placed, and once more a moment
+-- later.
+local FIG_LIGHT = {
+    dir = { -0.45, 0.60, -0.55 },
+    diffuse = { 0.85, 0.80, 0.72 },
+    ambient = { 0.55, 0.53, 0.52 },
+}
+local function Light(m)
+    if not m then return end
+    pcall(m.SetLightVisible, m, true)
+    local E = _G["Enum"]
+    local dirType = type(E) == "table" and type(E.ModelLightType) == "table" and E.ModelLightType.Directional
+    if m.SetLightType and dirType then pcall(m.SetLightType, m, dirType) end
+    local L = FIG_LIGHT
+    pcall(m.SetLightDirection, m, L.dir[1], L.dir[2], L.dir[3])
+    pcall(m.SetLightDiffuseColor, m, L.diffuse[1], L.diffuse[2], L.diffuse[3])
+    local ok = pcall(m.SetLightAmbientColor, m, L.ambient[1], L.ambient[2], L.ambient[3])
+    m.lightOK = ok and true or false
+end
+
+-- The name a unit stands for now (a unit name moves from one person to
+-- another, so a later pass checks it is still the same person)
+local function UnitWho(unit)
+    if type(unit) ~= "string" or not UnitExists(unit) then return nil end
+    local ok, full = pcall(ns.GetUnitFullName, unit)
+    return ok and type(full) == "string" and full:lower() or nil
+end
+
+-- A figure drawn from a person near you is drawn from them once more a
+-- moment after it is placed: by then the game has finished their body
+-- (skin, face, what they wear), and a drawing made before that could
+-- stay black. Only while the slot still holds that model and the unit is
+-- still the same person; then light and camera are set again.
+local function AfterPlaced(s)
+    local m = s.model
+    if not (m and C_Timer and C_Timer.After) then return end
+    local turn = (s.lightTurn or 0) + 1
+    s.lightTurn = turn
+    C_Timer.After(0.1, function()
+        if s.lightTurn ~= turn or s.model ~= m then return end
+        local again = s.redraw
+        s.redraw = nil
+        local a = m.actor
+        if again and a and UnitWho(again.unit) == again.who
+            and pcall(a.SetModelByUnit, a, again.unit, false, true, false, true) then
+            if again.gear and a.Undress then
+                pcall(a.Undress, a)
+                for _, g in ipairs(again.gear) do
+                    if type(g) == "table" and g.link then pcall(a.TryOn, a, g.link) end
+                end
+            end
+            pcall(a.SetYaw, a, s.camYaw or 0)
+            if a.SetScale then pcall(a.SetScale, a, 1) end
+            ns.Debug("ui", "figure drawn again from " .. again.unit .. " once placed")
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("figure light", "drawn again once placed") end
+        end
+        Light(m)
+        ApplyCam(s)
+        -- 1.1.0: one self-check note per figure (race id, how it was
+        -- drawn, whether the light is set), so a dark figure can be told
+        -- from the others in the report
+        if ns.SelfCheckSeen and s.figPath then
+            ns.SelfCheckSeen("figure look", string.format("%s race %s light %s",
+                s.figPath, tostring(s.figRace or "?"), m.lightOK and "set" or "not set"))
+        end
+    end)
+end
+
 local function FixedCamera(s, bz, tz)
     ResetScale(s)
     if s.cardFrame then
@@ -270,8 +344,10 @@ local function FixedCamera(s, bz, tz)
             s.model:SetPoint("TOPLEFT", s, "TOPLEFT", -s.fitW * CAP_X, 0)
         end
     end
+    Light(s.model)
     ApplyCam(s)
     Reveal(s)
+    AfterPlaced(s)
 end
 
 -- The model's feet and head heights, or nil while it isn't loaded
@@ -342,6 +418,17 @@ local function NewScene(parent)
     pcall(m.SetCameraFieldOfView, m, FOV)
     pcall(m.SetCameraPosition, m, 5.5, 0, 1.1)
     pcall(m.SetCameraOrientationByYawPitchRoll, m, math.pi, 0, 0)
+    Light(m)
+    -- (shown again, as a kept likeness lent to a portrait is: its light
+    -- and camera are set again, and once more a moment later)
+    m:HookScript("OnShow", function(self)
+        Light(self)
+        local s = self.slot
+        if s and s.model == self and s.framed then
+            ApplyCam(s)
+            AfterPlaced(s)
+        end
+    end)
     local okA, actor = pcall(m.CreateActor, m)
     if not okA or not actor then return nil end
     m.actor = actor
@@ -394,11 +481,14 @@ local KEPT, KEPT_ORDER, KEPT_MAX = {}, {}, 12
 -- is never drawn, so the game never loaded it while it still knew who
 -- they were. A parked model now sits on the screen, one pixel in the
 -- bottom left corner and all but clear, so the game loads it at once.
+-- 1.1.0 (a one pixel model could come back black): it is parked at the
+-- size of a normal figure, still all but clear.
+local PARK_W, PARK_H = 140, 210
 local function Park(k)
     k.slot = nil
     k:SetParent(UIParent)
     k:ClearAllPoints()
-    k:SetSize(1, 1)
+    k:SetSize(PARK_W, PARK_H)
     k:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
     k:SetFrameStrata("BACKGROUND")
     k:SetAlpha(0.01)
@@ -433,6 +523,21 @@ local function KeepLook(key, unit)
     if pcall(k.actor.SetModelByUnit, k.actor, unit, false, true, false, true) then
         pcall(k.actor.SetYaw, k.actor, 0)
         k.has = true
+        -- 1.1.0 (a likeness kept the moment someone came under the mouse
+        -- could stay black): it is drawn from them once more a moment
+        -- later, while that unit is still the same person
+        local who = UnitWho(unit)
+        if who and C_Timer and C_Timer.After then
+            C_Timer.After(0.5, function()
+                if KEPT[key] ~= k or UnitWho(unit) ~= who then return end
+                if pcall(k.actor.SetModelByUnit, k.actor, unit, false, true, false, true) then
+                    pcall(k.actor.SetYaw, k.actor, 0)
+                    if k.actor.SetScale then pcall(k.actor.SetScale, k.actor, 1) end
+                    Light(k)
+                    if k.slot and k.slot.model == k and k.slot.framed then ApplyCam(k.slot) end
+                end
+            end)
+        end
         if ns.Notify then ns.Notify("figureKept", key) end
         -- (the test build notes whether the game really loaded it)
         if C_Timer and C_Timer.After then
@@ -500,6 +605,7 @@ end
 
 local function ClearSlotModel(s)
     s.framed, s.fixed, s.cam, s.ready = false, false, nil, nil
+    s.redraw, s.lightTurn = nil, nil
     ReturnKept(s)
     if s.model and s.model.actor then pcall(s.model.actor.ClearModel, s.model.actor) end
     if s.model then s.model:Hide() end
@@ -516,6 +622,10 @@ local function ShowReal(s, unit, gear)
     s.framed, s.fixed, s.cam, s.ready = false, false, nil, nil
     local ok = pcall(a.SetModelByUnit, a, unit, false, true, false, true)
     if not ok then return false end
+    s.redraw = { unit = unit, who = UnitWho(unit), gear = gear }
+    s.figPath = "drawn"
+    local okR, _, _, rid = pcall(UnitRace, unit)
+    s.figRace = okR and ns.SafeNum(rid) or nil
     if gear and a.Undress then
         pcall(a.Undress, a)
         for _, g in ipairs(gear) do
@@ -582,6 +692,8 @@ local function ShowStandIn(s, p)
     if not m then return false end
     local a = m.actor
     s.framed, s.fixed, s.cam, s.ready = false, false, nil, nil
+    s.redraw = nil
+    s.figPath, s.figRace = "stand-in", race
     local kind
     if type(p.face) == "table" and tonumber(p.face.id) and a.SetModelByCreatureDisplayID
         and pcall(a.SetModelByCreatureDisplayID, a, tonumber(p.face.id)) then
@@ -628,7 +740,11 @@ local function ShowKept(s, key)
     if k.slot and k.slot ~= s then return false end
     if s.model and s.model ~= k then s.model:Hide() end
     s.framed, s.fixed, s.cam, s.ready = false, false, nil, nil
+    s.redraw = nil
     k.slot = s
+    s.figPath = "kept"
+    local kd = RetoldDB and RetoldDB.players and RetoldDB.players[key]
+    s.figRace = kd and tonumber(kd.race) or nil
     k:SetParent(s)
     k:SetAlpha(0)
     s.model = k
@@ -726,8 +842,27 @@ local function ShowBoss(slot, name, st, pose)
     slot.tipText = shown and "Boss" or ("Boss. " .. BOSS_UNKNOWN)
 end
 
+-- 1.1.0 (in-game proof): what the game says about a figure's model right
+-- now, for the debug log: whether its body has loaded (and how tall it
+-- measures), or that the slot has no model at all
+local function ModelState(s)
+    local m = s and s.model
+    if not m then return "no model" end
+    local a = m.actor
+    local loaded
+    if a and a.IsLoaded then
+        local ok, v = pcall(a.IsLoaded, a)
+        if ok and type(v) == "boolean" then loaded = v end
+    end
+    local bz, tz = ModelHeight(a)
+    local box = bz and string.format("box %.2f", tz - bz) or (bz == false and "box odd" or "no box")
+    if loaded == nil then return box end
+    return (loaded and "loaded, " or "not loaded, ") .. box
+end
+
 -- Shared with UI_Scenes.lua and UI_FigureWindow.lua
 UI.figures = {
+    ModelState = ModelState,
     ApplyCam = ApplyCam, BOSS_UNKNOWN = BOSS_UNKNOWN, ClassRGB = ClassRGB, ClearSlotModel = ClearSlotModel,
     FIG_ASPECT = FIG_ASPECT, FitModel = FitModel, HasKept = HasKept, Hex = Hex, InkFigure = InkFigure, MEDIA = MEDIA, NearUnit = NearUnit,
     NewSlot = NewSlot, Pose = Pose, SHADOW_TOP = SHADOW_TOP, SHADOW_FEET = SHADOW_FEET, SHADOW_FILE = SHADOW_FILE, STAND_TIP = STAND_TIP, SceneMembers = SceneMembers,

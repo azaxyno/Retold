@@ -15,13 +15,13 @@ local Stories, NewStoryId, ApplyBook = ns.storyStore.List, ns.storyStore.NewId, 
 -- =========================================================
 function ns.FindSharedStory(author, srcId)
     if not author or not srcId then return nil end
-    local a = ns.ShortName and ns.ShortName(author) or author
     for _, st in ipairs(Stories()) do
         local sh = type(st) == "table" and st.shared
         if type(sh) == "table" and sh.srcId == srcId then
-            -- (the one who wrote it, or the friend who passed it on)
+            -- (the one who wrote it, or the friend who passed it on; 1.1.0:
+            -- by the full name, a first name alone still finds an old gift)
             for _, who in ipairs({ sh.author, sh.giver }) do
-                if (ns.ShortName and ns.ShortName(who) or who) == a then return st end
+                if ns.ShareSameName(who, author) then return st end
             end
         end
     end
@@ -48,8 +48,13 @@ function ns.AddSharedStory(d, o)
     end
     -- the author stands where the reader would on their own books: their
     -- gear and look go into their party entry
+    -- (1.1.0: by the full name; a party entry kept as a first name alone
+    -- is taken only when no entry has the whole name)
     local who
-    for _, p in ipairs(parts) do if d.char and p.name and ns.StripRealm(p.name) == ns.StripRealm(d.char) then who = p end end
+    if d.char then
+        for _, p in ipairs(parts) do if not who and p.name and ns.ShareExactName(p.name, d.char) then who = p end end
+        for _, p in ipairs(parts) do if not who and p.name and ns.ShareSameName(p.name, d.char) then who = p end end
+    end
     if not who and d.char then
         who = { name = d.char }
         table.insert(parts, 1, who)
@@ -70,9 +75,11 @@ function ns.AddSharedStory(d, o)
         st.bossInfo[b.name] = { encounter = b.encounter, cls = b.cls ~= "" and b.cls or nil, level = b.level, kind = "skull" }
     end
     st.places = d.places
+    -- 1.1.0: a raid night's facts, so the book is told as one here too (ShareRaid.lua)
+    if ns.shareRaid then pcall(ns.shareRaid.Keep, st, d) end
     -- 1.0.1: the map that came with it (ShareMap.lua)
     st.map = ns.shareMap and ns.shareMap.Keep(d) or nil
-    local giver = o.author and not ns.SameCharacter(o.author, author) and o.author or nil
+    local giver = o.author and not ns.ShareSameName(o.author, author) and o.author or nil
     st.shared = { author = author, giver = giver, at = time(), version = d.app, via = o.via or "code", srcId = d.src,
         signature = d.signature, signDrawn = d.signDrawn }
     -- (0.8.3: a gift goes on the shelf of the character who took it)

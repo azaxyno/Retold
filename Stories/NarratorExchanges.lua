@@ -1,4 +1,4 @@
--- Retold - NarratorExchanges.lua (1.0.4, writer overhaul phase 2)
+-- Retold - NarratorExchanges.lua (1.1.0, writer overhaul phase 2)
 -- The built-in writer's ear for a conversation. NarratorMoments.lua reads
 -- each thing said on its own; this reads what a few friends said TO EACH
 -- OTHER: consecutive party chat within EX_GAP seconds is one exchange
@@ -10,7 +10,7 @@
 --    a label is given only above CONFIDENCE_BAR, and a "dispute" only for
 --    two or more voices with clear blame cues and nothing playful in it
 --    (friendly teasing is never told as a fight).
---  * friction (1.0.4, phase 3): hard words between two voices whatever
+--  * friction (1.1.0, phase 3): hard words between two voices whatever
 --    the tone (blame cues from both, three or more in all), with voices
 --    (who they were) and topic ("pace" when the lines were about how
 --    fast to go). The story plan tells it as a beat in its own words.
@@ -19,7 +19,7 @@
 --  * bestQuote: only a line that may be quoted (said in character, a
 --    chant or cheer, or another tongue). Table talk ("pull", "adds",
 --    "oom") feeds the intent and is never quoted.
---  * reply (1.0.4): the answer a chant or a cheer got from the next
+--  * reply (1.1.0): the answer a chant or a cheer got from the next
 --    voice ({ who, to, u, brush, kind, noun, hurry }): a brush-off ("shut
 --    up"), whom to fight instead, said as an order ("grind some gnolls":
 --    kind is a creature word of the language, noun any other word, which
@@ -61,11 +61,13 @@ local CUES = {
             "told you", "shut up", "why did you", "why are you", "why do you", "you keep", "you always", "stop it" },
         strategy = Set({ "pull", "pulls", "pulling", "pulled", "add", "adds", "tank", "aggro", "cc", "sheep", "trap", "stun", "kite", "oom",
             "drink", "drinks", "heal", "healer", "dps", "interrupt", "kick", "focus", "skull", "patrol", "pack", "mob", "mobs", "boss",
-            "careful", "wait", "los", "mana", "cooldown", "cd" }),
+            "careful", "wait", "los", "mana", "cooldown", "cd",
+            -- (phase 6: a warning about what a foe does, and where to stand)
+            "silence", "silences", "immune", "stand", "spread", "stack", "range", "behind" }),
         route = Set({ "left", "right", "stairs", "ramp", "door", "tunnel", "path", "route", "skip", "shortcut", "upstairs", "downstairs", "where", "corridor" }),
         routePhrases = { "this way", "which way", "go back", "wrong way", "that way", "the way" },
         panic = Set({ "help", "run", "dying", "dead", "die", "omg", "rez", "res", "fleeing", "wipe", "wiped" }),
-        celebrate = Set({ "gg", "wp", "grats", "congrats", "nice", "yay", "woo", "whoo", "woohoo", "finally", "gj", "hooray", "yes" }),
+        celebrate = Set({ "gg", "wp", "grats", "congrats", "nice", "yay", "woo", "whoo", "woohoo", "finally", "gj", "hooray" }),
         celebratePhrases = { "well done", "lets go", "let's go", "we did it", "good job", "nice one" },
         cheer = Set({ "yay", "yaay", "woo", "whoo", "woohoo", "hooray", "hurray", "huzzah", "hooah", "hoorah", "hurrah", "pow", "ya", "tada" }),
         pace = Set({ "time", "long", "slow", "slower", "slowly", "fast", "faster", "hurry", "quick", "quicker", "finished", "late" }),
@@ -109,6 +111,22 @@ function Ex.IsSmash(text)
         if #low >= 4 and #low <= 12 and row:find(low:sub(1, 4), 1, true) and row:find(low:sub(-3), 1, true) then return true end
     end
     return false
+end
+
+-- 1.1.0: a warning shouted in capitals ("DONT CLICK IT"): two words or
+-- more, nearly all capitals, no smash, no chant, no "GG"
+function Ex.IsShout(text)
+    text = tostring(text or "")
+    local letters = select(2, text:gsub("%a", ""))
+    local caps = select(2, text:gsub("%u", ""))
+    if letters < 6 or caps / letters <= 0.85 or text:find("[%[%]|/=]") then return false end
+    local words, long = 0, 0
+    local L = ns.NarratorLexicon()
+    for w in text:lower():gmatch("[%a']+") do
+        words = words + 1
+        if #w >= 3 and not L.laugh[w] and not L.kinds.praise[w] then long = long + 1 end
+    end
+    return not (words < 2 or long < 1 or Ex.IsSmash(text) or Ex.IsCheer(text))
 end
 
 -- A playful chant or battle cry ("assembly party pow pow pow yay ya yay"):
@@ -192,7 +210,7 @@ local function Finish(ex, read, evs, cursor)
     -- what the voices did
     local disputeBy, disputeHits, strat, route, panic, cele, ic, friendly, cheers = {}, 0, 0, 0, 0, 0, 0, false, 0
     local allThrow, best1, bestScore = true, nil, -1
-    local pace = 0
+    local pace, qa = 0, 0
     local on = { strategy = 0, route_debate = 0, panic = 0, celebration = 0, lore_rp = 0 }
     ex.linesOf = on
     for i, u in ipairs(ex.utts) do
@@ -214,6 +232,9 @@ local function Finish(ex, read, evs, cursor)
         if u.inCharacter then on.lore_rp = on.lore_rp + 1 end
         if u.banter or u.isBanter or u.laugh or u.hasLaugh or u.landed or u.isComeback or u.comeback then friendly = true end
         if u.cheer then cheers = cheers + 1 end
+        -- (1.1.0: a "why" or "how" answered flatly, beside laughter or not)
+        if u.qaQ then qa = qa + 1 friendly = true end
+        if u.shout and not ex.shout then ex.shout = u end
         if not u.throwaway then allThrow = false end
         if u.tongue and not ex.tongue then ex.tongue = u.tongue.lang end
         -- the one line that may be quoted: a chant, a tongue, a line in character
@@ -224,6 +245,7 @@ local function Finish(ex, read, evs, cursor)
         end
     end
     ex.bestQuote = best1
+    ex.qa = qa > 0 and qa or nil
     ex.playful = friendly or cheers > 0
     ex.thin = allThrow and cheers == 0 and cele == 0
     local nDisputers = 0

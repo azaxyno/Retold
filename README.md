@@ -17,36 +17,44 @@
 
 Retold is an addon for **World of Warcraft: Forever**. It remembers your adventures the way you lived them: who was there, what was said, why the wipe happened. Then it tells them back as illustrated books that you read by the fire and share with the friends who were there.
 
-- **Version:** 1.0.4a test build (interface `16001`, WoW: Forever)
+- **Version:** 1.1.0 (interface `16001`, WoW: Forever)
 - **Saved data:** `RetoldDB`, on your PC only
 
 ## What it does
 
 - **Every adventure becomes a book.** Dungeons and longer outings with your party record by themselves. Quests and other open-world adventures record when you start them. When a recording ends, Retold writes its book and puts it on your shelf. There is nothing to set up.
-- **The short tale.** Each run opens as a two-page spread: the tale on the left, and a scroll map of the way you went with the best finds on the right.
+- **The short tale.** Each run opens as a two-page spread: the tale on the left, and a scroll map of the way you went with the best finds on the right. When a run had no finds worth showing, the page keeps the words that were said, the moments that mattered or the road you took instead.
 - **Read along.** Let the short tale play scene by scene, and click a telling to see the talk behind it.
 - **The full book.** A chronicle in chapters, with pages that turn, your party standing in the scene, a painted emblem on every chapter and bosses you can point at.
 - **The study.** One room for everything: the bookcase with your Library, the Journal of your runs on the table, your Companions and the letters from your travels.
 - **Reading by the fire.** Turn it on in Options and, when you go away from the keyboard, the study opens and reads one of your books by the fire.
+- **Memories.** By a campfire, on a flight, or when an old companion joins you again, one short true memory from your own old books can float up for a moment: a line a friend said, a find, a fight. Click it to open the book. Options > Notifications > Memories has three looks (floating words, a parchment slip or a line in your chat), the pace, and an off switch.
 - **Mark the moments that matter.** Click the quill when something happens and the book gives that moment its own scene.
 - **Share a book.** Send it to a friend who has Retold, or give anyone a share code. `StoryViewer.html` shows your stories with your screenshots in a browser, offline.
 - **Optional: a richer telling with your own AI.** Retold writes every book by itself. If you like, copy the same adventure into your own AI chat with the ready-made templates, paste the answer back, and the book is rewritten as a fuller telling. For roleplayers, the Copy page does the same for the live scene.
 
-Raid books are still to come.
+Going back to the same dungeon with the same friends on the same day is a quiet repeat: it waits in the Journal under Not bound, where Make the book is still there. A different group, or an epic or set piece for you or a friend, makes it a book of its own (Not bound says so), and a book of a place you have a book of already opens on what changed since the last time. The quiet repeats of one place and one group gather into a single living book, A Season of the Same Road (*Alpha), which gains a short dated entry with each visit. Throw that book away and the next repeat begins a new one.
+
+Raid nights record by themselves at the door of any raid, one book for the night (Alpha: the pages may shift as the raids are learned). The book names the people close to you and counts the rest of the raid. Options > Recording > Raids turns it off.
 
 ## Privacy
 
+- **Nothing is kept until you begin.** Until you click Begin My Chronicle at the end of the welcome, Retold records nothing, inspects nobody, takes no screenshots and sends nothing. Not now keeps it that way.
 - **Everything is made and kept on your PC.** Your books are written by the addon itself, on disk, in your WoW SavedVariables. No account, no API key, no internet access.
 - **What Retold sends to other players**, through the game's own addon messages, and nothing else:
   - its version number, to your group and guild, so you hear about updates (can be turned off);
-  - a quiet note to other Retold users in your group that a book began (can be turned off);
-  - a book you choose to share, to the one friend you name, who has to accept it.
+  - a short note to your group when a run becomes a book, to other Retold users only (can be turned off; never sent from a raid);
+  - a book you choose to share, to the one friend you name, who has to accept it. Books offered to you come from any player by default, and you accept or decline each one (Options > Privacy > Story sharing narrows it to friends, guild and group, or turns it off).
+- **Memories** are read from your own saved books. Retold keeps only which ones were shown and what you did with them (never their words), so none comes back too soon. Nothing is sent, and Options > Notifications > Memories turns it off.
+- **People from your travels** are remembered by name, place and day, and by the kind of time you had together (a dungeon, a campfire you sat at), never by what was said. Options > Who to remember turns it off and has Forget.
+- **In a raid**, only the people close to you are named (at most six to eight); the rest of the raid is counted and never named, remembered or read for gear, and its chat is not kept (apart from up to five lines of a raid warning or the raid leader, kept with no name). A friend is known by a look at your friends list, on your PC. For your own armor sets it looks only at your finds and at what you wear; a set step you reach away from a raid waits for your next raid night's book. Raids are in Alpha: when a raid night ends, the game's ids for the place, its lords and your sets are left in the error report file on your PC (no player, no chat; Options > Keep error reports turns it off).
+- **Your armor sets.** With Keep my road on (Options > Recording), Retold keeps since when a piece of each of your sets was missing, how often you went back to where its pieces came from, and when it was made whole, so the book can tell the end of a long wait and the study can keep a keepsake of it. A friend's set is told only when their find is the last piece by the gear Record party gear already read; nobody is inspected again for it.
 - **It never writes in chat** and never speaks for you.
 - **The AI is your own tool.** Text reaches it only when you copy and paste it yourself.
 - **You choose what is kept.** Options > Privacy has a switch for each kind of chat, and out-of-character chat is never kept in a recording.
 - **Delete everything** with `/retold wipe` or Options > Privacy > Delete All Data.
 
-The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and in game under `/retold setup`.
+The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and in game under **Options > Privacy**.
 
 ## Installation
 
@@ -55,7 +63,8 @@ The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and i
    World of Warcraft\_forever_\Interface\AddOns\Retold\Retold.toc
    ```
 2. Restart the game and enable **Retold** on the character select AddOns screen.
-3. Log in. A short setup opens once. Then type `/retold`.
+3. Play on one game window at a time per account. The game keeps one saved file for your addons, and the window that closes last writes it, so books made in the other window would be lost.
+4. Log in. A sealed letter opens once for your account: click its seal for a short walk through your study, then **Begin My Chronicle** to start (you can sign your chronicle there), or **Not now** to keep Retold off until you type `/retold`.
 
 ## Slash commands
 
@@ -65,6 +74,7 @@ The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and i
 |---|---|
 | `/retold` | Open the study |
 | `/retold book` | Open the Library (also `stories`) |
+| `/retold memory` | Show one memory from your old books now (also `memories`) |
 | `/retold adventures` | Open the Journal of your runs (also `runs`) |
 | `/retold companions` | Open Companions |
 | `/retold start` | Start recording an adventure |
@@ -73,9 +83,8 @@ The full list of what is recorded is in the [guide](docs/GUIDE.md#privacy) and i
 | `/retold end` | End and save the recording (also `stop`) |
 | `/retold map` | The map of the run that records, or of your last run (also `way`) |
 | `/retold options` | Open Options (also `config`) |
-| `/retold setup` | Show the privacy note and the setup choices again (also `privacy`) |
-| `/retold firstrun` | Meet Retold again as a new player; everything you have is kept (also `newplayer`) |
-| `/retold news` | Show what is new in this version (also `whatsnew`) |
+| `/retold welcome` | Play the welcome again, from the letter |
+| `/retold firstrun` | Meet Retold again as a new player: the welcome from the letter; everything you have is kept (also `newplayer`) |
 | `/retold feedback` | Where to send ideas and bug reports (also `bug`) |
 | `/retold debug` | Open the debug report to copy into a bug report (`debug clear`, `debug verbose`) |
 | `/retold quick` | Copy the live scene with the last used slice |

@@ -1,63 +1,29 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- THE FIRST VISIT (0.8.0, part 7): what the guide and the one-time hints
--- remember, and the example book the guide shows.
---
--- The guide walks a new player through the study once. It is offered by
--- itself only after the very first setup, and once more at most if it
--- was put away without an answer (Later, Escape, a fight, a logout or a
--- crash): guideOffers counts the offers. "Done" and "Skip" are
--- remembered (guideDone). 0.8.3: all of it is kept for each character
--- (ns.CharGet / ns.CharSet, Characters.lua), so a new character gets the
--- whole first visit. "Show the guide again" always works and
--- changes none of this until it is answered.
+-- THE FIRST VISIT (0.8.0, part 7): what the one-time hints remember, and
+-- the example book the welcome shows (the guide's records are gone, 1.1.0).
 --
 -- A hint is one line shown on the page it belongs to until the player has
 -- done the thing it speaks of (hints[key] = true, for each character).
 --
 -- The example book is made up and is NEVER saved: it lives in
--- ns.state.example while the guide runs, and ns.GetStories / ns.FindStory
+-- ns.state.example while the welcome shows, and ns.GetStories / ns.FindStory
 -- (Stories.lua) show it next to the real stories. A logout or a crash
 -- leaves nothing behind, because it never was in the saved data.
 -- =========================================================
 
--- "new" (never offered), "later" (offered once and put away: it may come
--- back once), "done", "skipped" (also: offered twice and never answered)
-function ns.GuideState()
-    if not RetoldDB then return "new" end
-    local d = ns.CharGet("guideDone")
-    if d == "done" or d == "skipped" then return d end
-    local n = tonumber(ns.CharGet("guideOffers")) or 0
-    if n >= 2 then return "skipped" end
-    return n == 1 and "later" or "new"
-end
-
--- The guide was offered by itself (counted: it is offered twice at most)
-function ns.GuideOffered()
-    if not RetoldDB then return end
-    ns.CharSet("guideOffers", (tonumber(ns.CharGet("guideOffers")) or 0) + 1)
-end
-
--- how: "done" or "skipped"
-function ns.GuideEnd(how)
-    if not RetoldDB or (how ~= "done" and how ~= "skipped") then return end
-    ns.CharSet("guideDone", how)
-    ns.Debug("info", "guide " .. how)
-end
-
 -- Everything a new player meets for the first time comes again: the
--- sealed welcome letter, the guide and its one-time
--- hints (for testing the first run). Settings, stories and recordings
--- are kept.
+-- welcome card (and with it the dormant time until Begin my chronicle),
+-- the example book after it, and this character's one-time hints (for
+-- testing the first run). Settings, stories and recordings are kept.
 function ns.ResetFirstRun()
     if not RetoldDB then return end
-    ns.CharSet("setupVersion", 0)
-    ns.CharSet("guideDone", nil)
-    ns.CharSet("guideOffers", nil)
+    RetoldDB.setupDone, RetoldDB.setupShown, RetoldDB.welcomeDone, RetoldDB.welcomeTour = nil, nil, nil, nil
+    ns.CharSet("setupVersion", nil)
     ns.CharSet("setupOffers", nil)
     ns.CharSet("hints", nil)
-    ns.Debug("info", "first run reset: the welcome letter comes again")
+    ns.Debug("info", "first run reset: the welcome card comes again, Retold is dormant until Begin")
 end
 
 -- =========================================================
@@ -107,7 +73,10 @@ local EXAMPLE_TEXT = [[
 
 |cffffd100Chapter 1: The Missing Tank|r
 [emblem:cave]
-The mouth of Wailing Caverns breathed damp and sulphur. |cff{MAGE}Bonna|r counted heads and frowned: no tank. A moment later |cff{WARRIOR}Corwin Ashby|r came running down the slope, still buckling his shield.
+The mouth of Wailing Caverns breathed damp and sulphur. |cff{MAGE}Bonna|r counted heads and frowned: no tank.
+|cff{c}{you}|r asked what everyone was thinking:
+"{line}"
+A moment later |cff{WARRIOR}Corwin Ashby|r came running down the slope, still buckling his shield.
 A few tunnels in, |cff{DRUID}Odwin|r dropped back a step:
 "Sorry. I still haven't learned to cure poison."
 |cff{c}{you}|r hid a smile. Growing up two doors from |cff{DRUID}Odwin|r had taught |cff{c}{you}|r one thing: |cff{DRUID}Odwin|r never finished an errand.
@@ -130,7 +99,7 @@ Two serpent lords later, |cff{ROGUE}Tumm|r counted the gems in the pouch and wen
 Nobody answered. |cffDC143CMutanus the Devourer|r fell without |cff{ROGUE}Tumm|r, who thanked them all for the run all the same.
 Looking back: for once, it was not |cff{DRUID}Odwin|r who forgot something.
 
-|cff9e9e9eBosses: 4 | Wipes: 0 | Deaths: 0|r
+|cff9e9e9eBosses: 4 | Wipes: 1 | Deaths: 3|r
 ]]
 
 -- The two likeness figures wear real outfits (items seen on Forever)
@@ -165,22 +134,75 @@ local function You()
         side = (side == "Horde") and "Horde" or "Alliance" }
 end
 
+-- 1.1.0: the line the welcome shows in the party's chat (drawn in the
+-- study, never sent) and Chapter 1 quotes. ns.ExampleLine() gives your
+-- character's first name and the line.
+ns.EXAMPLE_LINE = "Has anyone seen our tank?"
+function ns.ExampleLine()
+    local ok, me = pcall(You)
+    return (ok and me and me.first) or "You", ns.EXAMPLE_LINE
+end
+
+-- (Mor 9 Dec) The example's finds: real Wailing Caverns drops by their
+-- game ids, so their colour, icon and tooltip are the game's own. Facts
+-- only: who took it, from which lord, its quality (all rare).
+-- who: "you" or a friend's full name
+local EXAMPLE_FINDS = {
+    { plain = "[Venomstrike]", id = 6469, q = 3, cls = 2, who = "you", from = "Lord Serpentis" },
+    { plain = "[Cobrahn's Grasp]", id = 6460, q = 3, cls = 4, who = "Corwin Ashby", from = "Lord Cobrahn" },
+    { plain = "[Stinging Viper]", id = 6472, q = 3, cls = 2, who = "Odwin Marrow", from = "Lord Pythas" },
+    { plain = "[Serpent's Shoulders]", id = 5404, q = 3, cls = 4, who = "Tumm Brightwater", from = "Lady Anacondra" },
+}
+-- ... and when each lord fell (minutes into the 52-minute run): the map
+-- places them by name on the Wailing Caverns floor
+local EXAMPLE_LORDS = { { "Lady Anacondra", 9 }, { "Lord Cobrahn", 21 }, { "Lord Pythas", 33 }, { "Lord Serpentis", 44 } }
+
+local function ExampleFinds(me)
+    local out = {}
+    for _, f in ipairs(EXAMPLE_FINDS) do
+        out[#out + 1] = { plain = f.plain, colored = f.plain, id = f.id, q = f.q, cls = f.cls,
+            looter = f.who == "you" and me.full or f.who, source = "from " .. f.from }
+    end
+    return out
+end
+
+-- The run the example's map is drawn from (never saved, like the book):
+-- the way in, each lord's pull and fall, the way out
+local function ExampleMapRun(st)
+    local t0 = st.startTime
+    local function At(min, text) return "[" .. date("%H:%M:%S", t0 + min * 60) .. "] " .. text end
+    local tl = { At(0, "Adventure began in Wailing Caverns") }
+    for _, l in ipairs(EXAMPLE_LORDS) do
+        tl[#tl + 1] = At(l[2] - 2, "[BOSS ENGAGED] " .. l[1])
+        tl[#tl + 1] = At(l[2], "[BOSS KILL] " .. l[1] .. " after 1:50")
+    end
+    return { id = "example:map", example = true, kind = st.kind, zone = st.zone, instanceName = st.instanceName,
+        title = st.title, participants = st.participants, bossKills = st.bossKills,
+        startTime = st.startTime, endTime = st.endTime, duration = st.duration,
+        startDate = st.startDate, endDate = st.endDate, fullTimeline = tl, status = "Completed" }
+end
+
 local function BuildExample()
     local now = time()
     local stamp = date("%Y-%m-%d %H:%M", now)
     local me = You()
     local race = RACES[me.side]
-    local words = { date = stamp, youFull = me.full, you = me.first, c = me.hex }
+    local words = { date = stamp, youFull = me.full, you = me.first, c = me.hex, line = ns.EXAMPLE_LINE }
     for class, hex in pairs(ns.CLASS_COLORS) do words[class] = hex end
     local text = EXAMPLE_TEXT:gsub("{(%w+)}", words)
     local st = {
         id = ns.EXAMPLE_ID, example = true,
+        -- (1.1.0: no Contents page: the welcome opens it at the party
+        -- facing Chapter 1)
+        noContents = true,
         kind = "dungeon", instanceName = "Wailing Caverns", zone = "Wailing Caverns",
         char = me.full,
         startDate = stamp, endDate = stamp, startTime = now - 52 * 60, endTime = now,
         duration = 52 * 60,
         importedAt = now, importedWith = ns.VERSION,
-        bossCount = 4, deaths = 0,
+        bossCount = 4, deaths = 3, wipes = 1,
+        -- (what happened, as facts: a memory from this book reads them)
+        bossKills = { "Lady Anacondra", "Lord Cobrahn", "Lord Pythas", "Lord Serpentis" },
         participants = {
             { name = me.full, classFile = me.classFile, race = me.race, sex = me.sex, role = "DAMAGER" },
             { name = "Corwin Ashby", classFile = "WARRIOR", class = "Warrior", race = race.corwin, sex = 2, role = "TANK" },
@@ -191,6 +213,8 @@ local function BuildExample()
             { name = "Tumm Brightwater", classFile = "ROGUE", class = "Rogue", race = race.tumm, sex = 3, role = "DAMAGER" },
         },
     }
+    st.keyLoot = ExampleFinds(me)
+    st.mapRun = ExampleMapRun(st)
     local cleaned = ns.CleanStoryHeader(ns.NormalizeStoryText(text))
     st.story = cleaned
     local meta = ns.storyStore.ApplyBook(st, cleaned)

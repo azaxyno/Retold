@@ -58,6 +58,8 @@ function Mp.Tween(key, secs, fn, done, name)
         Mp.tweens[key] = nil
         old.fn(1)
         if old.done then old.done() end
+        -- (a walk replaced by a newer one is a stopped animation, still reported)
+        if old.name then ns.AnimDone({ rpcPlayAt = old.at }, old.name, true) end
     end
     if not UI.motion.On() or secs <= 0 then
         fn(1)
@@ -506,20 +508,11 @@ end
 -- =========================================================
 function Mp.Unroll(u)
     local rb = Mp.ribbon
-    local w, h = rb:GetWidth() or 300, rb:GetHeight() or 75
     u = max(0.08, min(1, u))
-    rb.tex:ClearAllPoints()
-    if u >= 1 then
-        -- (0.8.3: unrolled, the art is the ribbon's own size again and
-        -- follows it: it kept the size it had as the roll ended, so a name
-        -- set for a ribbon that grew afterwards ran onto the curls)
-        rb.tex:SetAllPoints(rb)
-        rb.tex:SetTexCoord(0, 1, 0, 1)
-    else
-        rb.tex:SetPoint("CENTER")
-        rb.tex:SetSize(w * u, h)
-        rb.tex:SetTexCoord(0.5 - u / 2, 0.5 + u / 2, 0, 1)
-    end
+    -- (1.1.0: the curls roll outward from the middle; unrolled, the pieces
+    -- lie over the ribbon's whole width, and Mp.FitRibbon lays them again
+    -- whenever the ribbon changes size)
+    Mp.RibbonLay((rb:GetWidth() or 300) * u)
     rb.text:SetAlpha(max(0, min(1, (u - 0.7) / 0.3)))
 end
 
@@ -602,6 +595,13 @@ function Mp.GlideTo(T, named, secs, hop, travel)
     Mp.S = s1
     Mp.Show(from, true)
     Mp.walk = { from = from, to = T, secs = tonumber(secs) or Mp.WALK_MIN }
+    -- (1.1.0a) the walk is a watched animation only where it can be seen:
+    -- the map is shown, the party has a floor to walk on and the walk is
+    -- longer than a blink. Otherwise it lands at once and is not counted
+    -- (a hidden window never ticks, so it used to "finish" late or at once).
+    local fr = Mp.Frame and Mp.Frame()
+    local seen = fr and fr:IsShown() and tab and Mp.walk.secs >= 0.1
+    if not seen then Mp.walk.secs = 0 end
     Mp.Tween("glide", Mp.walk.secs, function(u)
         -- (even along the road: the story clock, not the run's seconds)
         local at = u >= 1 and T or Mp.RunOf(s0 + (s1 - s0) * Ease(u))
@@ -609,7 +609,7 @@ function Mp.GlideTo(T, named, secs, hop, travel)
         if travel then shown = Mp.DrawnT(way, shown) end
         Mp.Show(shown, u >= 1 and T == from, true)
         if Mp.qx and Mp.qtab == Mp.tab then Mp.Follow(Mp.qx, Mp.qy) end
-    end, nil, "map follows the pages")
+    end, nil, seen and "map follows the pages" or nil)
 end
 
 -- How long the short tale's map takes to walk from where it stands to T:

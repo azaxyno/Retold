@@ -33,6 +33,9 @@ end
 -- is { kind = "story" | "chronicle", id = ... }.
 -- With a story it opens that story's book (its chronicle's book when it
 -- is in one, at the story's first page); without one, the shelf.
+-- atPages: true opens straight to the pages; a function(pages) -> page
+-- number opens at that page once the book is laid out (nil: the front
+-- cover, as always).
 function UI.OpenStoryBook(storyId, atPages)
     if UI.HideTooltip then UI.HideTooltip() end
     if UI.HideItemTip then UI.HideItemTip() end
@@ -43,17 +46,18 @@ function UI.OpenStoryBook(storyId, atPages)
         local target = c and { kind = "chronicle", id = c.id } or { kind = "story", id = storyId }
         local K = UI.book
         local TL = UI.tale
-        if not atPages and TL and TL.frame and TL.frame:IsShown() then TL.frame:Hide() end
+        if atPages ~= true and TL and TL.frame and TL.frame:IsShown() then TL.frame:Hide() end
         local alreadyFront = K and K.frame and K.frame:IsShown() and ns.state.section == "BOOK"
             and ns.state.bookView == "BOOK" and K.state == "FRONT"
             and ns.state.bookOpen and ns.state.bookOpen.id == target.id
-        if K and not alreadyFront then K.animateOpen = true end
+        if K and (not alreadyFront or type(atPages) == "function") then K.animateOpen = true end
         ns.state.bookView = "BOOK"
         ns.state.bookOpen = target
         ns.state.bookStoryId = storyId
         B.jumpTo = storyId
         -- 1.0.2: the short tale's "Read the whole tale": the pages, not the closed cover
-        B.openAtPages = atPages and true or nil
+        -- 1.1.0: a memory's "Open": at the page of the remembered moment
+        B.openAtPages = (type(atPages) == "function" and atPages) or (atPages and true) or nil
     else
         ns.state.bookView = "SHELF"
     end
@@ -281,8 +285,8 @@ end
 
 function B.AskShareName(st)
     UI.AskLine({ title = "Share with a friend",
-        sub = "Their character name: the first name is enough (Morai, Morai Galeclaw or Morai-Realm). They need Retold 0.7.0 or newer and get a popup to accept it.",
-        placeholder = "Morai", okText = "Send",
+        sub = "Their character name, first and last (Morai Galeclaw). They need Retold 0.7.0 or newer and get a popup to accept it.",
+        placeholder = "Morai Galeclaw", okText = "Send",
         complete = ns.ShareNameComplete,
         onAccept = function(text) B.SendShare(st, text) end })
 end
@@ -369,7 +373,8 @@ end
 -- richer page on the book's run, UI_TellRicher.lua)
 function B.TellRicher(st)
     local run = st and ns.StoryRun(st)
-    if run and UI.OpenTellRicher then UI.OpenTellRicher(run) end
+    if run and UI.OpenTellRicher then UI.OpenTellRicher(run)
+    elseif st and st.seasonId and UI.OpenTellRicherSeason then UI.OpenTellRicherSeason(st) end
 end
 
 -- =========================================================

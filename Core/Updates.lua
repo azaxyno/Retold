@@ -32,7 +32,7 @@ function ns.CompareVersions(a, b)
     if a1 ~= b1 then return a1 > b1 and 1 or -1 end
     if a2 ~= b2 then return a2 > b2 and 1 or -1 end
     if a3 ~= b3 then return a3 > b3 and 1 or -1 end
-    -- (1.0.4: a test build, "1.0.4a", comes before its release, "1.0.4";
+    -- (1.1.0: a test build, "1.1.0a", comes before its release, "1.1.0";
     -- among test builds the later letter is newer)
     if as ~= bs then
         if as == "" then return 1 end
@@ -43,7 +43,8 @@ function ns.CompareVersions(a, b)
 end
 
 local function On()
-    return ns.Get("versionCheck") ~= false
+    -- (1.1.0: nothing is sent or heard while Retold is dormant)
+    return ns.Get("versionCheck") ~= false and not ns.Dormant()
 end
 
 local function Register()
@@ -157,18 +158,41 @@ end)
 -- there it is not shown again at 1.0.0.
 -- =========================================================
 ns.WHATS_NEW = {
-    ["1.0.4"] = {
-        title = "What's new", sub = "Retold 1.0.4", noGuide = true,
-        { head = "Books stay whole",
-            "A teleport, a loading screen or a reload no longer cuts a book in two.",
-            "Stepping out of a dungeon and back in, to repair or to fetch a summon, keeps one book.",
+    ["1.1.0"] = {
+        title = "Retold 1.1.0 -- By the Campfire", sub = "Welcome back, chronicler. A few new things are waiting in your study:",
+        noGuide = true, closeText = "Got it", intro = true,
+        noteSay = "A new version of Retold is here: 1.1.0. See what's new?",
+        { head = "What's new in 1.1.0",
+            "Campfire & flight memories: Rest by a fire or take a flight path, and moments from your old books drift back to you.",
+            "Raids (Alpha) & richer chapters: Raids now record alongside dungeons, and your Companions page has been refreshed.",
+            "Season books *Alpha & farm books *Alpha: a dungeon you keep going back to with the same crew grows one book, and the hunt for an armor set becomes a book of its own.",
         },
-        { head = "Quiet runs wait for you",
-            "A dungeon or outing with little in it does not become a book by itself. It waits in the Journal under Not bound, and Make the book is still there when you want it.",
-            "The setup's first switch now covers dungeons and party outings together.",
+        { head = "Books stay whole",
+            "Every book opens as a two-page tale: the story on one page, and on the other the way of the run, with its lords, who was there, the spoils and the night's best find.",
+            "The built-in writer tells who was there, what was said and why a fight went wrong. What friends say is kept exactly as typed, and an exchange of emotes is told as one small scene.",
+            "A teleport, a loading screen, a disconnect or a logout no longer cuts a book in two.",
+            "Quiet runs wait in the Journal under Not bound. Up to 70 runs are kept for each character, and a run that has a book is never cleared.",
+            "Options > Recording > Scene highlight sets how the short tale marks a scene: a soft wash, a thin edge or nothing.",
+        },
+        { head = "Season books *Alpha, farm books *Alpha and sets",
+            "A repeat of a dungeon becomes its own book only when something is new. Quiet repeats with the same crew gather into one season book *Alpha that grows.",
+            "A farm book *Alpha follows the hunt for an armor set across dungeons, from the first miss to the day it is whole. Sets you complete stand as keepsakes on your study's mantel.",
+        },
+        { head = "Raids (Alpha)",
+            "A raid night records by itself and becomes a book told in acts, with your friends by name and the rest of the raid only counted. Raids are in Alpha, so their pages may change. Options > Recording > Raids turns them off.",
+        },
+        { head = "Companions and the map",
+            "A companion's page is a keepsake that grows with every evening together. Letters can be tagged Friend, Guild, Rival or Kin, and the wall has tabs.",
+            "Every zone and the six capitals are drawn in the truer ink style, and dungeon walking lines follow their halls.",
+        },
+        { head = "Reading by the fire",
+            "Reading by the fire keeps trying while you are away. Your character in the armchair is Experimental: on by default only for a Skyborne, and every other race turns it on in Options.",
+        },
+        { head = "The story template changed",
+            "If you write your books with your own tool, copy the template again from Options > AI & Copy (version 1.3.0). Write a book again to see the new wording.",
         },
         { head = "Notes and keys",
-            "The notes above your chat now stack neatly instead of covering each other, and at login the setup letter comes first, then any question about a book, then this news.",
+            "The notes above your chat now stack neatly instead of covering each other.",
             "Retold tries to carry the keys you set before the rename over to its new entries. If one is missing, set it again in Key Bindings > AddOns.",
         },
     },
@@ -319,11 +343,12 @@ function ns.NewsVersion(v)
     return v:match("^(%d+%.%d+%.?%d*)") or v
 end
 
--- True while no character on this account has signed the setup letter
--- (a fresh install: nothing is "new" to its player)
+-- True while this account has not begun its chronicle and no character
+-- signed an older setup letter (a fresh install: nothing is "new" to its
+-- player). 1.1.0: the account's setupDone (Characters.lua) answers first.
 function ns.FreshInstall()
     if not RetoldDB then return true end
-    if RetoldDB.setupVersion then return false end
+    if ns.SetupDone() or RetoldDB.setupVersion then return false end
     for _, c in pairs(RetoldDB.chars or {}) do
         if type(c) == "table" and c.setupVersion then return false end
     end
@@ -350,7 +375,9 @@ function ns.WhatsNewToShow()
     -- (only a fresh install marks it read: a new character must not hide
     -- it from the account's other characters)
     -- (a letter for `everyone` waits until the setup is signed instead)
-    if not ns.CharGet("setupVersion") then
+    -- (1.1.0: the setup is the account's: a new character of a player who
+    -- began reads the news like the others)
+    if not ns.SetupDone() then
         if ns.FreshInstall() and not (type(lines) == "table" and lines.everyone) then RetoldDB.newsSeen = key end
         return nil
     end
@@ -381,6 +408,9 @@ end
 
 -- 1.0: the author's note and the ideas ahead (Options > About > Dev note &
 -- future updates, UI_News.lua: UI.ShowDevNote). Ideas, never dates.
+-- The one switch: false keeps the author's note out of every place players
+-- can see it (update letter foot, Options > About). Set true to bring it back.
+ns.DEV_NOTE_ON = false
 ns.DEV_NOTE = {
     title = "A note from the author", sub = "Dev note & future updates",
     { plain = true,
@@ -393,7 +423,7 @@ ns.DEV_NOTE = {
         "Hardcore mode: a dedicated mode for Hardcore characters, framing one-life journeys around the stakes of every pull.",
         "A voice that reads: your stories read aloud to you by the fire, as a narrator would tell them.",
         "Voices from the call: a trickier idea that might work out, capturing group voice chat, cleaning out the background chatter, and pulling the best lines spoken outside the game into your book.",
-        "Raids: full raid nights recorded and bound like dungeons, complete with their own maps and emblems.",
+        "Raids: their own maps and emblems for each raid.",
         "Bound Together: friends who recorded the same group run can combine all of their books into one volume told from every perspective.",
         "Guild books: shared adventures set aside on a dedicated shelf as part of your guild's history.",
         "More languages: bringing books and pages to more languages so players can read their stories in their own words.",

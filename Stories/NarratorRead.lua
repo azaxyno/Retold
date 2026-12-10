@@ -161,8 +161,10 @@ local function Parse(line)
         return { kind = "reset", foe = Trim(foe), pct = tonumber(rest:match("at (%d+)%%")), moves = Moves(rest) }
     end
     if tag:match("^WIPE") then
-        return { kind = "wipe", foe = rest:match("^Party wiped on (.-) at %d+%%") or rest:match("^Party wiped on (.-) after")
-            or rest:match("^Party wiped on (.-) in "), pct = tonumber(rest:match(" at (%d+)%%")),
+        -- a party wipe reads "Party wiped on X", a raid wipe "The raid wiped on X"
+        local on = rest:gsub("^The raid wiped on ", "Party wiped on ", 1)
+        return { kind = "wipe", foe = on:match("^Party wiped on (.-) at %d+%%") or on:match("^Party wiped on (.-) after")
+            or on:match("^Party wiped on (.-) in "), pct = tonumber(rest:match(" at (%d+)%%")),
             pack = rest:match("^Party wiped fighting (.-) in ") }
     end
     if tag == "DEATH" then
@@ -222,6 +224,14 @@ local function Parse(line)
         local fled = rest:match("tried to flee (%S+)")
         e.flee = fled and (fled == "once" and 1 or fled == "twice" and 2 or tonumber(fled) or 1) or 0
         e.fell = NameList(rest:match(" %- ([^%-]-) fell") or "")
+        -- 1.1.0: how a fight that cost someone began and grew
+        e.joined = tonumber(rest:match(" %- (%d+) more foes? joined after "))
+        if e.joined then
+            local tail = rest:match(" %- %d+ more foes? joined after ([^%-]*)") or ""
+            e.joinFled = tail:find("after one fled", 1, true) ~= nil
+        end
+        local owner, pet = rest:match(" %- first went for (.-)'s pet ([^%-]-) %- ")
+        if owner and pet then e.firstPet, e.firstOwner = pet, owner end
         if rest:find("the party disengaged", 1, true) or rest:find("you disengaged", 1, true) then e.outcome = "left"
         elseif rest:find("the party won", 1, true) or rest:find("defeated", 1, true) then e.outcome = "won" end
         return e
@@ -261,7 +271,7 @@ local function Parse(line)
         return who and { kind = "level", who = who, n = n } or nil
     end
     if tag == "APART" then
-        -- 1.0.4: what a friend did while away from the party, as plain
+        -- 1.1.0: what a friend did while away from the party, as plain
         -- facts ("Grim went to Ironforge", "... reached level 32", "... fell",
         -- "... is up again", "... came back"). NarratorMeanwhile.lua tells
         -- them; the party's own story never does.
@@ -360,6 +370,40 @@ local function Parse(line)
 end
 R.Parse = Parse
 
+-- (1.1.0, raids) A night of ten, twenty or forty people holds far more
+-- talk than the reader can understand in the time a book may take. At
+-- most R.UTT_CAP spoken lines go on to be understood, those that
+-- matter most: near a kill, a wipe or a fall, said by the inner circle
+-- (the people of the party table) or called by a raid leader or a raid
+-- warning. The rest are dropped from the reading only; the Full Log is
+-- untouched. Time order and each line's neighbours are kept.
+R.UTT_CAP = 150
+R.UTT_NEAR = 60             -- seconds around a kill, a wipe or a fall
+local LEADER = { ["Raid Warning"] = true, ["Raid Leader"] = true }
+function R.CapUtterances(utts, events, cap)
+    cap = tonumber(cap) or R.UTT_CAP
+    if #utts <= cap then return utts end
+    local marks = {}
+    for _, e in ipairs(events or {}) do
+        if e.kind == "bosskill" or e.kind == "wipe" or e.kind == "death" or e.kind == "reset" then marks[#marks + 1] = e.t or 0 end
+    end
+    local scored, m = {}, 1
+    for i, u in ipairs(utts) do
+        local score = (u.party and 3 or 0) + (LEADER[u.channel or ""] and 3 or 0) + (u.kind == "emote" and 1 or 0)
+        local t = u.t or 0
+        while m < #marks and marks[m] < t - R.UTT_NEAR do m = m + 1 end
+        if marks[m] and marks[m] >= t - R.UTT_NEAR and marks[m] <= t + R.UTT_NEAR then score = score + 4 end
+        scored[i] = { i = i, score = score }
+    end
+    table.sort(scored, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.i < b.i end)
+    local keep = {}
+    for k = 1, cap do keep[scored[k].i] = true end
+    local out = {}
+    for i, u in ipairs(utts) do if keep[i] then out[#out + 1] = u end end
+    for n, u in ipairs(out) do u.n = n end
+    return out
+end
+
 -- The run's events in order; the same event twice in a row is told once,
 -- and a line the log holds twice (a run picked up after a reload) is read
 -- once. 0.8.3: e.t is the seconds since the run's first line, across
@@ -367,11 +411,17 @@ R.Parse = Parse
 function R.Events(adv)
     local events, lastKey, seen = {}, nil, {}
     local first, last, days = nil, nil, 0
-    for _, line in ipairs(type(adv.fullTimeline) == "table" and adv.fullTimeline or {}) do
+    -- (1.1.0: an older run's "joined" and "left" of one person in one
+    -- second, once by the first name and once by the full one, is no
+    -- coming or going: Features/People/PartyChanges.lua names the pairs)
+    local okF, flips = pcall(function() return ns.PartyNameFlips and ns.PartyNameFlips(adv.fullTimeline) end)
+    flips = okF and type(flips) == "table" and flips or {}
+    for li, line in ipairs(type(adv.fullTimeline) == "table" and adv.fullTimeline or {}) do
         local plain = ns.StripColors(tostring(line or ""))
         local h, m, sec = plain:match("^%[(%d+):(%d+):(%d+)%]")
         local clock = h and (tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(sec)) or nil
         local ok, e = pcall(Parse, line)
+        if flips[li] then e = nil end
         if ok and e and not (clock and seen[plain]) then
             seen[plain] = true
             e.clock = h and (h .. ":" .. m .. ":" .. sec) or nil
@@ -395,6 +445,11 @@ function R.Events(adv)
             end
             local key = e.kind .. "|" .. tostring(e.text or e.foe or e.foes or e.name or e.place or e.item or e.who or e.id or "")
                 .. (e.kind == "level" and ("|" .. tostring(e.n)) or "")
+                -- (phase 6: a fall is its own event: two of the party down to the
+                -- same foe, or the same one down to it again later, are two falls)
+                .. (e.kind == "death" and ("|" .. tostring(e.who) .. "|" .. tostring(e.t)) or "")
+                -- (and a healer's raises in a row are each one: who was raised tells them apart)
+                .. (e.kind == "rez" and ("|" .. tostring(e.target)) or "")
                 .. (e.kind == "apart" and ("|" .. e.what .. "|" .. tostring(e.who) .. "|" .. tostring(e.n or "")) or "")
             -- two fights with the same foes are two fights when the log
             -- says how long each ran
@@ -469,7 +524,18 @@ local RARITY = { [2] = "uncommon", [3] = "rare", [4] = "epic", [5] = "legendary"
 
 -- The item of the run: the best rarity (green or better), the first one
 -- found when two tie
+-- (9 Dec, Page 1 balance: one definition. The best prize is the find
+-- Page 2 puts first, Tale.Spoils, when it is green or better; the book's
+-- "Item of the run" and its one sentence of the prize name the same.)
 function R.BestItem(adv)
+    local Tl = ns.tale
+    if Tl and Tl.Spoils and type(adv) == "table" then
+        local ok, top = pcall(Tl.Spoils, adv, 1)
+        local it = ok and type(top) == "table" and top[1] or nil
+        if not it or (tonumber(it.q) or 0) < 2 then return nil end
+        local raw = type(adv.keyLoot) == "table" and adv.keyLoot[it.at] or nil
+        return { name = it.name, q = it.q, who = type(raw) == "table" and raw.looter or it.who, rarity = RARITY[math.min(it.q, 5)] }
+    end
     local best
     for _, it in ipairs(type(adv.keyLoot) == "table" and adv.keyLoot or {}) do
         local q = tonumber(type(it) == "table" and it.q) or 0

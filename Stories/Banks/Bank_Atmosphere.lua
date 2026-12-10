@@ -1,4 +1,4 @@
--- Retold - Banks/Bank_Atmosphere.lua (1.0.4, writer overhaul phase 4)
+-- Retold - Banks/Bank_Atmosphere.lua (1.1.0, writer overhaul phase 4)
 -- What a place is like, for the built-in writer: one sentence after a
 -- book's opening, one when the road reaches a new land, one before a
 -- run of routine bosses. Data only, one table per language; the writer
@@ -159,8 +159,11 @@ end
 -- Atmosphere.MOST of them in a book
 local function Pick(pen, f, own)
     local hour = f.outdoors and (f.dawn and "dawn" or f.dusk and "dusk" or f.night and "night") or nil
-    local own = hour and pen.Bank("atmosphere", "place." .. f.key .. "." .. hour, f)
-    if own then return own end
+    -- (zoneLine: this land's own sentence for this hour. It must not take
+    -- the name of `own`, or the caller's word that the hour is told
+    -- already is lost and the hour is said twice)
+    local zoneLine = hour and pen.Bank("atmosphere", "place." .. f.key .. "." .. hour, f)
+    if zoneLine then return zoneLine end
     -- (a place's plain line tells what is seen by daylight: at night
     -- only a line written for the night, else the hour alone)
     -- (own: the sentence before it has told the hour already)

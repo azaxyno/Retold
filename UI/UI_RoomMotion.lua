@@ -455,6 +455,14 @@ end
 -- soft shadow where it touches the fur. It sleeps on (stands still)
 -- while the room rests. No sound.
 -- =========================================================
+-- The pet's pace, in real seconds (the loop steps by dt, so it is the
+-- same at 60 or 165 FPS). The fire loops in 4 to 5.3 s; the pet is a little slower still. Its painted clip was cut with three times the
+-- frames and kept the old 9 to 12 a second, so a round took 8 to 11 s.
+-- `roundSecs`: how long one round (the clip played through) takes, a time
+-- of its own each round. The lying still between rounds is the theme's
+-- `pet.rest.secs`. Hover (1.1.0): when the cursor comes near the sleeping pet it stirs: its next round starts after `stirSecs` instead of the rest of its pause. Never a click, never a sound, never a faster round.
+M.ROOM_PET = { roundSecs = { 4.8, 6.2 }, stirSecs = 1.6, stirCooldown = 25 }
+
 if T.pet then
     local P = T.pet
     local f = CreateFrame("Frame", nil, R.fx)
@@ -538,8 +546,14 @@ if T.pet then
     f.flip.driver = function(fb, dt)
         local now = f.now
         if now then
-            now.pos = now.pos + dt * now.fps
-            if now.pos >= now.to then
+            -- a round eases in and out (half smoothstep, half even), so the
+            -- clip never starts or stops at a sudden speed; its length in
+            -- real seconds stays what `roundSecs` says
+            now.t = (now.t or 0) + dt
+            local u = math.min(1, now.t / now.secs)
+            local e = 0.5 * u + 0.5 * u * u * (3 - 2 * u)
+            now.pos = now.from + (now.to - now.from) * e
+            if u >= 1 then
                 f.calm = now.calm
                 f.now = nil
                 f.wait = Pause()
@@ -549,18 +563,44 @@ if T.pet then
             end
             return
         end
+        -- (hover: the cursor over the resting pet wakes its next round early,
+        -- once per visit and not more often than the cooldown)
+        f.cool = math.max(0, (f.cool or 0) - dt)
+        local over = f:IsVisible() and MouseIsOver and MouseIsOver(f) and true or false
+        if over and not f.hover and f.cool <= 0 and f.wait > M.ROOM_PET.stirSecs then
+            f.wait, f.cool = M.ROOM_PET.stirSecs, M.ROOM_PET.stirCooldown
+            f.stirs = (f.stirs or 0) + 1
+            if ns.SelfCheckNote and f.stirs <= 3 then
+                ns.SelfCheckNote("room pet stir " .. f.stirs, string.format("cursor over the pet at frame %d: its next round in %.1f s", fb.frame or -1, f.wait))
+            end
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("room pet hover", f.stirs .. " stirs") end
+            ns.Debug("info", string.format("room pet: stirred by the cursor (%d), next round in %.1f s", f.stirs, f.wait))
+        end
+        f.hover = over
         f.wait = f.wait - dt
         if f.wait <= 0 then
             f.rounds = f.rounds + 1
             local nxt = f.calm % #calm + 1
             local from, to = calm[f.calm], calm[nxt]
             if to <= from then to = to + #seq end
-            local fps = play.fps[1] + Rnd(f.rounds, 37) * ((play.fps[2] or play.fps[1]) - play.fps[1])
-            f.now = { pos = from, to = to, fps = fps, calm = nxt }
+            local rs = M.ROOM_PET.roundSecs
+            local secs = rs[1] + Rnd(f.rounds, 37) * (rs[2] - rs[1])
+            local fps = (to - from) / secs
+            f.now = { pos = from, from = from, to = to, fps = fps, secs = secs, t = 0, calm = nxt }
+            if f.rounds <= 3 and ns.SelfCheckNote then
+                ns.SelfCheckNote("room pet restart " .. f.rounds, string.format("from frame %d (place %d) to place %d, %d frames in %.2f s", seq[from], from, to, to - from, secs))
+            end
             if f.rounds == 1 then ns.Debug("info", string.format("room pet: first round (%d frames at %.1f a second)", to - from, fps)) end
+            if f.rounds == 1 and ns.SelfCheckSeen then
+                ns.SelfCheckSeen("room pet first round", string.format("%d frames, %.1f fps, %.2f s", to - from, fps, secs))
+            end
         elseif fb.frame ~= seq[calm[f.calm]] then
             At(fb, calm[f.calm])
         end
+    end
+    if ns.SelfCheckSeen then
+        local rs = M.ROOM_PET.roundSecs
+        ns.SelfCheckSeen("room pet", string.format("round %.1f to %.1f s", rs[1], rs[2]))
     end
     ns.Debug("info", string.format("room pet: %d frames (%d skipped), rests on %d frames for %d to %d s, colors %s",
         #seq, f.skipped, #calm, rest.secs[1], rest.secs[2], tostring(f.toned or "as painted")))

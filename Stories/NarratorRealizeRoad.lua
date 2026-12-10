@@ -1,4 +1,4 @@
--- Retold - NarratorRealizeRoad.lua (1.0.4, from NarratorTale.lua)
+-- Retold - NarratorRealizeRoad.lua (1.1.0, from NarratorTale.lua)
 -- The built-in writer tells the quieter things of a run, one moment at
 -- a time, into the paragraphs the walk keeps (NarratorTale.lua):
 --  * the gathering before a dungeon and the way in;
@@ -20,7 +20,7 @@ local Levels = ns.narratorLevels
 local Stakes = ns.narratorStakes
 local Tale = ns.narratorTale
 local WALK = Tale.WALK
-local FOLLOWS, MINOR = Tale.FOLLOWS, Tale.MINOR
+local FOLLOWS, MINOR, FILL = Tale.FOLLOWS, Tale.MINOR, Tale.FILL
 
 -- =========================================================
 -- The gathering: who came, one by one, strangers as strangers (1.0)
@@ -92,7 +92,7 @@ function WALK.errand(w, f)
     elseif f.kind == "found" then key = (f.whole and to) and "errand.foundFor" or "errand.found"
     elseif f.kind == "deed" then
         t.deed = f.past or W.Deed(f.deed)
-        key = t.deed and not S.HasSwear(t.deed) and not tostring(f.deed or ""):lower():find("buff", 1, true) and "errand.deed" or nil
+        key = t.deed and not tostring(f.deed or ""):lower():find("buff", 1, true) and "errand.deed" or nil
     elseif f.kind == "deliver" then key = (giver and to) and (t.item and "errand.deliver" or "errand.deliverPlain") or nil
     elseif f.kind == "word" then key = to and w.world and "errand.word" or nil
     end
@@ -112,7 +112,28 @@ function WALK.errand(w, f)
             return pen.Npc(to)
         end))
     end
-    if key then w.Put(Names(pen.Raw(key, t))) para.giver = para.giver or giver or to end
+    -- (phase 3 wrap-up: in a delve an errand is the run's bookkeeping,
+    -- the first thing the short page drops; on the road it is the day)
+    -- (phase 6: on a road of many errands the first few are the day and
+    -- the rest are its bookkeeping too: Plan.ERRANDS_TOLD)
+    local told = ns.narratorPlan.ERRANDS_TOLD
+    local many = w.world and w.plan and #(w.plan.errands or {}) > told and st.errands > told
+    -- (9 Dec: an errand done that the book would not tell, though the
+    -- party spoke of it, is told plainly once, so the line has its end)
+    local fallback = false
+    if not key and (f.whole or f.goal) and f.quest then
+        for _, u in ipairs(w.read.utts or {}) do
+            if u.kind == "chat" and ns.narratorErrands.About(f.quest, u.text) then fallback = true break end
+        end
+    end
+    if key or fallback then
+        local s = key and Names(pen.Raw(key, t)) or pen.Raw("errand.done")
+        w.Put(s, (not w.world or many) and FILL or nil)
+        para.giver = para.giver or giver or to
+        -- (what Page 1 pins when a line about the errand stays: NarratorScenes.lua)
+        pen.errandsTold = pen.errandsTold or {}
+        pen.errandsTold[#pen.errandsTold + 1] = { s = W.Cap(s), q = f.quest }
+    end
     -- 1.0: the giver's words only when they weigh (NarratorStakes):
     -- the turn when the same person asks for more right away ("As I
     -- had feared, the cure does not work"), else the news it brought.
@@ -162,10 +183,16 @@ function WALK.loot(w, e)
     local who = P.Full(e.who or w.you)
     -- (1.0: alone, the find is told by the foe that dropped it)
     local key = e.worn and "loot.worn" or ((w.solo and e.from and e.from ~= "") and "loot.from") or "loot.rare"
-    -- (1.0.4: someone the paragraph has named already is "she" / "her")
+    -- (9 Dec: the best prize of the run is told as such, once)
+    local best = w.bestItem
+    if best and not w.st.bestTold and Tale.Bare(e.item) == best.name then
+        key = "loot.best"
+        w.st.bestTold = true
+    end
+    -- (1.1.0: someone the paragraph has named already is "she" / "her")
     local known = pen.Known(who)
     local name = pen.Name(who)
-    w.Put(pen.Raw(key, { who = known and pen.Ref(who, "sub") or name, whom = known and pen.Ref(who, "obj") or name, name = name, item = Tale.Item(e.item), foe = e.from and W.A(e.from) }), MINOR)
+    w.Put(pen.Raw(key, { who = known and pen.Ref(who, "sub") or name, whom = known and pen.Ref(who, "obj") or name, name = name, item = Tale.Item(e.item), foe = e.from and W.A(e.from) }), FILL)
     para.loot = true
 end
 
@@ -174,7 +201,7 @@ function WALK.left(w, e)
     if not st.leftSaid then
         st.leftSaid = true
         local _ = w.Into({ boss = true, misc = true, errand = true }, e.t, 120) or w.Open("misc", e.t)
-        w.Put(w.pen.Raw("loot.left", { item = Tale.Item(e.item) }), MINOR)
+        w.Put(w.pen.Raw("loot.left", { item = Tale.Item(e.item) }), FILL)
     end
 end
 
@@ -189,7 +216,9 @@ function WALK.level(w, e)
         else
             local _ = w.Into({ boss = true, misc = true, errand = true, talk = true, place = true }, e.t, 300) or w.Open("misc", e.t)
         end
-        w.Put(beat, MINOR)
+        -- (phase 5: a step that is not a tenth is the run's mechanics on
+        -- Page 1: it goes before a line someone really said)
+        w.Put(beat, alone and MINOR or FILL)
         pen.subj, pen.blur = nil, nil
     end
 end
@@ -239,7 +268,7 @@ function WALK.roadfight(w, g)
     w.Put(pen.Raw(key, { who = pen.Name(w.you), foes = W.Plural(g.foe), foe = W.A(g.foe), his = t.his }))
 end
 
--- 1.0.4: the fighting of one place on the open road (a leg of the plan):
+-- 1.1.0: the fighting of one place on the open road (a leg of the plan):
 -- whom they fought there, the recorder's own moves, foes that ran,
 -- fights broken off, quest things taken, and someone caught by the same
 -- trick again and again. A new place is named by the paragraph it opens.
@@ -297,7 +326,7 @@ function WALK.roadleg(w, leg)
     pen.subj, pen.blur = nil, nil
 end
 
--- 1.0.4: the party breaking up at the end of a day on the road
+-- 1.1.0: the party breaking up at the end of a day on the road
 function WALK.parting(w, e)
     local pen, P = w.pen, w.P
     local _ = w.Into({ road = true, misc = true, errand = true, talk = true }, e.t, 120) or w.Open("misc", e.t)

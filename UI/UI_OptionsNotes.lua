@@ -29,13 +29,11 @@ end
 
 -- What each part holds: { head, rows } (rows as O.SettingRows takes them)
 local PARTS = {
-    { head = "Questions", rows = {
-        { key = "instanceRecord", label = "Dungeons", names = { ASK = "Ask on entry", AUTO = "Always record", OFF = "Never" },
-          tip = "Always record (default): a dungeon run starts by itself, with no question; only a run with something in it becomes a book by itself, the rest wait in your Journal under Not bound. Ask on entry: entering a dungeon asks whether to write the run down. Never: no question, you start every run yourself. The same choice is on Recording." },
-        { key = "quickBookAsk", label = "Ask to make a book",
-          tip = "Off (default): you are not asked; with Books by themselves on, worthy dungeon runs become books by themselves. On: leaving a recorded dungeon (or stopping any run when Books by themselves is off) asks whether to make the book now; Not now leaves it in the Journal for later." },
-        { key = "finishAsk", label = "Ask to finish the book",
-          tip = "On (default): when you leave a dungeon, or your party breaks up, while a run started by hand is still being written, a note asks whether to finish it there. Off: it is never asked, and the book keeps writing until you end it in the Journal." },
+    { head = "Recording", rows = {
+        { key = "instanceRecord", label = "Dungeons", names = { AUTO = "Always record", OFF = "Never" },
+          tip = "Always record (default): a dungeon run starts by itself, with no question; only a run with something in it becomes a book by itself, the rest wait in your Journal under Not bound. Never: no question, you start every run yourself. The same choice is on Recording." },
+        { key = "raidRecord", label = "Raids (Alpha)", names = { AUTO = "Always record", OFF = "Never" },
+          tip = "Always record (default): a raid night starts by itself at the door, one book for the night; only the people close to you are named, the rest of the raid is a headcount. Never: you start a raid yourself. Raids are in Alpha: the pages may shift as the raids are learned." },
         { key = "partyNote", label = "Record party outings",
           tip = "On (default): when you travel in a party outside a dungeon, the quill quietly keeps the outing in memory and writes down worthy adventures by themselves, with Forget on the note when a book is bound. Brief or quiet groupings are let go on their own. Off: open-world runs only start when you click the quill." },
         { key = "partyNoteWait", label = "Minimum party outing",
@@ -56,9 +54,21 @@ local PARTS = {
         { key = "letterReminder", label = "Unread letters",
           tip = "On (default): when many letters wait unread for a few days, a note says so, now and then. Off: never. (The letters themselves are on Who to remember: Suggest new companions.)" },
         { key = "partyBookNote", label = "Party book notes",
-          tip = "On (default): a quiet note when someone in your group starts a book with Retold. Your own copy also tells them when you start one: only that a book began. Off: nothing is sent or shown. The same switch is on Privacy." },
+          tip = "On (default): a quiet note when someone in your group starts a book with Retold. Your own copy also tells them when you start one: only that a tale becomes a book. Off: nothing is sent or shown. The same switch is on Privacy." },
         { key = "versionCheck", label = "Update notices",
           tip = "On (default): a note once when someone in your group or guild has a newer Retold. Only the version number is ever sent for this. Off: nothing is sent or read. The same switch is on Privacy." },
+    } },
+    { head = "Memories", memories = true, rows = {
+        { key = "recall", label = "Memories",
+          tip = "On (default): in a quiet moment (after a minute by a campfire, on a flight, when an old companion joins you again) one short true memory from your own old books floats up for a little while. Never in a fight, in a dungeon or over a window. It reads your saved books, keeps only which memories were shown and what you did with them, and sends nothing. Off: none." },
+        { key = "recallLook", label = "Style", names = { THOUGHT = "Floating words", SLIP = "Parchment slip", CHAT = "A line in the chat" },
+          tip = "Floating words (default): a few words over the world with a soft shade behind, no box; point at them to open the book. Parchment slip: a slip of the book's parchment above the chat, with its cover. A line in the chat: one local line with the book's title as a link; nothing is sent." },
+        { key = "recallPace", label = "How often", names = { RARELY = "Rarely", SOMETIMES = "Now and then", OFTEN = "Often" },
+          tip = "Rarely: one a day. Now and then (default): up to three a day, 45 minutes apart. Often: up to six, 15 minutes apart. With only a few books on your shelf, never more than one a day, and never the same book twice running." },
+        { key = "recallFlight", label = "Also on flights",
+          tip = "On (default): a short memory floats up a little way into a flight and goes when you land. Off: none on flights." },
+        { key = "recallReunion", label = "Also on reunions",
+          tip = "On (default): half a minute after the note that says an old companion is back, a memory of a book you shared with them. Off: none." },
     } },
     { head = "The note", rows = {
         { key = "noteSize", label = "Note size", names = { NORMAL = "Normal", LARGE = "Large", LARGER = "Larger" },
@@ -73,8 +83,36 @@ for i, part in ipairs(PARTS) do
     local holder = CreateFrame("Frame", nil, child)
     holder:SetSize(300, 24)
     local refresh, _, buttons = O.SettingRows(holder, 0, part.rows)
-    parts[i] = { head = Head(part.head), holder = holder, refresh = refresh, buttons = buttons }
+    parts[i] = { head = Head(part.head), holder = holder, refresh = refresh, buttons = buttons, memories = part.memories }
 end
+
+-- the Memories part: what can be remembered now, and three buttons
+local mem = CreateFrame("Frame", nil, child)
+mem:SetSize(300, 24)
+local memStatus = UI.Label(mem, "", "GameFontHighlightSmall")
+memStatus:SetPoint("TOPLEFT", 0, 0)
+memStatus:SetJustifyH("LEFT")
+local preview = UI.CreateSleekButton(mem, 110, 24, "Preview one", "gold")
+preview.tipTitle = "|cffffd100Preview one|r"
+preview.tipText = "Shows one memory now, in the style you chose, outside every rule. It counts for nothing and is never kept. With no old book yet it shows the example book's."
+preview:SetScript("OnClick", function() if UI.recall then UI.recall.Preview() end end)
+local reset = UI.CreateSleekButton(mem, 130, 24, "Reset position", "tool")
+reset.tipTitle = "|cffffd100Reset position|r"
+reset.tipText = "Puts the floating words back at their first spot, up and to the left of the middle of the screen."
+reset:SetScript("OnClick", function()
+    if UI.recall and UI.recall.thought then UI.recall.thought.Reset() else ns.RecallSaveSpot(nil) end
+    UI.SetStatus("Memories float at their first spot again.", "good")
+end)
+local forget = UI.CreateSleekButton(mem, 170, 24, "Forget what it learned", "tool")
+forget.tipTitle = "|cffffd100Forget what it learned|r"
+forget.tipText = "Memories lean toward what you opened and away from what you closed or asked for fewer of. This clears that, and the books you set aside. Which memories were shown stays, so none comes back too soon."
+forget:SetScript("OnClick", function()
+    UI.ShowPrompt("Forget what the memories learned from you?\nWhat you opened and closed, and the books you set aside, are cleared. Nothing else changes.",
+        "Forget it", function()
+            ns.RecallForget()
+            UI.SetStatus("The memories forgot what they learned.", "good")
+        end, "Keep it", nil)
+end)
 
 local btns = CreateFrame("Frame", nil, child)
 btns:SetSize(360, 24)
@@ -117,6 +155,21 @@ O.refresh.NOTES = function()
         -- (two to a line where they fit)
         pt.holder:SetHeight(UI.FlowRow(pt.holder, pt.buttons, nil, { width = cw, rowH = 20, gap = 6 }))
         y = y + pt.holder:GetHeight() + 10
+        if pt.memories then
+            -- (the honest line of the moment, then the three buttons)
+            local _, line = ns.RecallStatus()
+            if not ns.Get("recall") then line = "Memories are off." end
+            memStatus:SetWidth(cw)
+            memStatus:SetText("|cff8f9ba8" .. line .. "|r")
+            mem:ClearAllPoints()
+            mem:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(y - 4))
+            mem:SetWidth(cw)
+            local sh = math.ceil(memStatus:GetStringHeight() or 14) + 6
+            preview:ClearAllPoints() reset:ClearAllPoints() forget:ClearAllPoints()
+            local bh = UI.FlowRow(mem, { preview, reset, forget }, nil, { width = cw, rowH = 24, gap = 6, y = sh })
+            mem:SetHeight(sh + bh)
+            y = y - 4 + mem:GetHeight() + 10
+        end
     end
     btns:ClearAllPoints()
     btns:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)

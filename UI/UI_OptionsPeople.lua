@@ -11,10 +11,18 @@ local NewPage, Note, SettingRows, NumberRow = O.NewPage, O.Note, O.SettingRows, 
 -- ---------------------------------------------------------
 do
     local p = NewPage("PEOPLE", "Who to remember")
-    local master = SettingRows(p, -24, {
-        { key = "metRemember", label = "Remember people you meet",
+    -- 1.1.0: three plain switches on the page; every threshold lives in the
+    -- collapsed Fine-tune drawer at the bottom
+    local top, y2 = SettingRows(p, -24, {
+        { key = "metRemember", label = "Remember people from your travels",
           tip = "Keeps the people you really met for a while, even if they are not companions: who, when, where, which of your characters, and how often (grouped, a dungeon together, a long talk, a big trade or gift, a duel). Never a word of chat and never what was traded. Add them as a companion later and the history comes along, for your stories and the copy. Off: nobody new is remembered." },
+        { key = "suggestFriends", label = "Leave letters on the Companions book",
+          tip = "On (default): from what you went through together, the people you were close to (a whole dungeon together, or time together on two different evenings) wait as letters on the Companions book, with the places and days you shared. Nothing is asked of them or sent. Off: no letters." },
+        { key = "letterReminder", label = "Remind me about waiting letters",
+          tip = "On (default): a small note when three or more letters have waited unread for two days. It asks nothing. Also under Notifications." },
     })
+    local master = top
+    local drawer = CreateFrame("Frame", nil, p)
     local kinds = {
         { key = "metParty", label = "Grouped together", tip = "A party or raid you stayed in together for the minutes below, outside a dungeon." },
         { key = "metDungeon", label = "A dungeon together", tip = "A dungeon or raid you were in together counts, with its name, the bosses you saw fall together and whether you stayed to the end." },
@@ -27,10 +35,10 @@ do
     local checks = {}
     local half = math.ceil(#kinds / 2)
     for i, d in ipairs(kinds) do
-        local cb = CreateFrame("CheckButton", "RetoldOptMet_" .. d.key, p, "UICheckButtonTemplate")
+        local cb = CreateFrame("CheckButton", "RetoldOptMet_" .. d.key, drawer, "UICheckButtonTemplate")
         cb:SetSize(18, 18)
         local col, row = (i <= half) and 0 or 1, (i <= half) and (i - 1) or (i - half - 1)
-        cb:SetPoint("TOPLEFT", col * 190, -54 - row * 20)
+        cb:SetPoint("TOPLEFT", col * 190, -2 - row * 20)
         local lbl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
         lbl:SetText(d.label)
@@ -40,7 +48,7 @@ do
         cb:SetScript("OnClick", function(self) ns.Set(d.key, self:GetChecked() and true or false) end)
         checks[d.key] = cb
     end
-    local y = -54 - half * 20 - 8
+    local y = -2 - half * 20 - 8
     local nums = {}
     local NUMS = {
         { "metPartyMinutes", "Minutes in a group", "How long you stay in a group before they are remembered. 0: at once." },
@@ -49,15 +57,26 @@ do
         { "metDays", "Days to remember", "People you have not met again for this many days are forgotten. Companions never are." },
     }
     for i, d in ipairs(NUMS) do
-        nums[i] = NumberRow(p, 0, y - (i - 1) * 26, d[2], d[1], d[3], 56)
+        nums[i] = NumberRow(drawer, 0, y - (i - 1) * 26, d[2], d[1], d[3], 56)
     end
     y = y - #NUMS * 26 - 2
-    local more, y2 = SettingRows(p, y, {
+    local more, y3 = SettingRows(drawer, y, {
         { key = "metTradeQuality", label = "Item for a big trade", names = { RARE = "Rare (blue)", EPIC = "Epic (purple)", LEGENDARY = "Legendary" },
           tip = "An item of this quality or better changing hands makes a big trade." },
-        { key = "suggestFriends", label = "Suggest new companions",
-          tip = "On (default): from the counts above, the people you were close to (a whole dungeon together, or time together on two different evenings) wait as letters on the Companions book, with the places and days you shared. Nothing is asked of them or sent. Off: no letters." },
     })
+    drawer:SetPoint("TOPLEFT", 0, -292)
+    drawer:SetPoint("RIGHT", p, "RIGHT", 0, 0)
+    drawer:SetHeight(-y3 + 4)
+    drawer:Hide()
+    local fine = UI.CreateSleekButton(p, 150, 20, "Fine-tune...", "line")
+    fine:SetPoint("TOPLEFT", 0, -266)
+    fine.tipTitle = "|cffffd100Fine-tune|r"
+    fine.tipText = "How long and how much it takes before someone is remembered, and each way of meeting. The defaults suit most."
+    fine:SetScript("OnClick", function()
+        O.fineOpen = not O.fineOpen
+        UI.RefreshOptionsPage()
+    end)
+    ns.WatchFrame(drawer, "options people drawer")
     local count = Note(p, "", 0, y2 - 8)
     local forget = UI.CreateSleekButton(p, 250, 22, "Forget everyone I haven't added", "danger")
     forget:SetPoint("TOPLEFT", 0, y2 - 26)
@@ -75,8 +94,8 @@ do
         UI.SetStatus(string.format("Forgot %d %s.", gone, gone == 1 and "person" or "people"), "good")
         UI.RefreshOptionsPage()
     end)
-    -- 1.0: the people passed over with "Not this one" (never suggested
-    -- again), a few by name, each with Bring back
+    -- 1.0: the people passed over with "Not this one" (1.1.0: put aside
+    -- for a while) or "Never suggest again", a few by name, each with Bring back
     local passedNote = Note(p, "", 0, y2 - 60)
     local passedBtns, PASSED_MAX = {}, 4
     for i = 1, PASSED_MAX do
@@ -101,7 +120,7 @@ do
         if #list == 0 then
             passedNote:SetText("|cff8f9ba8Nobody passed over: everyone you said Not this one to can come back here.|r")
         else
-            passedNote:SetText(string.format("|cff8f9ba8Passed over (never suggested again): %d. Click a name to bring them back.|r", #list))
+            passedNote:SetText(string.format("|cff8f9ba8Passed over (put aside for now, or never suggested again): %d. Click a name to bring them back.|r", #list))
         end
         local shown = {}
         for i, b in ipairs(passedBtns) do
@@ -125,6 +144,8 @@ do
     O.refresh.PEOPLE = function()
         master()
         more()
+        drawer:SetShown(O.fineOpen and true or false)
+        fine:SetText(O.fineOpen and "Fine-tune (hide)" or "Fine-tune...")
         local on = ns.Get("metRemember")
         for k, cb in pairs(checks) do
             cb:SetChecked(ns.Get(k) and true or false)

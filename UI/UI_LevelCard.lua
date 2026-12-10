@@ -105,17 +105,63 @@ end
 
 -- Whose road a mark's name is: as written, your own character, or a
 -- kept companion
-local function RoadSummary(name, level)
-    if not ns.LevelSummary then return nil end
-    local s = ns.LevelSummary(name, level)
+local function RoadAsk(fn, name, level)
+    if not fn then return nil end
+    local s = fn(name, level)
     if s then return s end
     local me = ns.Me and ns.Me()
     if me and ns.SameCharacter and ns.SameCharacter(me, name) then
-        s = ns.LevelSummary(me, level)
+        s = fn(me, level)
         if s then return s end
     end
     local key = ns.CompanionByName and ns.CompanionByName(name)
-    return key and ns.LevelSummary(key, level) or nil
+    return key and fn(key, level) or nil
+end
+local function RoadSummary(name, level) return RoadAsk(ns.LevelSummary, name, level) end
+
+local function DayOf(t)
+    local ok, d = pcall(date, "*t", t)
+    if not ok or type(d) ~= "table" then return nil end
+    return d.day .. " " .. (MONTHS[d.month] or "")
+end
+
+local function List(items, most)
+    local shown = {}
+    for i, x in ipairs(items) do
+        if i > most then break end
+        shown[#shown + 1] = x
+    end
+    local more = #items - #shown
+    if more > 0 then return table.concat(shown, ", ") .. " and " .. Number(more) .. (more == 1 and " other" or " others") end
+    if #shown <= 1 then return shown[1] end
+    return table.concat(shown, ", ", 1, #shown - 1) .. " and " .. shown[#shown]
+end
+
+-- (1.1.0, the author: the card under "had come a long way" only said the
+-- sentence again) The steps taken while nothing was recording, as the
+-- Road kept them (ns.RoadStretch): how far, over which days, where, and
+-- with whom. Plain facts of the Road; the book's own words stay as they
+-- are. Sets out.heading and out.lines; true when it had something.
+local function Stretch(out, name, level)
+    local st = RoadAsk(ns.RoadStretch, name, level)
+    if not st then return false end
+    local L2 = out.lines
+    out.heading = st.apart and "While apart" or "Since the last book"
+    local span = ns.Say and ns.Say("levels", { from = st.from, to = st.to }, { who = name }) or ""
+    if span ~= "" then L2[#L2 + 1] = span end
+    local a, b = date and DayOf(st.first), date and DayOf(st.last)
+    if a and b then
+        if st.days <= 1 or a == b then L2[#L2 + 1] = "On " .. b
+        else L2[#L2 + 1] = Cap(Number(st.days)) .. " days, from " .. a .. " to " .. b end
+    end
+    if #st.places > 0 then L2[#L2 + 1] = "In " .. List(st.places, 4) end
+    local people = {}
+    for _, p in ipairs(st.with) do people[#people + 1] = ns.ShortName and ns.ShortName(p) or p end
+    if #people > 0 then L2[#L2 + 1] = "With " .. List(people, 3) end
+    for _, l in ipairs(st.learned or {}) do
+        if #out.came < 4 then out.came[#out.came + 1] = "Learned " .. tostring(l.what) end
+    end
+    return #L2 > 0
 end
 
 -- What the card says: { title, sub, since = { heading, lines }, came =
@@ -144,7 +190,9 @@ function LC.Facts(name, level, story)
     if not s then return out end
     out.look = type(e.look) == "table" and e.look or nil
     local since = s.since or {}
-    if (since.runs or 0) > 0 then
+    if Stretch(out, name, level) then
+        -- (a step off the record: the stretch is its story)
+    elseif (since.runs or 0) > 0 then
         out.heading = "Since " .. (s.prev and ns.Say and ns.Say("step", s.prev, { who = name }) or "the step before")
         local L2 = out.lines
         local ev = since.evenings or 0

@@ -12,7 +12,23 @@ local CAPTURE_OF = {
     Guild = "guild", Officer = "guild", Channel = "world",
 }
 
-local function HandlePlayerChat(channelLabel, colorHex, rawMsg, rawAuthor, rawChannelName)
+-- 1.1.0: a kind of run may keep some talk out of the Full Log (a raid
+-- keeps its crowd's chat out): ns.RegisterChatGate(fn), fn(channelLabel,
+-- author, cleanMsg, event) returns true to leave the line out of the run.
+-- The live copy's buffers are not touched.
+local chatGates = {}
+function ns.RegisterChatGate(fn)
+    if type(fn) == "function" then chatGates[#chatGates + 1] = fn end
+end
+local function ChatGated(channelLabel, author, msg, event)
+    for _, fn in ipairs(chatGates) do
+        local ok, drop = pcall(fn, channelLabel, author, msg, event)
+        if ok and drop then return true end
+    end
+    return false
+end
+
+local function HandlePlayerChat(channelLabel, colorHex, rawMsg, rawAuthor, rawChannelName, event)
     local capKey = CAPTURE_OF[channelLabel]
     if capKey and not ns.CaptureOn(capKey) then return end
     local cleanMsg = ns.CleanText(rawMsg)
@@ -62,7 +78,8 @@ local function HandlePlayerChat(channelLabel, colorHex, rawMsg, rawAuthor, rawCh
     ns.HandleConversationCapture(channelLabel, author, cleanMsg, false, nil)
     -- Only scene chat goes into a run: say, yell, emote, whisper and group
     -- chat. Guild and world channels (General, Trade, LFG, OOC) stay out.
-    if channelLabel ~= "Channel" and channelLabel ~= "Guild" and channelLabel ~= "Officer" then
+    if channelLabel ~= "Channel" and channelLabel ~= "Guild" and channelLabel ~= "Officer"
+        and not ChatGated(channelLabel, author, cleanMsg, event) then
         ns.RecordAdventureChat(chanPrefix, author, cleanMsg)
     end
 end
@@ -134,7 +151,7 @@ local PLAYER_CHAT = {
 }
 for ev, def in pairs(PLAYER_CHAT) do
     ns.On(ev, function(event, msg, author, _, channelName)
-        HandlePlayerChat(def[1], ns.COLORS[def[2]], msg, author, event == "CHAT_MSG_CHANNEL" and channelName or nil)
+        HandlePlayerChat(def[1], ns.COLORS[def[2]], msg, author, event == "CHAT_MSG_CHANNEL" and channelName or nil, event)
     end)
 end
 

@@ -162,16 +162,22 @@ local enUS = {
     ["infurnus"] = { "a creature of living fire", "the fire creature" },
     ["plunder"] = { "a great stone guardian of the vaults", "the guardian" },
     ["durgen dirgehammer"] = { "the Dark Iron commander who had broken into the vaults", "the Dark Iron" },
+    -- Onyxia's Lair (1.1.0: the one raid lord whose look is known for
+    -- sure; the others wait for the game's own ids and names)
+    ["onyxia"] = { "the black dragon broodmother of the marsh cave", "the dragon" },
 }
 
 ns.BOSS_WORDS = { enUS = enUS }
 
--- 1.0.4: the last lord of a place: the one its story ends with, which is
+-- 1.1.0: the last lord of a place: the one its story ends with, which is
 -- not always the last to fall (in the Deadmines the cook comes after
--- VanCleef). The story plan builds a run's climax on it. Only places
--- with one clear master (Blackrock Spire has two, Ragefire Chasm none
--- that all agree on); a place not listed ends on its last boss of the
--- run. Keys: the place in lower case without "the"; names as in the log.
+-- VanCleef). The story plan builds a run's climax on it. A place with
+-- several ends holds a list: Stratholme (both its lords) and the wings of
+-- Scarlet Monastery and Dire Maul (one crown per wing; a run's climax is
+-- the crown that fell last). The places Forever added are not listed (their
+-- end lord is not known for sure until real run logs confirm it): such a
+-- place ends on its last boss of the run. Keys: the place in lower case
+-- without "the"; names as ENCOUNTER_START gives them, lower case, whole.
 ns.LAST_LORDS = {
     ["deadmines"] = "edwin vancleef",
     ["wailing caverns"] = "mutanus the devourer",
@@ -185,10 +191,37 @@ ns.LAST_LORDS = {
     ["maraudon"] = "princess theradras",
     ["blackrock depths"] = "emperor dagran thaurissan",
     ["scholomance"] = "darkmaster gandling",
+    ["ragefire chasm"] = "bazzalan",
+    ["the stockade"] = "bazil thredd",
+    ["stockade"] = "bazil thredd",
+    ["sunken temple"] = "shade of eranikus",
+    ["lower blackrock spire"] = "overlord wyrmthalak",
+    ["upper blackrock spire"] = "general drakkisath",
+    ["stratholme"] = { "baron rivendare", "balnazzar" },
+    ["scarlet monastery"] = { "herod", "high inquisitor whitemane", "houndmaster loksey", "arcanist doan" },
+    ["dire maul"] = { "king gordok", "prince tortheldrin", "alzzin the wildshaper" },
 }
-function ns.LastLord(place)
+-- every crown of a place, lower case: a list, or nil
+function ns.LastLords(place)
     local key = tostring(place or ""):lower():gsub("%s+%-%s+.*$", ""):gsub("^the%s+", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    return ns.LAST_LORDS[key]
+    local v = ns.LAST_LORDS[key]
+    if type(v) == "string" then return { v } end
+    return v
+end
+-- the place's one crown, for callers that want a single name (nil where a
+-- place has several: they ask ns.IsLastLord instead)
+function ns.LastLord(place)
+    local l = ns.LastLords(place)
+    return l and #l == 1 and l[1] or nil
+end
+-- is this foe a crown of the place?
+function ns.IsLastLord(place, foe)
+    local l = ns.LastLords(place)
+    if not l then return false end
+    -- (a curly apostrophe or stray spaces never cost a lord its crown)
+    foe = tostring(foe or ""):lower():gsub("\226\128\152", "'"):gsub("\226\128\153", "'"):gsub("^%s+", ""):gsub("%s+$", "")
+    for _, n in ipairs(l) do if n == foe then return true end end
+    return false
 end
 
 -- What a boss is: look (the first time), short (after), or nil (no row:

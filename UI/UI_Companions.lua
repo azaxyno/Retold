@@ -11,7 +11,7 @@ local UI = ns.UI
 -- companion's page beside it (UI_CompanionWall.lua). This file holds what
 -- both share and the editor: the page's "Edit" and the wall's "Add
 -- someone" open it in the page's place. New here: the epithet (one short
--- line under the name) and the tags (Friend, Guild, Rival, Family).
+-- line under the name) and the tags (Friend, Guild, Rival, Kin).
 -- =========================================================
 local view = UI.NewSection("PLAYERS", "Companions", "The people you travel with, and your notes on them.")
 -- the purple register on the table
@@ -126,6 +126,20 @@ P.firstInput = Input("RetoldPFirstInput", -40, 6)
 P.firstInput:SetWidth(104)
 P.lastInput = Input("RetoldPLastInput", -40, 126)
 P.lastInput:SetPoint("RIGHT", P.editor, "RIGHT", -2, 0)
+-- 1.1.0: a quiet hint (not a block) when a new companion is typed as one word
+P.nameHint = P.editor:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+P.nameHint:SetPoint("TOPLEFT", 6, -60)
+P.nameHint:SetPoint("RIGHT", P.editor, "RIGHT", -2, 0)
+P.nameHint:SetJustifyH("LEFT")
+P.nameHint:SetText("On Forever, a full name (First Last) lets Retold link them to your books.")
+P.nameHint:Hide()
+function P.SyncNameHint()
+    local first, last = P.Trim(P.firstInput:GetText()), P.Trim(P.lastInput:GetText())
+    local one = not ns.state.selectedPlayerKey and first ~= "" and last == "" and not first:find("%s")
+    if one then P.nameHint:Show() else P.nameHint:Hide() end
+end
+P.firstInput:HookScript("OnTextChanged", P.SyncNameHint)
+P.lastInput:HookScript("OnTextChanged", P.SyncNameHint)
 P.relInput = Input("RetoldPRelInput", -80, 6, 40)
 P.relInput:SetWidth(144)
 P.toneInput = Input("RetoldPToneInput", -80, 166, 40)
@@ -274,6 +288,7 @@ function UI.LoadPlayerIntoEditor(key)
     P.doneBtn.fs:SetText(data and "|cffffd100< Back to their page|r" or "|cffffd100< Back|r")
     P.firstInput:SetText(fName)
     P.lastInput:SetText(lName)
+    P.SyncNameHint()
     P.relInput:SetText(data and data.relationship or "")
     P.toneInput:SetText(data and data.tone or "")
     P.epithetInput:SetText(data and data.epithet or "")

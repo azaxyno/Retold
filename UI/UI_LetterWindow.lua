@@ -7,10 +7,11 @@ local UI = ns.UI
 -- like a real one: their portrait, who they are, why they wrote (the
 -- strongest thing you shared), a strip of plain facts, a few true
 -- moments, a line they really said and the books they are in; under it
--- the one red button, Accept, then "Not this one" and "Next letter >".
--- On the right everyone waiting, each with their portrait and one line,
--- so they can be skimmed without opening each letter; "Accept all N"
--- under them. Escape or the x closes it and decides nothing.
+-- the one red button, Accept, with four small ink-stamp tags beside it
+-- (Friend, Guild, Rival, Kin); "Not this one" and "Next letter >" sit at
+-- the right. On the right everyone waiting, each with their portrait and
+-- one line, so they can be skimmed without opening each letter; a quiet
+-- "Accept all N" link under them. Escape or the x closes it and decides nothing.
 -- Who and in what order: Features/People/NearFriends.lua and Bonds.lua.
 -- Every line is worded here from plain facts (a later in-character
 -- telling only changes these words). The group finder's "tank" and
@@ -279,6 +280,11 @@ function LW.Words(f)
         out.foot = "First met in " .. Zone(f.firstZone) .. (first and (", " .. first) or "") .. "."
     end
     out.short = out.short or out.why
+    -- 1.1.0 (companions overhaul): a quiet note when another of your
+    -- characters keeps them (COMPANION_COPY_1.10.md, section 5)
+    if type(f.knownTo) == "table" and f.knownTo[1] then
+        out.known = "Known to " .. f.knownTo[1] .. (f.knownTo[2] and (" and " .. f.knownTo[2]) or "") .. "."
+    end
     -- 1.0 (the author 4 Dec): the story of you two, when your runs tell one
     -- (UI_LetterStory.lua): it takes the place of the facts and the list
     local story = b and LW.Story and LW.Story(f)
@@ -469,12 +475,73 @@ LW.accept:SetPoint("BOTTOMLEFT", 20, 16)
 LW.accept.tipTitle = "|cffffd100Accept|r"
 LW.accept.tipText = "They become a companion and their portrait hangs on your wall, with what you went through together."
 LW.accept:SetScript("OnClick", function() LW.Accept() end)
-LW.pass = A.Link(paper, "Not this one", function() LW.Pass() end)
-LW.pass:SetPoint("LEFT", LW.accept, "RIGHT", 16, 0)
-LW.pass.tipTitle = "|cffffd100Not this one|r"
-LW.pass.tipText = "Their letter goes away for good. Your books still remember them. Options > Who to remember brings them back."
+-- 1.1.0: four small muted ink-stamp tags beside Accept (Friend, Guild,
+-- Rival, Kin; Guild starts on for a guildmate). Accept stays one click and
+-- keeps whatever is stamped: no second window.
+LW.tagBtns = {}
+LW.stamped, LW.touched = {}, {}
+local TAG_W, TAG_GAP = 44, 4
+function LW.TagLook(b)
+    local on = LW.stamped[LW.tagKey or ""] and LW.stamped[LW.tagKey][b.tag.key]
+    if on then
+        UI.ApplyDarkGlass(b, 0.60, 0.42, 0.22, 0.28, 0.36, 0.22, 0.10, 1)
+        b.label:SetTextColor(0.30, 0.17, 0.07)
+    else
+        UI.ApplyDarkGlass(b, 0.60, 0.42, 0.22, 0.0, 0.50, 0.38, 0.24, 0.55)
+        b.label:SetTextColor(0.46, 0.36, 0.25)
+    end
+end
+for i, t in ipairs(ns.COMPANION_TAGS) do
+    local b = CreateFrame("Button", nil, paper, UI.BACKDROP)
+    b:SetSize(TAG_W, 20)
+    b:SetPoint("LEFT", LW.accept, "RIGHT", 12 + (i - 1) * (TAG_W + TAG_GAP), 0)
+    b.label = b:CreateFontString(nil, "OVERLAY")
+    SetFont(b.label, BODY_FONT, 12)
+    b.label:SetPoint("CENTER", 0, 0)
+    b.label:SetText(t.label)
+    b.tag = t
+    b:SetScript("OnClick", function(self)
+        local key = LW.tagKey
+        if not key then return end
+        LW.stamped[key] = LW.stamped[key] or {}
+        LW.stamped[key][t.key] = not LW.stamped[key][t.key] or nil
+        LW.touched[key] = true
+        for _, x in ipairs(LW.tagBtns) do LW.TagLook(x) end
+    end)
+    b:SetScript("OnEnter", function(self)
+        if UI.Tooltip then UI.Tooltip(self, "|cffffd100" .. t.label .. "|r", "A tag on their portrait once they are a companion. Optional; Accept keeps what is stamped.") end
+    end)
+    b:SetScript("OnLeave", function() if UI.HideTooltip then UI.HideTooltip() end end)
+    LW.tagBtns[i] = b
+end
+
+-- The stamps for a letter: Guild already on for a guildmate
+function LW.ShowTags(key)
+    LW.tagKey = key
+    if key and not LW.stamped[key] then
+        LW.stamped[key] = {}
+        if ns.LetterGuildmate and ns.LetterGuildmate(key) then LW.stamped[key].guild = true end
+    end
+    for _, x in ipairs(LW.tagBtns) do LW.TagLook(x) end
+end
+
+-- the tags to hand to Accept: nil when never touched and nothing stamped
+function LW.TagList(key)
+    local on, out = LW.stamped[key], {}
+    for _, t in ipairs(ns.COMPANION_TAGS) do if on and on[t.key] then out[#out + 1] = t.key end end
+    if #out == 0 and not LW.touched[key] then return nil end
+    return out
+end
+
 LW.nextBtn = A.Link(paper, "Next letter >", function() LW.Step(1) end)
-LW.nextBtn:SetPoint("BOTTOMRIGHT", -20, 22)
+LW.nextBtn:SetPoint("BOTTOMRIGHT", -20, 40)
+LW.pass = A.Link(paper, "Not this one", function(self, button)
+    if button == "RightButton" then LW.PassMenu(self) else LW.Pass() end
+end)
+LW.pass:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+LW.pass:SetPoint("BOTTOMRIGHT", -20, 18)
+LW.pass.tipTitle = "|cffffd100Not this one|r"
+LW.pass.tipText = "Put aside for now. Right-click to never suggest again."
 
 -- ---------------------------------------------------------
 -- Everyone waiting
@@ -553,7 +620,7 @@ LW.moreUp:SetPoint("TOPRIGHT", -2, -6)
 LW.moreDown = side:CreateFontString(nil, "OVERLAY")
 SetFont(LW.moreDown, BODY_FONT, 12)
 LW.moreDown:SetTextColor(SOFT[1], SOFT[2], SOFT[3])
-LW.moreDown:SetPoint("BOTTOMRIGHT", 0, 44)
+LW.moreDown:SetPoint("BOTTOMRIGHT", 0, 26)
 side:EnableMouseWheel(true)
 side:SetScript("OnMouseWheel", function(_, delta)
     local n = #LW.keys
@@ -561,18 +628,11 @@ side:SetScript("OnMouseWheel", function(_, delta)
     LW.Fill()
 end)
 
-LW.all = CreateFrame("Button", nil, side, UI.BACKDROP)
-LW.all:SetHeight(30)
-LW.all:SetPoint("BOTTOMLEFT", 0, 0)
-LW.all:SetPoint("BOTTOMRIGHT", 0, 0)
-UI.ApplyDarkGlass(LW.all, 0.36, 0.24, 0.13, 1, GOLD[1], GOLD[2], GOLD[3], 1)
-LW.all.label = LW.all:CreateFontString(nil, "OVERLAY")
-SetFont(LW.all.label, NAME_FONT, 13)
-LW.all.label:SetTextColor(CREAM[1], CREAM[2], CREAM[3])
-LW.all.label:SetPoint("CENTER")
-LW.all:SetScript("OnEnter", function(self) self.label:SetTextColor(1, 0.86, 0.5) end)
-LW.all:SetScript("OnLeave", function(self) self.label:SetTextColor(CREAM[1], CREAM[2], CREAM[3]) end)
-LW.all:SetScript("OnClick", function() LW.AcceptAll() end)
+-- 1.1.0: a quiet text link under the list, so each companion is chosen
+LW.all = A.Link(side, "Accept all", function() LW.AcceptAll() end)
+LW.all:SetPoint("BOTTOMLEFT", 2, 4)
+LW.all.tipTitle = "|cffffd100Accept all|r"
+LW.all.tipText = "Everyone waiting becomes a companion at once, with the tags they start with."
 
 -- =========================================================
 -- Doing
@@ -582,19 +642,32 @@ local function Current() return LW.keys and LW.keys[LW.at] end
 function LW.Accept()
     local key = Current()
     if not key then return end
-    local k = ns.HangPortrait(key)
+    local k = ns.HangPortrait(key, LW.TagList(key))
     if k and UI.SetStatus then UI.SetStatus(k .. " is one of your companions now.", "good") end
     LW.Fill()
 end
 
-function LW.Pass()
+function LW.Pass(forever)
     local key = Current()
     if not key then return end
-    ns.PassOver(key)
+    ns.PassOver(key, forever)
     if UI.SetStatus then
-        UI.SetStatus((key:match("^(%S+)") or key) .. " will not write again. Options > Who to remember brings them back.", "good")
+        local first = key:match("^(%S+)") or key
+        UI.SetStatus(first .. (forever and " will never be suggested again." or " is put aside for now.")
+            .. " Options > Who to remember brings them back.", "good")
     end
     LW.Fill()
+end
+
+-- The right-click on Not this one: for now, or for good
+function LW.PassMenu(anchor)
+    if not (UI.OpenMenu and Current()) then return end
+    UI.OpenMenu(anchor or LW.pass, {
+        { text = "Not this one", fn = function() LW.Pass() end,
+          tip = "Put away for now. More evenings together, or a new meeting a month on, may bring a new letter." },
+        { text = "Never suggest again", fn = function() LW.Pass(true) end,
+          tip = "They never write again. Options > Who to remember brings them back." },
+    }, { width = 200, up = true })
 end
 
 function LW.AcceptAll()
@@ -690,6 +763,7 @@ local function DrawLetter(key, n)
     local foot = {}
     if w.foot then foot[#foot + 1] = w.foot end
     if w.books then foot[#foot + 1] = w.books end
+    if w.known then foot[#foot + 1] = w.known end
     LW.books:SetText("|cff" .. MUTED .. table.concat(foot, "\n") .. "|r")
     local room = (tonumber(paper:GetHeight()) or 0) - 58 - Height(LW.books) - 14
     local moments, withQuote = #w.moments, true
@@ -752,7 +826,8 @@ local function DrawRows()
     LW.moreUp:SetShown(LW.offset > 0)
     local below = n - LW.offset - ROWS
     LW.moreDown:SetText(below > 0 and ("and " .. below .. " more below") or "")
-    LW.all.label:SetText(n > 1 and ("Accept all " .. n) or "Accept")
+    LW.all:SetText("Accept all " .. n)
+    LW.all:SetWidth(UI.ButtonWidth(LW.all))
     LW.all:SetShown(n > 1)
 end
 
@@ -766,6 +841,7 @@ function LW.Fill()
     LW.at = math.max(1, math.min(LW.at, n))
     LW.seen[LW.keys[LW.at]] = true
     DrawLetter(LW.keys[LW.at], n)
+    LW.ShowTags(LW.keys[LW.at])
     DrawRows()
     return n
 end
@@ -781,6 +857,7 @@ function LW.Open(key)
     ns.ReadLetters()
     if not UI.frame:IsShown() and Retold_Open then Retold_Open() end
     LW.at, LW.offset, LW.seen = 1, 0, {}
+    LW.stamped, LW.touched = {}, {}
     for i, k in ipairs(keys) do if key and k == key then LW.at = i end end
     win:Show()
     win:Raise()

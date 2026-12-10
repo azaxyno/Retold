@@ -261,27 +261,32 @@ A.list:SetPoint("BOTTOMLEFT", 0, 0)
 A.list:HookScript("OnShow", function() if A.fillRows then UI.motion.FillIn(A.fillRows, "journal list fills") end end)
 
 -- 0.6.5: runs sorted by type. The last filter you used is kept
--- (RetoldDB.advFilter, not a setting). Raids: coming soon.
+-- (RetoldDB.advFilter, not a setting).
 A.KIND_TABS = {
     { key = "all", label = "All" },
     { key = "world", label = "World" },
     { key = "dungeon", label = "Dungeons" },
-    { key = "raid", label = "Raids (soon)", soon = true },
-    -- 1.0.4: runs kept quiet (too little for a book by themselves)
+    -- (raids are in Alpha for 1.1.0: the tab says so in a small tag)
+    { key = "raid", label = "Raids", tag = "Alpha" },
+    -- 1.1.0: runs kept quiet (too little for a book by themselves)
     { key = "unbound", label = "Not bound" },
 }
 A.kindBtns = {}
 for i, t in ipairs(A.KIND_TABS) do
     local b = A.Link(A.list, t.label, function()
         RetoldDB.advFilter = t.key
+        A.foldPlace = nil
         A.pickFirst = true
         A.fillNext = true
         UI.RefreshAdventuresTab()
     end)
     b.kind = t.key
     b.tipTitle = "|cffffd100" .. (t.key == "all" and "All adventures" or t.label) .. "|r"
-    b.tipText = t.soon and "Raids are coming soon." or nil
-    if t.soon then b:Disable(); b.under:Hide() end
+    if t.tag then
+        b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        b.tag:SetPoint("LEFT", b, "RIGHT", 2, 0)
+        b.tag:SetText("|cffd9702e" .. t.tag .. "|r")
+    end
     A.kindBtns[i] = b
 end
 
@@ -371,6 +376,10 @@ function A.Layout()
     for _, b in ipairs(A.kindBtns) do
         local bw = b:GetWidth() or 0
         local w = bw > 0 and bw or 40
+        if b.tag then
+            local tw = b.tag.GetStringWidth and tonumber(b.tag:GetStringWidth()) or 0
+            w = w + (tw > 0 and tw or 28) + 2
+        end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", x, 0)
         b:SetShown(b.kind == "all" or (b.kind ~= "raid" and x + w <= room) or (b.kind == "raid" and x + w <= room))
@@ -508,7 +517,9 @@ function UI.RefreshAdventuresTab()
         counts.all, counts[k] = counts.all + 1, (counts[k] or 0) + 1
         local quiet = adv.capture == "quiet"
         if quiet then counts.unbound = (counts.unbound or 0) + 1 end
-        if filter == "all" or k == filter or (filter == "unbound" and quiet) then table.insert(entries, { adv = adv, isLive = isLive }) end
+        local here = true
+        if filter == "unbound" and A.foldPlace then here = (adv.instanceName or adv.zone or adv.title or "") == A.foldPlace end
+        if filter == "all" or k == filter or (filter == "unbound" and quiet and here) then table.insert(entries, { adv = adv, isLive = isLive }) end
     end
     if active then Add(active, true) end
     for _, adv in ipairs(A.Runs()) do Add(adv, false) end
@@ -520,12 +531,10 @@ function UI.RefreshAdventuresTab()
         if not inList and entries[1] then ns.state.selectedAdventureId = entries[1].adv.id end
     end
     for _, b in ipairs(A.kindBtns) do
-        if b.kind ~= "raid" then
-            local on = (b.kind == filter)
-            b.under:SetShown(on)
-            b.under:SetVertexColor(0.55, 0.14, 0.10, 0.9)
-            b.tipText = (b.kind == "all" and "Every recording" or (b.kind == "world" and "Open-world adventures" or (b.kind == "unbound" and "Adventures kept quiet, with too little for a book by themselves (open one and choose Make the book)" or "Dungeon adventures"))) .. ": " .. (counts[b.kind] or 0) .. "."
-        end
+        local on = (b.kind == filter)
+        b.under:SetShown(on)
+        b.under:SetVertexColor(0.55, 0.14, 0.10, 0.9)
+        b.tipText = (b.kind == "all" and "Every recording" or (b.kind == "world" and "Open-world adventures" or (b.kind == "raid" and "Raid nights (Alpha: their pages may still shift)" or (b.kind == "unbound" and "Adventures kept quiet, with too little for a book by themselves (open one and choose Make the book)" or "Dungeon adventures")))) .. ": " .. (counts[b.kind] or 0) .. "."
     end
 
     -- Select: which runs are picked (only saved ones), and the bar below
@@ -557,9 +566,81 @@ function UI.RefreshAdventuresTab()
     end
     A.reveal = nil
     for _, h in ipairs(A.heads) do h:Hide() end
-    A.shownDays = days
     local y, idx = 0, 0
     local fill = {}
+    -- 1.1.0: Not bound stands in folds by place ("Stratholme, 11 quiet runs,
+    -- last 2 hours ago"); a click opens one place, with a way back
+    local folds = {}
+    if filter == "unbound" and not A.foldPlace then
+        folds = ns.NotBoundFolds and ns.NotBoundFolds() or {}
+        days = {}
+        for fi, f in ipairs(folds) do
+            local h = A.heads[fi] or CreateDayHeading(A.listChild)
+            A.heads[fi] = h
+            h:ClearAllPoints()
+            h:SetWidth(A.CARD_W)
+            h:SetPoint("TOPLEFT", 0, -y)
+            local ago = ns.AgoText and ns.AgoText(f.lastAt) or nil
+            -- 1.1.0: a repeat a find made into a book says so, quietly
+            local made = type(f.made) == "table" and #f.made or 0
+            local madeText = made > 0 and ((made == 1 and "one" or tostring(made)) .. " made the book by a find") or nil
+            local what = f.count > 0 and (f.count .. (f.count == 1 and " quiet run" or " quiet runs")) or madeText
+            if f.count > 0 and madeText then what = what .. ", " .. madeText end
+            h.name:SetText("|cffffd100" .. (f.place ~= "" and f.place or "Somewhere") .. "|r  |cff8f7f68" .. tostring(what or "") .. (ago and (", last " .. ago) or "") .. "|r")
+            h.mark:SetText("|cffc8a45a+|r")
+            if f.count == 0 and made > 0 then
+                h:SetScript("OnClick", function()
+                    local st = ns.StoryForRun and ns.StoryForRun(f.made[1].id)
+                    if st then ns.Notify("openBook", st.id) end
+                end)
+            else
+                h:SetScript("OnClick", function() A.foldPlace = f.place; A.pickFirst = true; UI.RefreshAdventuresTab() end)
+            end
+            h:Show()
+            fill[#fill + 1] = h
+            y = y + 24
+        end
+    elseif filter == "unbound" and A.foldPlace then
+        local h = A.heads[#days + 1] or CreateDayHeading(A.listChild)
+        A.heads[#days + 1] = h
+        h:ClearAllPoints()
+        h:SetWidth(A.CARD_W)
+        h:SetPoint("TOPLEFT", 0, -y)
+        h.name:SetText("|cffc8a45aAll places|r")
+        h.mark:SetText("|cffc8a45a<|r")
+        h:SetScript("OnClick", function() A.foldPlace = nil; UI.RefreshAdventuresTab() end)
+        h:Show()
+        y = y + 24
+        A.foldHead = h
+    end
+    A.shownDays = days
+    -- the quiet Alpha note: raids are new, and the pages may shift (until put away)
+    if filter == "raid" then
+        if not A.earlyNote then
+            A.earlyNote = A.listChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            A.earlyNote:SetJustifyH("LEFT")
+            A.earlyNote:SetTextColor(0.56, 0.50, 0.41)
+            A.earlyAway = A.Link(A.listChild, "Put it away", function()
+                RetoldDB.raidEarlyNote = true
+                UI.RefreshAdventuresTab()
+            end)
+        end
+        local show = RetoldDB.raidEarlyNote ~= true and counts.raid and counts.raid > 0
+        A.earlyNote:SetShown(show and true or false)
+        A.earlyAway:SetShown(show and true or false)
+        if show then
+            A.earlyNote:ClearAllPoints()
+            A.earlyNote:SetPoint("TOPLEFT", 4, -y)
+            A.earlyNote:SetWidth(A.CARD_W - 90)
+            A.earlyNote:SetText(UI.raidLedger and UI.raidLedger.ALPHA or "Raids are in Alpha: their pages may shift.")
+            A.earlyAway:ClearAllPoints()
+            A.earlyAway:SetPoint("TOPRIGHT", A.listChild, "TOPLEFT", A.CARD_W - 4, -y)
+            y = y + 34
+        end
+    elseif A.earlyNote then
+        A.earlyNote:Hide()
+        A.earlyAway:Hide()
+    end
     for di, day in ipairs(days) do
         local open = A.fold[day.key]
         if open == nil then open = (di == 1) end
@@ -611,6 +692,13 @@ function UI.RefreshAdventuresTab()
             card.olderNote = (not item.isLive) and ns.OlderRecordingNote and ns.OlderRecordingNote(adv) or nil
             if card.olderNote then sub = sub .. " - older version" end
             card.subLbl:SetText("|cff8f7f68" .. sub .. "|r")
+            -- 1.1.0: a raid night wears an ember stamp, ALPHA, while raids are new
+            if not card.early then
+                card.early = card:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                card.early:SetPoint("TOPRIGHT", -8, -6)
+                card.early:SetText("|cffd9702eALPHA|r")
+            end
+            card.early:SetShown((adv.isRaid or adv.kind == "raid") and not item.isLive and not A.picking)
             -- each line has its one next step
             local stry = not item.isLive and ns.StoryForRun(adv.id)
             if item.isLive or A.picking then
@@ -624,7 +712,7 @@ function UI.RefreshAdventuresTab()
                 card.go.creates = nil
                 card.go.tipTitle = "|cffffd100Read|r"
                 card.go.tipText = "Opens its book: " .. ns.StripColors(ns.GetBookInfo(stry).name or "") .. "."
-                card.go:SetScript("OnClick", function() UI.OpenStoryBook(stry.id) end)
+                card.go:SetScript("OnClick", function() UI.OpenChronicle(stry.id) end)
                 card.go:Show()
             else
                 -- (1.0.1, the author: Create book asks Quick or your own AI)
@@ -701,7 +789,7 @@ function UI.RefreshAdventuresTab()
     end
     local cw = A.listChild:GetWidth() or 0
     A.emptyText:SetWidth(math.max(100, (cw > 20 and cw or A.CARD_W) - 16))
-    if #days == 0 then
+    if #days == 0 and #folds == 0 then
         A.emptyText:SetText(counts.all > 0 and "|cffd7c4a3No recordings of this kind yet.|r"
             or "|cffd7c4a3No recordings yet.|r\n|cff9aa5b4Walk into a dungeon (it asks if you want it written), or start writing above.|r")
         A.emptyText:Show()

@@ -11,6 +11,8 @@ local UI = ns.UI
 --   UI.ShowNews(again)   again = the player asked for it
 -- =========================================================
 local R = UI.room
+-- what Show me around tells (it plays the welcome again)
+local AROUND_TIP = "Plays the welcome again: your study, the quill, an example book and the fire."
 local base = UI.frame:GetFrameLevel() or 40
 
 local news = CreateFrame("Frame", nil, UI.frame, UI.BACKDROP)
@@ -32,6 +34,16 @@ news.rule:SetVertexColor(0.37, 0.07, 0.03, 0.45)
 news.rule:SetHeight(1)
 news.rule:SetPoint("TOPLEFT", 28, -44)
 news.rule:SetPoint("TOPRIGHT", -28, -44)
+-- 1.1.0: a letter (a title of its own, as the 1.1.0 news) has the
+-- campfire divider under its title instead of the thin line
+do
+    local wel = UI.ROOM_THEME.sheet.welcome
+    news.divider = news:CreateTexture(nil, "ARTWORK")
+    news.divider:SetTexture(wel.divider)
+    news.divider:SetSize(wel.dividerW * 0.85, wel.dividerH * 0.85)
+    news.divider:SetAlpha(wel.dividerAlpha)
+    news.divider:Hide()
+end
 -- 1.0.0a (the author): the letter is a changelog, a section for each part of
 -- the study, and it scrolls when it is longer than the page
 news.scroll = CreateFrame("ScrollFrame", nil, news)
@@ -52,15 +64,22 @@ news.thumb:SetVertexColor(0.37, 0.07, 0.03, 0.55)
 news.thumb:SetWidth(3)
 news.more = R.OnSheet(news:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "CENTER")
 news.more:SetPoint("BOTTOM", 0, 40)  -- (above the Dev note button)
--- 1.0 (O3): a letter's line under its title, and its red wax seal
+-- 1.0 (O3): a letter's line under its title, and its ink stamp
 news.sub = R.OnSheet(news:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "CENTER")
 news.sub:SetPoint("TOP", news.title, "BOTTOM", 0, -4)
 news.sub:Hide()
-news.seal = news:CreateTexture(nil, "OVERLAY")
-news.seal:SetTexture(UI.ROOM_THEME.seal)
-news.seal:SetSize(44, 44)
-news.seal:SetPoint("TOPRIGHT", -14, -10)
-news.seal:Hide()
+-- (1.1.0: no wax; the welcome card's own ink stamp, a little turned)
+do
+    local wel = UI.ROOM_THEME.sheet.welcome
+    news.seal = CreateFrame("Frame", nil, news)
+    news.seal:SetSize(52, 52)
+    news.seal:SetPoint("TOPRIGHT", -12, -8)
+    news.seal.art = news.seal:CreateTexture(nil, "ARTWORK")
+    news.seal.art:SetAllPoints(news.seal)
+    news.seal.art:SetTexture(wel.stamp)
+    if news.seal.art.SetRotation then pcall(news.seal.art.SetRotation, news.seal.art, math.rad(wel.turn or 0)) end
+    news.seal:Hide()
+end
 
 -- 1.0.1 (the author 5 Dec: "make the sign in the same window, people will miss
 -- it"): a section with sign = true has the signature pad right under it,
@@ -125,12 +144,13 @@ end
 DevWash(false)
 news.dev:HookScript("OnEnter", function() DevWash(true) end)
 news.dev:HookScript("OnLeave", function() DevWash(false) end)
+news.devWash:Hide()  -- shown only with the button (switch: ns.DEV_NOTE_ON)
 news.dev:HookScript("OnShow", function() news.devWash:Show() end)
 news.dev:HookScript("OnHide", function() news.devWash:Hide() end)
 news.tour = UI.CreateSleekButton(news, 130, 24, "Show me around")
 news.tour:SetPoint("BOTTOMLEFT", 16, 14)
 news.tour.tipTitle = "|cffffd100Show me around|r"
-news.tour.tipText = "A short guide through the study: six small notes, with an example book."
+news.tour.tipText = AROUND_TIP
 news.tour:SetScript("OnClick", function()
     news:Hide()
     local steps = news.steps
@@ -140,6 +160,160 @@ news.tour:SetScript("OnClick", function()
         UI.StartGuide(true)
     end
 end)
+
+-- =========================================================
+-- 1.1.0: "Try the new intro". A returning player is not walked through the
+-- welcome by itself: the 1.1.0 letter holds this one button, and only a
+-- click starts it. Brass plate (the button art), the welcome's ink stamp,
+-- a warm breathing wash, a slow band of light, a few embers. All motion
+-- follows Room motion (UI.onbAnim); with it off the plate is just still.
+-- =========================================================
+local INTRO = { w = 210, h = 46, wash = { 1.00, 0.70, 0.42 }, low = 0.22, high = 0.5, breath = 3.2,
+    sweepEvery = 6, sweepSecs = 1.1, embers = 5 }
+news.INTRO = INTRO
+local intro = CreateFrame("Button", nil, news)
+intro:SetSize(INTRO.w, INTRO.h)
+intro:SetPoint("BOTTOM", 0, 10)
+intro:SetFrameLevel(news:GetFrameLevel() + 6)
+intro:Hide()
+ns.WatchFrame(intro, "news intro button")
+news.intro = intro
+-- the warm wash behind the plate (its own frame, so it can breathe)
+intro.washF = CreateFrame("Frame", nil, news)
+intro.washF:SetFrameLevel(news:GetFrameLevel() + 5)
+intro.washF:SetPoint("CENTER", intro, "CENTER", 0, 0)
+intro.washF:SetSize(INTRO.w + 90, INTRO.h + 54)
+intro.washF:EnableMouse(false)
+intro.wash = intro.washF:CreateTexture(nil, "BACKGROUND")
+intro.wash:SetAllPoints(intro.washF)
+intro.wash:SetTexture("Interface\\AddOns\\Retold\\Media\\Scene\\glow.png")
+intro.wash:SetBlendMode("ADD")
+intro.wash:SetVertexColor(INTRO.wash[1], INTRO.wash[2], INTRO.wash[3], 1)
+intro.washF:SetAlpha(INTRO.low + 0.1)
+intro.washF:Hide()
+-- the brass plate (no box behind it: a flat shade showed as a dark rectangle in game)
+intro.plate = intro:CreateTexture(nil, "ARTWORK")
+intro.plate:SetTexture("Interface\\AddOns\\Retold\\Media\\Paper\\button.png")
+intro.plate:SetAllPoints(intro)
+-- the stamp at the plate's left end
+do
+    local wel = UI.ROOM_THEME.sheet.welcome
+    intro.stamp = intro:CreateTexture(nil, "OVERLAY")
+    intro.stamp:SetTexture(wel.stamp)
+    intro.stamp:SetSize(INTRO.h - 6, INTRO.h - 6)
+    intro.stamp:SetPoint("LEFT", 8, 0)
+    if intro.stamp.SetRotation then pcall(intro.stamp.SetRotation, intro.stamp, math.rad(wel.turn or 0)) end
+end
+intro.label = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+intro.label:SetPoint("LEFT", intro.stamp, "RIGHT", 6, 0)
+intro.label:SetPoint("RIGHT", -16, 0)
+intro.label:SetJustifyH("CENTER")
+intro.label:SetWordWrap(false)
+pcall(intro.label.SetFont, intro.label, UI.GOLD_FONT, 15, "")
+intro.label:SetTextColor(0.24, 0.10, 0.04)
+intro.label:SetShadowColor(1, 0.9, 0.65, 0.35)
+intro.label:SetShadowOffset(0, -1)
+intro.label:SetText("Try the new intro")
+-- the band of light crosses inside the plate only
+intro.clip = CreateFrame("Frame", nil, intro)
+intro.clip:SetPoint("TOPLEFT", 6, -5)
+intro.clip:SetPoint("BOTTOMRIGHT", -6, 5)
+if intro.clip.SetClipsChildren then intro.clip:SetClipsChildren(true) end
+intro.clip:SetFrameLevel(intro:GetFrameLevel() + 2)
+intro.clip:EnableMouse(false)
+intro.band = CreateFrame("Frame", nil, intro.clip)
+intro.band:SetSize(90, INTRO.h - 10)
+intro.band:SetPoint("LEFT", intro.clip, "LEFT", -90, 0)
+intro.band:SetAlpha(0)
+intro.band:EnableMouse(false)
+intro.band:Hide()
+intro.band.tex = intro.band:CreateTexture(nil, "OVERLAY")
+intro.band.tex:SetAllPoints(intro.band)
+intro.band.tex:SetTexture("Interface\\AddOns\\Retold\\Media\\Paper\\retold-ink-sweep.png")
+intro.band.tex:SetBlendMode("ADD")
+intro.tipTitle = "|cffffd100Try the new intro|r"
+intro.tipText = "A short walk through your study, the quill, an example book and the fire. Only if you want it: nothing else changes."
+intro.tipAnchor = "ANCHOR_TOP"
+intro:SetScript("OnEnter", function(self)
+    self.washF:SetAlpha(INTRO.high + 0.2)
+    if GameTooltip and GameTooltip.SetOwner then
+        GameTooltip:SetOwner(self, self.tipAnchor or "ANCHOR_TOP")
+        GameTooltip:SetText(self.tipTitle, 1, 1, 1)
+        GameTooltip:AddLine(self.tipText, 1, 1, 1, true)
+        GameTooltip:Show()
+    end
+    local A = UI.onbAnim
+    if A and not intro.sweeping then A.Sweep(intro.band, INTRO.w - 12 + 90, INTRO.sweepSecs, 0.55) end
+end)
+intro:SetScript("OnLeave", function(self)
+    self.washF:SetAlpha(INTRO.low + 0.1)
+    if GameTooltip then GameTooltip:Hide() end
+end)
+intro:SetScript("OnClick", function()
+    local A = UI.onbAnim
+    local function Go()
+        news:Hide()
+        ns.Debug("news", "intro button clicked: the welcome starts")
+        if UI.ShowWelcome then UI.ShowWelcome() end
+    end
+    if A and A.Press then A.Press(intro.plate, Go) else Go() end
+end)
+
+-- The loop: the wash breathes, a band crosses every few seconds, embers rise
+local function IntroLoop(on)
+    local A = UI.onbAnim
+    if not A then return end
+    intro.breath = intro.breath or A.Breath(intro.washF, "news intro wash", INTRO.low, INTRO.high, INTRO.breath) or false
+    A.Play(intro.breath or nil, on)
+    if not intro.embers and A.NewEmbers then
+        intro.embers = A.NewEmbers(intro, INTRO.embers, intro:GetFrameLevel() + 4)
+    end
+    if intro.embers then
+        if on and A.Moving() then
+            intro.embers:Drift(intro, "TOP", A.Spots(INTRO.embers, INTRO.w - 70, { y = -6, size = { 8, 13 },
+                rise = { 36, 70 }, secs = { 3.2, 5 }, sway = 7, peak = 0.85, gap = 0.9 }))
+        else
+            intro.embers:Stop()
+        end
+    end
+    -- (a band every few seconds, only while the letter shows)
+    intro.sweepRun = (intro.sweepRun or 0) + 1
+    local run = intro.sweepRun
+    if on and A.Moving() and C_Timer and C_Timer.After then
+        local function Tick()
+            if run ~= intro.sweepRun or not intro:IsShown() then return end
+            A.Sweep(intro.band, INTRO.w - 12 + 90, INTRO.sweepSecs, 0.5)
+            C_Timer.After(INTRO.sweepEvery, Tick)
+        end
+        C_Timer.After(1.2, Tick)
+    end
+end
+
+-- Shown or hidden with the letter: the button of a begun account only
+function news.ShowIntro(on)
+    on = on and true or false
+    intro:SetShown(on)
+    intro.washF:SetShown(on)
+    IntroLoop(on)
+    if on then
+        local A = UI.onbAnim
+        ns.SelfCheckSeen("news intro button", string.format("shown %dx%d, motion %s", INTRO.w, INTRO.h,
+            (A and A.Moving()) and "on" or "off"))
+        -- (what is really drawn, for the next logout: every layer of the button)
+        local layers = {}
+        for _, t in ipairs({ { "plate", intro.plate }, { "stamp", intro.stamp }, { "wash", intro.wash }, { "band", intro.band.tex } }) do
+            local tex = t[2]
+            layers[#layers + 1] = t[1] .. "=" .. ((tex.IsShown and tex:IsShown()) and "shown" or "hidden")
+                .. "/" .. tostring(tex.GetBlendMode and tex:GetBlendMode() or "?")
+        end
+        ns.SelfCheckSeen("news intro layers", table.concat(layers, " "))
+        ns.Debug("news", "intro button layers: " .. table.concat(layers, " ") .. " (no dark box behind the plate)")
+        ns.Debug("news", string.format("intro button shown (%dx%d, wash %s, embers %s, motion %s)", INTRO.w, INTRO.h,
+            tostring(intro.breath and "breathing" or "still"), tostring(intro.embers and "yes" or "no"),
+            (A and A.Moving()) and "on" or "off"))
+    end
+end
+news:HookScript("OnHide", function() news.ShowIntro(false) end)
 
 -- =========================================================
 -- 1.0: "Show me" on the 1.0 letter, one step for each new thing it names
@@ -264,18 +438,18 @@ end
 -- what is still longer scrolls
 local function Fit()
     local w, h = R.Size()
-    local top = news.sub:IsShown() and 74 or 56
+    local top = (news.sub:IsShown() and 74 or 56) + (news.divider:IsShown() and 18 or 0)
     local width = math.max(440, math.min(620, math.floor(w * 0.6)))
     local need
     for _ = 1, 4 do
-        need = top + Layout(width - 68) + 64
+        need = top + Layout(width - 68) + 64 + (news.intro:IsShown() and 22 or 0)
         if need <= h - 40 or width >= math.min(720, w - 60) then break end
         width = math.min(w - 60, width + 100)
     end
     news:SetSize(width, math.min(need, h - 20))
     news.scroll:ClearAllPoints()
     news.scroll:SetPoint("TOPLEFT", 28, -top)
-    news.scroll:SetPoint("BOTTOMRIGHT", -40, 56)
+    news.scroll:SetPoint("BOTTOMRIGHT", -40, 56 + (news.intro:IsShown() and 22 or 0))
     if news.scroll.UpdateScrollChildRect then news.scroll:UpdateScrollChildRect() end
     news.scroll:SetVerticalScroll(0)
     Scrolled()
@@ -317,7 +491,7 @@ local function ShowLetter(v, lines)
         if has then words[#words + 1] = pt.head end
         words[#words + 1] = pt.body
     end
-    -- a letter (1.0): its own title, a line under it and the seal; its
+    -- a letter (1.0): its own title, a line under it and the stamp; its
     -- Show me walks through what it names (else the guide, as before)
     news.title:SetText(R.Ink(lines.title or ("What's new in " .. v), "head"))
     news.sub:SetText(lines.sub and R.Ink(lines.sub, "muted") or "")
@@ -326,14 +500,34 @@ local function ShowLetter(v, lines)
     news.steps = lines.tour and UI.NEWS_TOURS[lines.tour] or nil
     news.tour:SetText(news.steps and "Show me" or "Show me around")
     news.tour.tipTitle = news.steps and "|cffffd100Show me|r" or "|cffffd100Show me around|r"
-    news.tour.tipText = news.steps and "One small note for each new thing, where it is in the study." or "A short guide through the study: six small notes, with an example book."
+    news.tour.tipText = news.steps and "One small note for each new thing, where it is in the study." or AROUND_TIP
     news.rule:ClearAllPoints()
     news.rule:SetPoint("TOPLEFT", 28, lines.sub and -62 or -44)
     news.rule:SetPoint("TOPRIGHT", -28, lines.sub and -62 or -44)
+    news.divider:ClearAllPoints()
+    news.divider:SetPoint("TOP", 0, lines.sub and -56 or -38)
+    news.divider:SetShown(lines.title ~= nil)
+    news.rule:SetShown(lines.title == nil)
+    news.close:SetText(lines.closeText or "Close")
     news.tour:SetShown(not lines.noTour and not lines.noGuide)
-    news.dev:SetShown(not lines.noTour)
+    news.dev:SetShown(ns.DEV_NOTE_ON == true and not lines.noTour)
     news:Show()
+    -- (1.1.0: a begun account is offered the new intro here; it starts only on a click)
+    news.intro:SetShown(lines.intro == true and not ns.Dormant())
+    news.intro.washF:SetShown(news.intro:IsShown())
     Fit()
+    news.ShowIntro(news.intro:IsShown())
+    -- (what the letter really shows, for the next logout: its title, line and first heading)
+    do
+        local pt = news.parts[1]
+        local info = string.format("title %s '%s' | sub %s | first heading %s '%s' | width %d",
+            news.title:IsShown() and "shown" or "hidden", tostring(news.title:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""),
+            news.sub:IsShown() and "shown" or "hidden",
+            (pt and pt.head:IsShown()) and "shown" or "hidden", pt and tostring(pt.head:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "-",
+            math.floor(tonumber(news:GetWidth()) or 0))
+        ns.Debug("news", "letter " .. tostring(v) .. ": " .. info)
+        ns.SelfCheckSeen("news letter heads", info)
+    end
     -- 0.8.1 part 6: the page writes itself in
     UI.motion.WriteIn(words, "news writes itself")
     return true
@@ -360,7 +554,7 @@ end
 
 -- 1.0: the author's note and the ideas ahead (Options > About)
 function UI.ShowDevNote()
-    if type(ns.DEV_NOTE) ~= "table" then return false end
+    if ns.DEV_NOTE_ON ~= true or type(ns.DEV_NOTE) ~= "table" then return false end
     ns.DEV_NOTE.noTour = true
     return ShowLetter(ns.VERSION, ns.DEV_NOTE)
 end
@@ -385,7 +579,7 @@ UI.frame:HookScript("OnHide", function() news:Hide() end)
 -- the world (never yanking open the full Study on its own): Show me
 -- opens the book (the page then shows as above). Later or no answer:
 -- the page still waits for the next time the window opens.
-local NEWS_NOTE_AFTER = 6   -- (1.0.4) after the setup letter is offered at 5 s
+local NEWS_NOTE_AFTER = 6   -- (1.1.0) after the setup letter is offered at 5 s
 local loginAlerted = false
 ns.Listen("loginHold", function()
     local again = UI.news_waitingNote
@@ -395,13 +589,20 @@ ns.On("PLAYER_ENTERING_WORLD", function()
     if loginAlerted then return end
     loginAlerted = true
     local function CheckNote()
-        -- (1.0.4) the setup letter goes first and alone: the news waits
+        -- (1.1.0) the setup letter goes first and alone: the news waits
         -- for it to be signed or put aside
         if UI.LoginHold and UI.LoginHold() then
             UI.news_waitingNote = CheckNote
             return
         end
         UI.news_waitingNote = nil
+        -- (1.1.0: like the welcome, never in a fight, a dungeon, a flight or a loading screen: it waits)
+        local may, quiet = ns.QuietMay("welcome", "news")
+        if not may then
+            ns.Debug("news", "login note waits: " .. tostring(quiet))
+            if C_Timer and C_Timer.After then C_Timer.After(10, CheckNote) end
+            return
+        end
         local v, lines = ns.WhatsNewToShow()
         local why = (not v and ("nothing new (seen " .. tostring(RetoldDB and RetoldDB.newsSeen) .. ")"))
             or (UI.frame:IsShown() and "the book is open")

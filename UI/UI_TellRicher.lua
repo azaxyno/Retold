@@ -237,7 +237,25 @@ function f.ShowSize()
     f.shorter:SetShown(not fits and f.canShorten and true or false)
 end
 
+-- (1.1.0: a season's book has no run: its own digest, with the story rules
+-- always in front, since the season storyteller is no skill to tick)
+function f.FillSeason()
+    local list = type(RetoldDB) == "table" and type(RetoldDB.seasons) == "table" and RetoldDB.seasons or {}
+    local text = list[f.seasonId] and ns.BuildSeasonAiText(list[f.seasonId], true)
+    if not text then f:Hide() return false end
+    skill:Hide(); skillLbl:Hide()
+    f.canShorten = false
+    f.text = text
+    eb:SetText(text)
+    eb:SetCursorPosition(0)
+    f.ShowSize()
+    ns.Debug("copy", "tell it richer: a season, " .. #text .. " letters")
+    return true
+end
+
 function f.Fill()
+    if f.seasonId then return f.FillSeason() end
+    skill:Show(); skillLbl:Show()
     local adv = f.advId and ns.FindAdventure(f.advId)
     if not adv then f:Hide() return end
     local withRules = not ns.Get("aiSkill")
@@ -258,7 +276,7 @@ end
 -- Opens the page on a run (the live one too)
 function UI.OpenTellRicher(adv)
     if type(adv) ~= "table" or not adv.id then return end
-    f.advId = adv.id
+    f.advId, f.seasonId = adv.id, nil
     f.short, f.copied = false, false
     local st = ns.StoryForRun and ns.StoryForRun(adv.id)
     local name = st and ns.GetBookInfo(st).name or adv.title or "This adventure"
@@ -278,6 +296,24 @@ function UI.OpenTellRicher(adv)
     eb:SetFocus()
     eb:HighlightText()
     ns.HintDone("createStory")
+end
+
+-- The same page for a season's book ("A Season of the Same Road")
+function UI.OpenTellRicherSeason(st)
+    if type(st) ~= "table" or not st.seasonId or not st.id then return end
+    f.advId, f.seasonId = nil, st.seasonId
+    f.short, f.copied = false, false
+    local info = ns.GetBookInfo(st)
+    f.sub:SetText("|cff7a624a" .. Plain(info.name or st.title or "A season") .. ". Your own AI writes a richer telling of this season, visit by visit.|r")
+    f.keep:SetText("Keep the built-in telling")
+    f.keep:SetWidth(UI.ButtonWidth(f.keep))
+    for _, step in ipairs(f.steps) do step.Done(false) end
+    if not f.FillSeason() then return end
+    p.Reset({ page = "run", storyId = st.id })
+    f:Show()
+    p.Rule()
+    eb:SetFocus()
+    eb:HighlightText()
 end
 
 -- the "is a book now" note's Tell it richer (Stories/BookOffer.lua)

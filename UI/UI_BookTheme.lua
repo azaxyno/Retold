@@ -286,6 +286,11 @@ end
 -- =========================================================
 do
     local refused, loaded = {}, {}
+    -- (1.1.0a) a face asked before the world is entered is not judged: the
+    -- game takes the book's faces a moment after that. It falls back for
+    -- that call and is not logged as refused.
+    local worldIn = false
+    ns.On("PLAYER_ENTERING_WORLD", function() worldIn = true end)
     -- (a face that follows a game font object takes that object's file)
     local function File(f)
         local o = f.object and _G[f.object]
@@ -316,6 +321,10 @@ do
             end
             if not loaded[kind] and ns.SelfCheckSeen then ns.SelfCheckSeen("book font", tostring(kind) .. " loaded") end
             loaded[kind] = true
+            return
+        end
+        if not worldIn then
+            pcall(fs.SetFont, fs, f.fallback, size, flags)
             return
         end
         if not refused[kind] and ns.Debug then

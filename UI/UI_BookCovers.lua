@@ -829,6 +829,8 @@ function K.ShowOpen(n)
     K.Settle()
     K.at = K.SpreadOf(n or K.at or 1)
     K.Render()
+    -- (1.1.0: the party figures on these pages wait until the book has
+    -- faded in, see Scene:WaitStep in UI_Scenes.lua)
 end
 
 -- From a closed cover to the pages: the cover slides to its side and

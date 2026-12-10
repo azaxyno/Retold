@@ -395,3 +395,42 @@ function Mo.Dust(from)
     f.ag:Play()
     return true
 end
+
+-- =========================================================
+-- 1.1.0 (the welcome): a whole frame fades in.
+-- It follows Options > Effects > Animations and both always leave the
+-- frame fully shown, even where the client never plays them.
+--   Mo.FadeFrame(frame, secs, name)   alpha 0 -> 1 (the card 0.25 s, the note 0.3 s)
+-- =========================================================
+Mo.FRAME_FADE = { card = 0.25, note = 0.3 }
+
+function Mo.FadeFrame(frame, secs, name)
+    if not frame then return false end
+    frame:SetAlpha(1)
+    if not Mo.On() then return false end
+    if frame.rpcFrameFade == nil then
+        local ag = Group(frame, name or "frame fades in") or false
+        if ag then
+            local a = Add(ag, "Alpha", nil, function(x) x:SetFromAlpha(0) x:SetToAlpha(1) end)
+            if a then
+                frame.rpcFrameFadeA = a
+                if ag.SetToFinalAlpha then pcall(ag.SetToFinalAlpha, ag, true) end
+                Finished(ag, function() frame:SetAlpha(1) end)
+            else
+                ag = false
+            end
+        end
+        frame.rpcFrameFade = ag
+    end
+    local ag = frame.rpcFrameFade
+    if not ag then return false end
+    ag:Stop()
+    pcall(frame.rpcFrameFadeA.SetDuration, frame.rpcFrameFadeA, secs or Mo.FRAME_FADE.card)
+    frame:SetAlpha(0)
+    ag:Play()
+    -- a client that never plays it still shows the frame
+    if C_Timer and C_Timer.After then
+        C_Timer.After((secs or Mo.FRAME_FADE.card) + 0.15, function() frame:SetAlpha(1) end)
+    end
+    return true
+end

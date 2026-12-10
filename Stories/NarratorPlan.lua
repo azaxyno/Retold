@@ -1,4 +1,4 @@
--- Retold - NarratorPlan.lua (1.0.4, writer overhaul phase 3)
+-- Retold - NarratorPlan.lua (1.1.0, writer overhaul phase 3)
 -- The built-in writer plans a story before it words one. From the
 -- reading of NarratorMoments.lua (what happened, read.combats, what
 -- friends said to each other, read.exchanges) this makes the Story
@@ -42,24 +42,86 @@ Plan.WEIGHT = {
     tries = 62,         -- a boss that took more than one attempt
     longest = 56,       -- the longest of the great fights
     dispute = 55, friction = 52, laugh = 44, rp = 46, chant = 44,
+    fellAgain = 76,     -- the same one down again within Plan.FELL_AGAIN: one rough stretch
     fall = 38,          -- one of them down
     counsel = 34, cheer = 30,
+    runback = 42,       -- talk on the way back after a wipe, before the next fight (1.1.0)
+    qa = 36,            -- a "why" or "how" answered flatly among friends
+    voice = 36,         -- one voice's trait through the run (NarratorVoices.lua)
     boss = 20, roadfight = 18, errand = 10,
 }
+Plan.FELL_AGAIN = 900       -- seconds: the same one down again this soon is one moment with the fall before
 Plan.SPOT_MIN = 40          -- a lighter moment is never a spotlight
 Plan.JOIN_REACH = 150       -- seconds: a moment this close to a spotlight is part of it
 Plan.FULL_KILLS = 4         -- a dungeon with this many lords down gets the long Page 1
+Plan.RUNBACK_CAP = 480      -- seconds: talk after a wipe counts as the run back until the next fight, this long at most
 Plan.AFTERMATH = 120        -- seconds after a boss fell that still belong to its act
 -- (phase 4) talk told in one plain sentence: how much each kind is worth
 Plan.ASIDE = { afterWipe = 40, panic = 35, route_debate = 30, strategy = 30, celebration = 25, lore_rp = 20, banter = 15 }
 Plan.ASIDES = 2
+Plan.ASIDE_SHORT = 2        -- lines: a warning and its answer are enough for talk of the fight or the way (other talk needs three)
 Plan.ASIDE_SURE = 0.75      -- how sure the reading of the talk must be (banter, read at 0.65, never is)
 Plan.MONTAGE_GAP = 600      -- seconds between two routine bosses of one montage
 Plan.LONG_ROADFIGHT = 30    -- seconds: a road fight this long may be "the longest fight of the road"
+-- Page 1 (phase 3 wrap-up, the architect's ruling): about half of its
+-- book (Plan.SHARE), inside lo..hi words; a note is shown as it is up to
+-- its hi. min and max are set for each book by Plan.Page1 once the
+-- book's length is known (Scenes.Build).
 Plan.BUDGET = {
-    full = { min = 280, max = 380, scenesMin = 3, scenesMax = 4, spots = 3 },
-    short = { min = 160, max = 240, scenesMin = 2, scenesMax = 3, spots = 2 },
+    full = { floor = 110, lo = 180, hi = 260, min = 180, max = 260, scenesMin = 3, scenesMax = 4, spots = 3 },
+    short = { floor = 60, lo = 90, hi = 150, min = 90, max = 150, scenesMin = 2, scenesMax = 3, spots = 2 },
+    note = { lo = 0, hi = 160, min = 0, max = 160, scenesMin = 1, scenesMax = 1, spots = 1 },
 }
+Plan.SHARE = { 0.45, 0.55 }
+-- (1.1.0) a long, talkative dungeon (an hour and a half or more, many
+-- lines said) may fill more of Page 1, never more scenes
+Plan.LONG_TALK = { secs = 5400, lines = 80, lo = 260, hi = 340, share = 0.6 }
+Plan.ERRANDS_TOLD = 3       -- on the open road, errands after this many go first from Page 1 (when there are more)
+Plan.LONG_ROAD = { words = 350, hi = 200 }   -- an open-world book this long may have a Page 1 this long
+function Plan.TalkyBudget(full, world, duration, said)
+    local LT = Plan.LONG_TALK
+    if full and not world and (tonumber(duration) or 0) >= LT.secs and (tonumber(said) or 0) >= LT.lines then return LT.lo, LT.hi end
+    return nil
+end
+function Plan.Page1(plan, bookWords)
+    local b = plan.budget
+    if not b.lo then return b end
+    if plan.note then b.min, b.max = 0, b.hi return b end
+    local max = math.floor(bookWords * Plan.SHARE[2] + 0.5)
+    -- (phase 5, the architect: a long day on the open road, an hour with
+    -- much in it, may fill more of the page, so it lands nearer half its
+    -- book; a shorter outing stays inside 90-150)
+    local hi = b.hi
+    -- (1.1.0: a long, talkative dungeon keeps a little more than half)
+    if plan.longTalk then max = math.max(max, math.floor(bookWords * Plan.LONG_TALK.share + 0.5)) end
+    if plan.world and not plan.full and bookWords >= Plan.LONG_ROAD.words then hi = math.max(hi, Plan.LONG_ROAD.hi) end
+    -- (lo..hi is where a book of full length lands; a shorter book keeps
+    -- its share down to the floor, so the page never is the book again)
+    b.max = math.max(b.floor or b.lo, math.min(hi, max))
+    -- (a book shorter than the page's least length is all there is)
+    b.min = math.min(math.floor(bookWords * Plan.SHARE[1] + 0.5), math.floor(b.max * 0.8), bookWords)
+    return b
+end
+
+-- (phase 3 wrap-up) A day on the road too thin for a book by itself (the
+-- party gate of Stories/BookOffer.lua says so: too short together, or
+-- with too little talk, too few kinds of deeds and too few busy minutes)
+-- that was made into a book by hand: told as a note.
+function Plan.BelowGate(adv, world, people)
+    local G = ns.PARTY_GATE
+    -- (the gate is about a party's time together: alone it asks nothing)
+    if people and #(people.list or {}) <= 1 then return false end
+    -- (a run that passed the gate while it was recorded has earned its book)
+    if type(adv) == "table" and adv.earnedAt then return false end
+    if not world or type(adv) ~= "table" or type(G) ~= "table" or not ns.PartyGateFacts or not ns.PartyTogetherSecs then return false end
+    local together = tonumber(ns.PartyTogetherSecs(adv)) or 0
+    if together < G.deleteBelow then return true end
+    local f = ns.PartyGateFacts(adv)
+    if f.talk >= G.talkLines and f.speakers >= G.talkSpeakers then return false end
+    if f.kinds >= G.deedKinds then return false end
+    if together >= G.roadSecs and f.minutes >= G.roadMinutes then return false end
+    return true
+end
 -- things the recorder "used" in a fight that are no part of fighting it
 Plan.NOT_A_MOVE = { ["opening"] = true, ["fishing"] = true, ["mining"] = true, ["skinning"] = true, ["herb gathering"] = true,
     ["herbalism"] = true, ["disenchant"] = true, ["pick lock"] = true, ["first aid"] = true, ["no text"] = true }
@@ -125,14 +187,17 @@ end
 
 -- the last lord of the place when it fell, else the last boss of the run
 local function Climax(read, kills)
-    local lord = ns.LastLord and ns.LastLord(read.place)
-    local last
+    -- (1.1.0: a place may have several end lords, one a wing or a side:
+    -- the climax is the last of them that fell; ns.IsLastLord, BossWords.lua)
+    local last, crown
     for _, k in ipairs(kills) do
-        if lord and tostring(k.foe):lower() == lord then return k, true end
+        if ns.IsLastLord and ns.IsLastLord(read.place, k.foe) and (not crown or k.t > crown.t) then crown = k end
         if not last or k.t > last.t then last = k end
     end
+    if crown then return crown, true end
     return last, false
 end
+Plan.Climax = Climax
 
 -- what an exchange weighs, and why (nil: it is no moment of its own)
 function Plan.ExchangeWeight(ex, world)
@@ -140,6 +205,8 @@ function Plan.ExchangeWeight(ex, world)
     if ex.thin then return nil end
     local w, why
     if ex.friction then w, why = (ex.intent == "dispute") and WT.dispute or WT.friction, "friction"
+    -- (1.1.0: the party talking on its way back after a wipe, before the next fight)
+    elseif ex.runback and #(ex.speakers or {}) >= 3 and #ex.utts >= 5 then w, why = WT.runback, "runback"
     elseif ex.intent == "lore_rp" then
         if ex.bestQuote and ex.bestQuote.kind == "chant" then w, why = WT.chant, "chant" else w, why = WT.rp, "rp" end
     elseif ex.intent == "celebration" then w, why = WT.cheer, "cheer"
@@ -147,10 +214,60 @@ function Plan.ExchangeWeight(ex, world)
         and (#ex.speakers >= 3 or #ex.utts >= 8) then w, why = WT.counsel, "counsel"
     elseif ex.intent == "banter" then
         for _, u in ipairs(ex.utts) do if u.landed then w, why = WT.laugh, "laugh" end end
+        if not w and ex.qa and #ex.utts >= 4 then w, why = WT.qa, "qa" end
     end
     -- on the open road what friends said to each other weighs more
     if w and world and (why == "rp" or why == "laugh" or why == "friction" or why == "chant") then w = w + 10 end
     return w, why
+end
+
+-- (1.1.0) Is this talk on the way back after a wipe? From the wipe until
+-- the next fight begins (a boss met, a fight started), at most
+-- Plan.RUNBACK_CAP seconds later.
+function Plan.RunBack(read, ex)
+    local wipe
+    for _, e in ipairs(read.events or {}) do
+        if e.kind == "wipe" and (tonumber(e.t) or 0) <= ex.t and ex.t - e.t <= Plan.RUNBACK_CAP then wipe = e end
+    end
+    if not wipe then return false end
+    for _, e in ipairs(read.events) do
+        if e.t > wipe.t and e.t <= ex.t then
+            if e.kind == "engage" then return false end
+            if e.kind == "fight" and (e.t - (e.dur or 0)) > wipe.t then return false end
+        end
+    end
+    return true
+end
+
+-- (1.1.0) The player's own way back after the first wipe: the outer
+-- places the recorder logged between the fall and the way in again, when
+-- there were two or more. { place = the last of them, t = when they were
+-- in again, places = all, in order }; nil when the log holds no such way.
+function Plan.WayBack(read, plan)
+    local here = Norm(read.place)
+    local from
+    for _, m in ipairs(plan.moments or {}) do
+        if m.why == "wipe" and (not from or m.from < from) then from = m.from end
+    end
+    if not from then
+        for _, e in ipairs(read.events or {}) do
+            if e.kind == "wipe" and (not from or e.t < from) then from = e.t end
+        end
+    end
+    if not from then return nil end
+    local places, seen = {}, {}
+    for _, e in ipairs(read.events or {}) do
+        if e.kind == "place" and e.t >= from and e.place then
+            if Norm(e.place) == here then
+                if #places >= 2 then return { place = places[#places], t = e.t, places = places } end
+                if #places > 0 then return nil end
+            elseif not seen[Norm(e.place)] then
+                seen[Norm(e.place)] = true
+                places[#places + 1] = e.place
+            end
+        end
+    end
+    return nil
 end
 
 -- =========================================================
@@ -167,11 +284,32 @@ local function Moments(read, plan)
         plan.of[ref] = m
         return m
     end
+    -- (the same one down again within Plan.FELL_AGAIN is one rough
+    -- stretch: the later fall carries the moment, with its weight, and
+    -- the one before it is part of it)
+    local lastFall = {}
     for _, grp in ipairs(H.groups or {}) do
         local w, why = WT.fall, "fall"
         if grp.wipe then w, why = WT.wipe, "wipe"
         elseif #grp.deaths >= 2 then w, why = WT.closeCall, "closeCall" end
+        local again
+        for _, d in ipairs(grp.deaths) do
+            local prev = lastFall[tostring(d.who)]
+            if prev and (tonumber(grp.from) or 0) - prev.t <= Plan.FELL_AGAIN and not again then
+                again = { who = d.who, first = prev.m, n = prev.n + 1 }
+            end
+        end
+        if again and why == "fall" then w, why = WT.fellAgain, "fellAgain" end
         local m = Add("fall", grp.from, grp.to, w, grp, why)
+        if again then
+            m.again = again
+            if again.first.why == "fall" or again.first.why == "fellAgain" then again.first.partOf = m end
+        end
+        for _, d in ipairs(grp.deaths) do
+            local prev = lastFall[tostring(d.who)]
+            local near = prev and (tonumber(grp.from) or 0) - prev.t <= Plan.FELL_AGAIN
+            lastFall[tostring(d.who)] = { t = tonumber(grp.to) or tonumber(grp.from) or 0, m = m, n = near and prev.n + 1 or 1 }
+        end
         -- (the talk about a fall is part of it)
         local last = grp.to
         for _, u in ipairs(grp.after or {}) do last = math.max(last, tonumber(u.tEnd or u.t) or last) end
@@ -201,6 +339,7 @@ local function Moments(read, plan)
     end
     if saved and saved.pct <= 10 then Add("save", saved.t, saved.t, WT.save, saved, "closeCall") end
     for _, ex in ipairs(read.exchanges or {}) do
+        ex.runback = (not read.world) and Plan.RunBack(read, ex) or nil
         local w, why = Plan.ExchangeWeight(ex, read.world)
         if w then Add("exchange", ex.t, ex.tEnd or ex.t, w, ex, why) end
     end
@@ -213,7 +352,7 @@ end
 local function Spotlights(plan, most)
     local cands = {}
     for _, m in ipairs(plan.moments) do
-        if m.weight >= Plan.SPOT_MIN then cands[#cands + 1] = m end
+        if m.weight >= Plan.SPOT_MIN and not m.partOf then cands[#cands + 1] = m end
     end
     -- (the same weight: the run's seed says which comes first, so two
     -- runs do not always favour the earlier moment; one run always
@@ -510,7 +649,15 @@ function Plan.Build(read, seed)
     plan.archetype = Archetype(read, kills, #(H.wipes or {}) + resets)
     plan.world = read.world and true or false
     plan.full = not read.world and #kills >= Plan.FULL_KILLS
-    plan.budget = plan.full and Plan.BUDGET.full or Plan.BUDGET.short
+    -- (a fifth shape: a note, for a thin day made into a book by hand)
+    plan.note = Plan.BelowGate(read.adv, read.world, read.people)
+    if plan.note then plan.archetype = "note" end
+    local budget = (plan.note and Plan.BUDGET.note) or (plan.full and Plan.BUDGET.full) or Plan.BUDGET.short
+    plan.budget = {}
+    for k, v in pairs(budget) do plan.budget[k] = v end
+    -- (1.1.0: a long, talkative dungeon may fill more of Page 1, in the same four scenes)
+    local lo, hi = Plan.TalkyBudget(plan.full, read.world, read.duration, (read.counts or {}).said)
+    if lo then plan.budget.lo, plan.budget.hi, plan.longTalk = lo, hi, true end
 
     -- (the errands are read once, here; the walk tells them)
     plan.errands, plan.quests = ns.narratorErrands.Read(read.events, read.people)
@@ -534,6 +681,9 @@ function Plan.Build(read, seed)
         end
     end
     plan.spots = Spotlights(plan, plan.budget.spots)
+    -- what one voice kept doing through the run, and the player's way back
+    plan.voices = ns.narratorVoices and ns.narratorVoices.Choose(read) or {}
+    plan.wayBack = (not read.world) and Plan.WayBack(read, plan) or nil
 
     if read.world then
         plan.acts = {}
@@ -588,7 +738,7 @@ function Plan.Build(read, seed)
     for i, ex in ipairs(read.exchanges or {}) do
         local base = Plan.ASIDE[ex.intent or ""]
         local tr = ex.trigger
-        local afterWipe = tr and tr.kind == "wipe" and (tr.dt or 0) <= 45
+        local afterWipe = (tr and tr.kind == "wipe" and (tr.dt or 0) <= 45) or ex.runback
         if ex.intent == "discussion" then base = afterWipe and Plan.ASIDE.afterWipe or nil
         elseif base and ex.intent == "strategy" and afterWipe then base = Plan.ASIDE.afterWipe end
         local picked = false
@@ -597,7 +747,8 @@ function Plan.Build(read, seed)
         -- things is no one kind of talk)
         local of = ex.linesOf and ex.linesOf[ex.intent] or 0
         local sure = ex.intent == "discussion" or ((ex.confidence or 0) >= Plan.ASIDE_SURE and of * 2 >= #ex.utts)
-        if base and sure and not ex.thin and not ex.friction and not taken[ex] and not picked and #(ex.speakers or {}) >= 2 and #ex.utts >= 3 then
+        if base and sure and not ex.thin and not ex.friction and not taken[ex] and not picked and #(ex.speakers or {}) >= 2
+            and #ex.utts >= ((ex.intent == "strategy" or ex.intent == "route_debate") and Plan.ASIDE_SHORT or 3) then
             cands[#cands + 1] = { ex = ex, score = base + math.floor((ex.confidence or 0) * 10), seq = i }
         end
     end
@@ -614,6 +765,103 @@ function Plan.Build(read, seed)
 end
 
 -- A plan in a few plain lines, for the evaluation tool and the tests
+-- (phase 5) The plan in a few plain lines for the Full Log's header
+-- (StoryNotes.lua), so an AI that tells the run zooms in where the
+-- built-in book does: the shape, the moments told in full with their
+-- clock time, the lords summed up in a line, and what the log cannot
+-- know. Facts and pointers only; no wording of the story.
+Plan.SHAPE_HINT = {
+    clean_sweep = "clean_sweep (the place was cleared with no great setback: the climax is the last lord)",
+    gritty_comeback = "gritty_comeback (a wipe or a failed try, then the place cleared after it: the setback and the comeback are the story)",
+    unfinished_delve = "unfinished_delve (they left with the place still standing: end on that, never on a victory)",
+    social_or_errand_road = "social_or_errand_road (a day on the open road: the talk and the people lead, the errands and fights are the way)",
+    note = "note (a short, thin outing: a few plain paragraphs in one chapter, nothing dressed up)",
+}
+Plan.HINT_GUARD = "Only what the log holds: it has no other player's spells or moves, so never invent them, nor weather; "
+    .. "the light is only what \"Time of day:\" says; chants and lines in another tongue stay as they were said."
+local SPOT_WORDS = { wipe = "the wipe", closeCall = "a close call", fellAgain = "down again", fall = "a fall",
+    finalBoss = "the last lord", tries = "beaten on a later try", longest = "the longest fight", reset = "a failed try",
+    friction = "hard words", rp = "talk in character", laugh = "a line that landed", chant = "a chant", counsel = "the party talking it through",
+    cheer = "the cheering", runback = "the party talking on the way back after the wipe", qa = "a quick question and a flat answer" }
+function Plan.Hints(plan, read)
+    if type(plan) ~= "table" then return nil end
+    local events = read and read.events or {}
+    local function Clock(m)
+        local ex = m.kind == "exchange" and m.ref or nil
+        local u = ex and ex.utts and ex.utts[1]
+        local e = u and u.i and events[u.i]
+        if not (e and e.clock) then
+            for _, x in ipairs(events) do
+                if (tonumber(x.t) or -1) >= (m.kind == "boss" and m.t or m.from) and x.clock then e = x break end
+            end
+        end
+        return e and e.clock and ("[" .. e.clock .. "] ") or ""
+    end
+    local function What(m)
+        local words = SPOT_WORDS[m.why] or m.why
+        if m.kind == "boss" or m.kind == "reset" then return tostring(m.ref.foe) .. (m.why ~= "boss" and (", " .. words) or "") end
+        if m.kind == "fall" then
+            local d = m.ref.deaths and m.ref.deaths[1]
+            if m.why == "wipe" or not (d and d.who) then return words end
+            return First(d.who) .. ", " .. words
+        end
+        if m.kind == "save" then return First(m.ref.who) .. " pulled back from the edge" end
+        if m.kind == "exchange" then
+            local ex = m.ref
+            return words .. ((m.why == "chant" and ex.reply) and " and its answer" or "")
+        end
+        return words
+    end
+    local out = { "Story plan (how the built-in book shapes this run: zoom in on the spotlights, sum up the rest):" }
+    out[#out + 1] = "- Shape: " .. (Plan.SHAPE_HINT[plan.archetype] or tostring(plan.archetype))
+    local spots = {}
+    for _, m in ipairs(plan.spots or {}) do spots[#spots + 1] = m end
+    table.sort(spots, function(a, b) if a.from ~= b.from then return a.from < b.from end return a.seq < b.seq end)
+    local told, isSpot = {}, {}
+    for i, m in ipairs(spots) do
+        isSpot[m] = true
+        if i <= 3 then told[#told + 1] = Clock(m) .. What(m) end
+    end
+    if #told > 0 then out[#out + 1] = "- Spotlights: " .. table.concat(told, "; ") end
+    -- (what was said that is worth its own words and is no spotlight)
+    local said = {}
+    for _, m in ipairs(plan.moments or {}) do
+        if m.kind == "exchange" and not isSpot[m] and #said < 2 and (m.why == "chant" or m.why == "friction" or m.why == "laugh" or m.why == "rp" or m.why == "runback" or m.why == "qa") then
+            said[#said + 1] = Clock(m) .. What(m)
+        end
+    end
+    if #said > 0 then out[#out + 1] = "- Also worth their own words: " .. table.concat(said, "; ") end
+    -- (1.1.0) what one voice kept doing, and the way back: facts only
+    local VOICE_WORDS = { leading = "gave most of the orders", lost = "asked the way again and again",
+        hurrying = "kept pressing the others to hurry", mana = "called for mana more than once" }
+    for _, th in ipairs(plan.voices or {}) do
+        local e = th.lastU and th.lastU.i and events[th.lastU.i]
+        local at = e and e.clock and (" (last at " .. e.clock .. ")") or ""
+        out[#out + 1] = "- Through the run: " .. First(th.who) .. " " .. (VOICE_WORDS[th.kind] or th.kind) .. at
+            .. (th.answered and "; one answer in character follows it, tell the two together" or "")
+    end
+    if plan.wayBack then
+        out[#out + 1] = "- After the wipe the player's own way back went by " .. table.concat(plan.wayBack.places, ", then ")
+            .. " (the others' way is not logged: never say who took the shortcut)"
+    end
+    local groups = {}
+    for _, g in ipairs(plan.montages or {}) do
+        local names = {}
+        for _, k in ipairs(g.kills or {}) do names[#names + 1] = tostring(k.foe) end
+        if #names > 0 then groups[#groups + 1] = table.concat(names, ", ") end
+    end
+    if #groups > 0 then out[#out + 1] = "- Routine bosses, one line or a quick montage for each group: " .. table.concat(groups, "; ") end
+    -- (1.1.0: a dungeon run again after an earlier book of it: what
+    -- changed, as the built-in book opens on it; NarratorRaidReturn.lua)
+    local RR = ns.narratorRaidReturn
+    if RR and RR.Hints and read and type(read.adv) == "table" and read.adv.kind == "dungeon" then
+        local okR, back = pcall(RR.Hints, read.adv)
+        for _, line in ipairs(okR and type(back) == "table" and back or {}) do out[#out + 1] = line end
+    end
+    out[#out + 1] = "- " .. Plan.HINT_GUARD
+    return out
+end
+
 function Plan.Describe(plan)
     local out = { "archetype=" .. tostring(plan.archetype) .. (plan.lean and (" lean=" .. plan.lean) or "") .. " full=" .. tostring(plan.full) }
     for _, m in ipairs(plan.moments) do
@@ -633,6 +881,8 @@ function Plan.Describe(plan)
         out[#out + 1] = string.format("leg %s fights=%d foes=%s", tostring(leg.place), leg.fights, table.concat(leg.foes, ", "))
     end
     for _, sp in ipairs(plan.apart or {}) do out[#out + 1] = ns.narratorMeanwhile.Describe(sp) end
+    for _, th in ipairs(plan.voices or {}) do out[#out + 1] = ns.narratorVoices.Describe(th) end
+    if plan.wayBack then out[#out + 1] = "wayback " .. tostring(plan.wayBack.place) .. " t=" .. plan.wayBack.t end
     for i, ex in ipairs(plan.asides or {}) do
         out[#out + 1] = "aside " .. i .. ": " .. tostring(ex.intent) .. " (" .. #ex.utts .. " lines)"
     end

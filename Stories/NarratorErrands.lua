@@ -171,3 +171,31 @@ function E.Read(events, P)
     -- stakes before an errand and the look ahead at the end
     return kept, list
 end
+
+-- 1.1.0 (9 Dec, Page 1 balance): does a line speak of this quest's
+-- errand? It does when it names the thing, the foe or the lord the
+-- errand was about ("we still need the lantern" and the Brass Lantern),
+-- a word of E.NAME_MIN letters or more, one or many.
+E.NAME_MIN = 5
+local function Stems(s, into)
+    for w in tostring(s or ""):lower():gmatch("[%a']+") do
+        w = w:gsub("'s$", ""):gsub("'", ""):gsub("s$", "")
+        if #w >= E.NAME_MIN then into[w] = true end
+    end
+    return into
+end
+function E.Names(q)
+    local names = {}
+    if type(q) ~= "table" then return names end
+    for _, f in ipairs(q.things or {}) do Stems(f.item, names) Stems(f.of, names) Stems(f.target, names) end
+    for _, f in ipairs(q.hunt or {}) do Stems(f.target, names) end
+    Stems(q.gave, names)
+    return names
+end
+function E.About(q, text, names)
+    names = names or E.Names(q)
+    for w in pairs(Stems(text, {})) do
+        if names[w] then return true end
+    end
+    return false
+end

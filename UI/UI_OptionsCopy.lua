@@ -145,7 +145,7 @@ do
     local storyHead = Head("A richer telling from your own AI")
     local storyNote = Note(child,
         "|cffd8dee9Open a run in the Journal and click |cffffd100Tell it richer...|cffd8dee9: the adventure is already selected, so press Ctrl+C, paste it into any AI chat, then paste the story it writes back on the same page. " ..
-        "|cff9aa5b4Advanced: use a skill.|cffd8dee9 Make a template below a skill in your AI (Dungeon: 'use " .. ns.STORY_SKILLS.dungeon .. "', Adventure: 'use " .. ns.STORY_SKILLS.world .. "') " ..
+        "|cff9aa5b4Advanced: use a skill.|cffd8dee9 Make a template below a skill in your AI (Dungeon: 'use " .. ns.STORY_SKILLS.dungeon .. "', Adventure: 'use " .. ns.STORY_SKILLS.world .. "', Raid: 'use " .. ns.STORY_SKILLS.raid .. "') " ..
         "and tick My AI already has the Retold skill.|r",
         0, 0)
     local tplBox = Holder()
@@ -157,6 +157,10 @@ do
     aBtn:SetIcon(UI.ICONS.STORY, 16)
     UI.SetButtonLabels(aBtn, "Adventure Template", "Adventure")
     aBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("ADVENTURE") end)
+    local rBtn = UI.CreateSleekButton(tplBox, 150, 24, "Raid Template", "gold")
+    rBtn:SetIcon(UI.ICONS.STORY, 16)
+    UI.SetButtonLabels(rBtn, "Raid Template", "Raid")
+    rBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("RAID") end)
     local tickBox = Holder()
     local tickRows, _, tickBtns = SettingRows(tickBox, 0, {
         { key = "storyFirstNames", label = "Natural name mix",
@@ -225,7 +229,7 @@ do
         tplBox:ClearAllPoints()
         tplBox:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
         tplBox:SetWidth(cw)
-        tplBox:SetHeight(UI.FlowRow(tplBox, { dBtn, aBtn }, nil, { width = cw, rowH = 24, gap = 6 }))
+        tplBox:SetHeight(UI.FlowRow(tplBox, { dBtn, aBtn, rBtn }, nil, { width = cw, rowH = 24, gap = 6 }))
         y = y + tplBox:GetHeight() + 8
         Rows(tickBox, tickRows, tickBtns)
         Text(plan)

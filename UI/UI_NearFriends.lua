@@ -176,7 +176,14 @@ local function Row(i)
     r:EnableMouse(true)
     r:SetScript("OnEnter", function(self) if N.ShowFace and self.key then N.ShowFace(self, self.key) end end)
     r:SetScript("OnLeave", function() if N.HideFace then N.HideFace() end end)
+    -- (1.1.0: a right-click on a face offers Never suggest again)
+    r:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" and self.passKey then N.PassMenu(self, self.passKey) end
+    end)
     r.b = A.Link(r, "Not this one", nil)
+    r.b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.b.tipTitle = "|cffffd100Not this one|r"
+    r.b.tipText = "Put aside for now. Right-click to never suggest again."
     r.b:SetPoint("TOPRIGHT", 0, 0)
     r.a = A.Link(r, "Add", nil)
     r.a:SetPoint("RIGHT", r.b, "LEFT", -10, 0)
@@ -210,7 +217,7 @@ local function Entries(mode)
             local rec = ns.MetRecord(p.key)
             local when = When(p.at)
             out[#out + 1] = { key = p.key, rec = rec,
-                line = "Passed over" .. (when and (" " .. when) or "") .. ".",
+                line = (p.never and "Never to be suggested, since" or "Put aside") .. (when and (" " .. when) or "") .. ".",
                 a = { "Bring back", function() ns.BringBack(p.key) N.Fill() end } }
         end
         return out
@@ -218,7 +225,10 @@ local function Entries(mode)
     for _, nf in ipairs(ns.NearFriends()) do
         out[#out + 1] = { key = nf.key, rec = nf.rec, letter = nf.letter, line = N.RowLine(nf.rec),
             a = { "Add", function() N.Hang(nf.key) end },
-            b = { "Not this one", function() N.Pass(nf.key) end } }
+            pass = nf.key,
+            b = { "Not this one", function(self, button)
+                if button == "RightButton" then N.PassMenu(self, nf.key) else N.Pass(nf.key) end
+            end } }
     end
     return out
 end
@@ -235,8 +245,26 @@ end
 
 function N.Pass(key)
     ns.PassOver(key)
-    UI.SetStatus(Short(key) .. " will not be suggested again. Passed over brings them back.", "good")
+    UI.SetStatus(Short(key) .. " is put aside for now. Passed over brings them back.", "good")
     UI.RefreshPlayersTab()
+end
+
+function N.Never(key)
+    ns.NeverSuggest(key)
+    UI.SetStatus(Short(key) .. " will never be suggested again. Passed over brings them back.", "good")
+    UI.RefreshPlayersTab()
+end
+
+-- The right-click on a face or its Not this one
+function N.PassMenu(anchor, key)
+    if not (UI.OpenMenu and key) then return end
+    UI.OpenMenu(anchor, {
+        { text = Short(key), head = true },
+        { text = "Not this one", fn = function() N.Pass(key) end,
+          tip = "Put aside for now. More evenings together, or a new meeting a month on, may bring them back." },
+        { text = "Never suggest again", fn = function() N.Never(key) end,
+          tip = "They are never suggested again. Options > Who to remember brings them back." },
+    }, { width = 200, right = true })
 end
 
 -- Opens a view on the right page (the leaf opens first when it is shut);
@@ -311,6 +339,7 @@ local function ShowList(mode)
             r:SetPoint("TOPLEFT", 0, -(top + (i - 1) * rowH))
             local cf = e.rec and e.rec.classFile or nil
             r.key = e.key
+            r.passKey = e.pass
             r.name:SetText(Named(e.key, cf))
             r.line:SetText("|cff" .. MUTED .. (e.line or "") .. "|r")
             r.dot:SetShown(e.letter and true or false)

@@ -11,8 +11,7 @@ local UI = ns.UI
 -- of their race, with their class
 -- crest on a medallion, their epithet and their tags as colored words. A
 -- teal frame says they are near you now.
--- A click lays their page beside the wall: how you met (in sentences),
--- your note, the books they are in, Edit and Include. Under the wall:
+-- A click lays their page beside the wall (UI_CompanionPage.lua). Under the wall:
 -- "Add the whole party" and "Add someone". The editor itself is in
 -- UI_Companions.lua.
 -- =========================================================
@@ -27,29 +26,42 @@ local VIEW = {
     LIST = { rows = 12, word = "List", tip = "A list, twelve a page: their face, name and the books you share." },
 }
 P.VIEW = VIEW
-local function ViewOf() local v = ns.Get("companionView") return VIEW[v] and v or "SMALL" end
+-- 1.1.0: AUTO (the default) shows six big portraits until seven people are
+-- on the wall, then sixteen small ones; a pick of the three stays
+local SMART_AT = 7
+function P.Total()
+    local n = 0
+    for _, d in pairs(RetoldDB.players) do if type(d) == "table" then n = n + 1 end end
+    return n
+end
+local function ViewOf()
+    local v = ns.Get("companionView")
+    if VIEW[v] then return v end
+    return P.Total() < SMART_AT and "LARGE" or "SMALL"
+end
 local function PerPage(v) local d = VIEW[v] return (d.cols or 1) * d.rows end
 P.ViewOf, P.PerPage = ViewOf, PerPage
--- 1.0: the sorts. The wall always opens on Newest (who you met last);
--- another pick lasts until the Journal closes.
-local SORTS = { "NEW", "SEEN", "BOOKS", "NAME", "CLASS" }
-local SORT_LABEL = { NEW = "Newest", SEEN = "Last seen", BOOKS = "Most books together", NAME = "A-Z", CLASS = "Class" }
-local SORT_SHORT = { NEW = "Newest", SEEN = "Last seen", BOOKS = "Most books", NAME = "A-Z", CLASS = "Class" }
+-- 1.0: the sorts. 1.1.0: the pick is remembered (`companionSort`); it opens
+-- on "Recent together" (who you last shared a book or an evening with).
+-- Pinned people are always first.
+local SORTS = { "TOGETHER", "NEW", "SEEN", "BOOKS", "NAME", "CLASS" }
+local SORT_LABEL = { TOGETHER = "Recent together", NEW = "Newest", SEEN = "Last seen", BOOKS = "Most books together", NAME = "A-Z", CLASS = "Class" }
+local SORT_SHORT = { TOGETHER = "Recent", NEW = "Newest", SEEN = "Last seen", BOOKS = "Most books", NAME = "A-Z", CLASS = "Class" }
 P.SORTS, P.SORT_LABEL = SORTS, SORT_LABEL
-local function SortOf() local m = ns.state.companionSort return SORT_LABEL[m] and m or "NEW" end
+local function SortOf() local m = ns.Get("companionSort") return SORT_LABEL[m] and m or "TOGETHER" end
 P.SortOf = SortOf
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 P.PIN_TEX = "Interface\\AddOns\\Retold\\Media\\Book\\pin.png"
 local TEAL = { 0.25, 0.85, 0.80 }
 
-P.cells, P.pageNo, P.bookLinks = {}, 1, {}
+P.cells, P.pageNo = {}, 1
 
 -- ---------------------------------------------------------
 -- Above the wall: search and sort. Under it: the arrows and two links.
 -- ---------------------------------------------------------
 P.search = CreateFrame("EditBox", "RetoldPSearch", wall, "InputBoxTemplate")
 P.search:SetSize(130, 20)
-P.search:SetPoint("TOPLEFT", 8, -2)
+P.search:SetPoint("TOPLEFT", 8, -26)
 P.search:SetAutoFocus(false)
 P.search:SetMaxLetters(40)
 P.searchHint = P.search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -59,8 +71,12 @@ P.searchHint:SetText("Search")
 P.sortBtn = UI.CreateSleekButton(wall, 80, 20, "Newest", "tool")
 P.sortBtn:SetPoint("LEFT", P.search, "RIGHT", 6, 0)
 P.sortBtn.tipTitle = "|cffffd100Sort|r"
-P.sortBtn.tipText = "Newest (who you met last), Last seen, Most books together, A-Z or Class. Pinned companions stay on top."
+P.sortBtn.tipText = "Recent together, Newest (who you met last), Last seen, Most books together, A-Z or Class. Pinned companions stay on top. Your pick is kept."
 
+-- 1.1.0: the foot sits 14px higher, on the writable parchment and clear of
+-- the torn bottom edge
+P.FOOT_Y = 18
+P.TOP, P.BOTTOM = 54, 42   -- the tabs and the search line above, the foot below
 P.countText = wall:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 
 P.emptyText = wall:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -99,7 +115,7 @@ for i = #VIEWS, 1, -1 do
         ns.Set("companionView", v)
     end, VIEW[v].word, VIEW[v].tip)
     b.view = v
-    if i == #VIEWS then b:SetPoint("TOPRIGHT", -4, -4)
+    if i == #VIEWS then b:SetPoint("TOPRIGHT", -4, -28)
     else b:SetPoint("RIGHT", P.viewLinks[VIEWS[i + 1]], "LEFT", -10, 0) end
     P.viewLinks[v] = b
 end
@@ -125,7 +141,7 @@ P.undoLink = Link(wall, "Undo", function()
         UI.SetStatus("Put back " .. r.key, "good")
     end
 end, "Undo", "Puts them back on your wall, as they were.")
-P.undoLink:SetPoint("BOTTOMLEFT", 8, 4)
+P.undoLink:SetPoint("BOTTOMLEFT", 8, P.FOOT_Y)
 P.undoLink:Hide()
 P.undoFade = P.undoLink:CreateAnimationGroup()
 do
@@ -214,14 +230,14 @@ end
 
 P.partyLink = Link(wall, "Add the whole party", function() P.AddParty() end, "Add the whole party",
     "Adds everyone in your group as a companion in one click (people already added are updated). What you went through together comes along.")
-P.partyLink:SetPoint("BOTTOMLEFT", 8, 4)
+P.partyLink:SetPoint("BOTTOMLEFT", 8, P.FOOT_Y)
 P.addLink = Link(wall, "Add someone", function() P.Edit(nil) end, "Add someone",
     "Type a name, or target someone and click Capture.")
 P.addLink:SetPoint("LEFT", P.partyLink, "RIGHT", 18, 0)
 
 P.pager = CreateFrame("Frame", nil, wall)
 P.pager:SetSize(96, 16)
-P.pager:SetPoint("BOTTOMRIGHT", -4, 4)
+P.pager:SetPoint("BOTTOMRIGHT", -4, P.FOOT_Y)
 P.prevBtn, P.nextBtn = UI.shelf.Brass(P.pager, 20, 16), UI.shelf.Brass(P.pager, 20, 16)
 P.prevBtn.fs:SetText("<")
 P.nextBtn.fs:SetText(">")
@@ -260,6 +276,7 @@ P.BookCount = BookCount
 -- (stamps "2026-11-29 21:40" sort as text; newest and last seen go first,
 -- someone with no stamp last)
 local function SortKey(key, data, mode, books)
+    if mode == "TOGETHER" then return P.TogetherStamp(key, data) end
     if mode == "NEW" then return tostring(data.firstMet or "") end
     if mode == "SEEN" then return tostring(data.lastSeen or "") end
     if mode == "BOOKS" then return string.format("%06d", books[key] or 0) end
@@ -270,17 +287,18 @@ local function SortKey(key, data, mode, books)
     end
     return ""
 end
-local NEWEST_FIRST = { NEW = true, SEEN = true, BOOKS = true }
+local NEWEST_FIRST = { TOGETHER = true, NEW = true, SEEN = true, BOOKS = true }
 
 function P.Sorted()
     local mode = SortOf()
     local q = P.Trim(P.search:GetText()):lower()
+    local keep = P.TabKeep and P.TabKeep()   -- 1.1.0: the tab's filter (UI_CompanionTabs.lua)
     local sorted = {}
     for k, data in pairs(RetoldDB.players) do
         if type(data) == "table" then
             local hay = (k .. " " .. (data.relationship or "") .. " " .. (data.guild or "") .. " " .. (data.epithet or "") ..
                 " " .. ns.CompanionTagText(data, false)):lower()
-            if q == "" or hay:find(q, 1, true) then table.insert(sorted, k) end
+            if (q == "" or hay:find(q, 1, true)) and (not keep or keep(k, data)) then table.insert(sorted, k) end
         end
     end
     local books = {}
@@ -456,7 +474,9 @@ local function PlaceCell(c, i, cellW, cellH, top, cols, small)
     c.medal:SetSize(small and 20 or 26, small and 20 or 26)
     c.medal:ClearAllPoints()
     c.medal:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", small and 4 or 6, small and -4 or -6)
-    local fh = math.max(small and 40 or 60, cellH - (small and 22 or 54))
+    -- (1.1.0: a figure never grows past its cell, so a tall one cannot
+    -- spill over the name and epithet below it, in any view)
+    local fh = math.max(small and 28 or 40, cellH - (small and 22 or 54))
     local fw = math.max(small and 36 or 50, math.min(cellW - (small and 14 or 20), math.floor(fh * 0.86)))
     c.frame:SetSize(fw, fh)
     local h = fh - 10
@@ -582,276 +602,31 @@ local function FillCell(c, key, near)
     local who = P.WhoLine(data)
     c.tipTitle = "|cffffd100" .. key .. "|r"
     c.tipText = (who ~= "" and (who .. "\n") or "") ..
-        ((c.liveFor and "Shown as they are: they are near you now.")
-            or (near and "Near you now. Point at them or target them once to see them as they are.")
-            or (unknown and "A blurred figure. Their race is not known yet; it fills in when you next see them."
-            or "An ink drawing of their race. You see them as they are while they stand near you.")) ..
+        ((c.liveFor and "Near you now.")
+            or (near and "Near you now.")
+            or (unknown and "Their race is not known yet; the figure fills in when you next see them.")
+            or "") ..
         (data.pinned and "\n|cffd7b46aPinned to the top.|r" or "") ..
         "\n|cff8f9ba8Click for their page; right-click to pin.|r"
     P.CellLook(c)
     c:Show()
 end
 
--- ---------------------------------------------------------
--- The page beside the wall
--- ---------------------------------------------------------
-local page = CreateFrame("Frame", nil, side, UI.BACKDROP)
-page:SetAllPoints(side)
-P.page = page
-page.bg = page:CreateTexture(nil, "BACKGROUND")
-page.bg:SetPoint("TOPLEFT", 3, -3)
-page.bg:SetPoint("BOTTOMRIGHT", -3, 3)
-
-local function PageLine(template)
-    local fs = page:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
-    fs:SetJustifyH("LEFT")
-    fs:SetJustifyV("TOP")
-    return fs
-end
-page.name = PageLine("GameFontNormalLarge")
-pcall(page.name.SetFont, page.name, UI.GOLD_FONT, 17, "")
-page.name:SetWordWrap(false)
-page.epithet = PageLine("GameFontHighlight")
-page.who = PageLine()
-page.rule = page:CreateTexture(nil, "ARTWORK")
-page.rule:SetTexture(UI.SOLID_TEX)
-page.rule:SetHeight(1)
-page.body = PageLine("GameFontHighlight")
-page.body:SetSpacing(3)
-page.booksHead = PageLine()
--- 0.8.1 fix part 5: until you pick someone, the empty page holds a short
--- note and a drawing of the quill in faded ink
-page.quill = page:CreateTexture(nil, "ARTWORK")
-page.quill:SetTexture("Interface\\AddOns\\Retold\\Media\\Book\\quill.png")
-page.quill:SetSize(84, 84)
-if page.quill.SetDesaturated then page.quill:SetDesaturated(true) end
-page.quill:SetVertexColor(0.42, 0.28, 0.14, 0.55)
-page.quill:Hide()
-
-page.editBtn = UI.CreateSleekButton(page, 60, 22, "Edit", "gold")
-page.editBtn.tipTitle = "|cffffd100Edit|r"
-page.editBtn.tipText = "Their name, relationship, tone, epithet, tags and your note."
--- (0.8.1 fix: its slip opens below the page's foot, not over the books
--- they are in, which stand right above these buttons)
-page.editBtn.tipAnchor = "ANCHOR_BOTTOM"
-page.editBtn:SetScript("OnClick", function() P.Edit(ns.state.selectedPlayerKey) end)
-
--- 1.0: pin them to the top of the wall, or take the pin out
-page.pinBtn = UI.CreateSleekButton(page, 92, 22, "Pin to the top", "tool")
-page.pinBtn.tipTitle = "|cffffd100Pin to the top|r"
-page.pinBtn.tipText = "Pinned companions stay above everyone else on the wall, in every sort."
-page.pinBtn.tipAnchor = "ANCHOR_BOTTOM"
-page.pinBtn:SetScript("OnClick", function() P.TogglePin(ns.state.selectedPlayerKey) end)
-page.pinBtn:Hide()
-
--- 1.0: take them off the wall in one click (Undo shows on the wall)
-page.removeBtn = UI.CreateSleekButton(page, 70, 22, "Remove", "tool")
-page.removeBtn.tipTitle = "|cffffd100Remove|r"
-page.removeBtn.tipText = "Takes them off your wall at once (Undo shows for a moment). The books they are in keep them."
-page.removeBtn.tipAnchor = "ANCHOR_BOTTOM"
-page.removeBtn:SetScript("OnClick", function() P.Remove(ns.state.selectedPlayerKey) end)
-page.removeBtn:Hide()
-
--- 0.8.3: their RP profile in Total RP 3's own window (when it has them)
-page.rpBtn = UI.CreateSleekButton(page, 92, 22, "RP profile", "tool")
-page.rpBtn.tipTitle = "|cffffd100RP profile|r"
-page.rpBtn.tipText = "Opens their profile in Total RP 3. What it says is theirs: Retold only reads it."
-page.rpBtn.tipAnchor = "ANCHOR_BOTTOM"
-page.rpBtn:SetScript("OnClick", function(self) if self.open then self.open() end end)
-page.rpBtn:Hide()
-
--- 0.8.3: an RP profile as page text, read only, under the words "From
--- Total RP 3" (or the addon it came from). opts.notes: also your own
--- Total RP 3 notes on them; opts.aboutMax: how much of the description.
-function P.RpProfileText(p, head, muted, opts)
-    if type(p) ~= "table" then return nil end
-    opts = opts or {}
-    local lines = { "|cff" .. head .. "From " .. tostring(p.source or "their RP profile") .. "|r" }
-    if p.rpName then lines[#lines + 1] = "|cff" .. muted .. "Plays as|r " .. p.rpName end
-    if p.title then lines[#lines + 1] = p.title end
-    local looks = {}
-    for _, k in ipairs(opts.looks and { "age", "height", "build" } or {}) do
-        if p[k] then looks[#looks + 1] = k:sub(1, 1):upper() .. k:sub(2) .. " " .. p[k] end
-    end
-    if #looks > 0 then lines[#lines + 1] = "|cff" .. muted .. table.concat(looks, ", ") .. "|r" end
-    if p.currently then lines[#lines + 1] = "|cff" .. muted .. "Currently:|r " .. p.currently end
-    if p.about then lines[#lines + 1] = ns.ClipWords(p.about, opts.aboutMax or 200) end
-    if opts.notes and p.notes then lines[#lines + 1] = "|cff" .. muted .. "Your note there:|r " .. ns.ClipWords(p.notes, 160) end
-    return table.concat(lines, "\n")
-end
-
-local function BookLink(i)
-    local b = P.bookLinks[i]
-    if not b then
-        b = Link(page, "", nil)
-        b.tipAnchor = "ANCHOR_RIGHT"
-        P.bookLinks[i] = b
-    end
-    return b
-end
-
-local PAD = 16
-function P.ShowPage(key)
-    local K = UI.book
-    -- (1.0: written straight on the ledger's right page, in its inks: no
-    -- paper box of its own)
-    local PA = UI.PAPER
-    local ink, head = PA.ink, PA.headHex
-    local muted = string.format("%02x%02x%02x", PA.muted[1] * 255, PA.muted[2] * 255, PA.muted[3] * 255)
-    page.bg:Hide()
-    UI.Skin(page, "leaf", { bg = { 0, 0, 0, 0 }, edge = { 0, 0, 0, 0 } })
-    for _, fs in ipairs({ page.epithet, page.who, page.body, page.booksHead }) do fs:SetTextColor(ink[1], ink[2], ink[3]) end
-    page.rule:SetVertexColor(tonumber(muted:sub(1, 2), 16) / 255, tonumber(muted:sub(3, 4), 16) / 255, tonumber(muted:sub(5, 6), 16) / 255, 0.6)
-    for _, b in ipairs(P.bookLinks) do b:Hide() end
-    local W = page:GetWidth() or 320
-    local textW = math.max(120, W - 2 * PAD)
-    page.name:ClearAllPoints()
-    page.name:SetPoint("TOPLEFT", PAD, -PAD)
-    page.name:SetWidth(textW)
-    local data = key and RetoldDB.players[key]
-    if not data then
-        local any = next(RetoldDB.players) ~= nil
-        page.name:SetText("|cff" .. head .. (any and "Their page" or "Nobody yet") .. "|r")
-        page.epithet:SetText("")
-        page.who:SetText("")
-        page.rule:Hide()
-        page.booksHead:SetText("")
-        page.body:ClearAllPoints()
-        page.body:SetPoint("TOPLEFT", PAD, -PAD - 30)
-        page.body:SetWidth(textW)
-        page.body:SetText(any and "Pick a portrait on the wall to read their page: how you met, your note on them and the books they are in."
-            or "The people you travel with hang here. Add the whole party you are in, or add someone by name. Your note on them goes along whenever they are with you.")
-        page.editBtn:Hide()
-        page.pinBtn:Hide()
-        page.removeBtn:Hide()
-        page.rpBtn:Hide()
-        page.quill:ClearAllPoints()
-        page.quill:SetPoint("TOP", page.body, "BOTTOM", 0, -22)
-        page.quill:Show()
-        if P.pageNote ~= "empty" then
-            P.pageNote = "empty"
-            ns.Debug("ui", "companions page: empty, the note and the quill drawing shown (" .. (any and "pick someone" or "nobody yet") .. ")")
-            if ns.SelfCheckSeen then ns.SelfCheckSeen("companions page", "empty with quill") end
-        end
-        return
-    end
-    page.quill:Hide()
-    if P.pageNote ~= "person" then
-        P.pageNote = "person"
-        if ns.SelfCheckSeen then ns.SelfCheckSeen("companions page", "a companion's page") end
-    end
-    local look = ns.CompanionLook(key)
-    page.name:SetText("|cff" .. head .. key .. "|r")
-    local y = -PAD - 24
-    local ep = P.Trim(data.epithet)
-    page.epithet:ClearAllPoints()
-    page.epithet:SetPoint("TOPLEFT", PAD, y)
-    page.epithet:SetWidth(textW)
-    page.epithet:SetText(ep ~= "" and ("|cff" .. muted .. "\"" .. ep .. "\"|r") or "")
-    if ep ~= "" then y = y - math.ceil((page.epithet:GetStringHeight() or 13) + 4) end
-    -- who they are, and the tags as colored words
-    local who = P.WhoLine(data)
-    local tags = ns.CompanionTagText(data, true)
-    local crest = ns.ClassIconText(look.classFile, 14)
-    local line = (crest ~= "" and (crest .. " ") or "") .. who
-    if tags ~= "" then line = line .. (who ~= "" and "   " or "") .. tags end
-    if (data.guild or "") ~= "" then line = line .. "\n|cff" .. muted .. "Guild:|r " .. data.guild end
-    page.who:ClearAllPoints()
-    page.who:SetPoint("TOPLEFT", PAD, y)
-    page.who:SetWidth(textW)
-    page.who:SetText(K.Inked(line))
-    y = y - math.ceil((page.who:GetStringHeight() or 13) + 6)
-    page.rule:ClearAllPoints()
-    page.rule:SetPoint("TOPLEFT", PAD, y)
-    page.rule:SetWidth(textW)
-    page.rule:Show()
-    y = y - 8
-
-    -- the buttons at the foot, and the books above them
-    page.editBtn:Show()
-    page.pinBtn:SetText(data.pinned and "Unpin" or "Pin to the top")
-    page.pinBtn:SetWidth(math.max(60, math.ceil((page.pinBtn.label:GetStringWidth() or 80) + 24)))
-    page.pinBtn:Show()
-    page.removeBtn:Show()
-    local footBtns = { page.editBtn, page.pinBtn }
-    page.rpBtn.open = ns.RpProfileOpener and ns.RpProfilesOn() and ns.RpProfileOpener(key) or nil
-    page.rpBtn:SetShown(page.rpBtn.open ~= nil)
-    if page.rpBtn.open then footBtns[#footBtns + 1] = page.rpBtn end
-    footBtns[#footBtns + 1] = page.removeBtn
-    local rowH = UI.FlowRow(page, footBtns, nil, { x = PAD, y = 0, width = textW })
-    UI.FlowRow(page, footBtns, nil, { x = PAD, y = (page:GetHeight() or 300) - rowH - PAD + 4, width = textW })
-    local foot = PAD + rowH + 6
-    local shared = ns.CompanionSharedAdventures(key)
-    local shown = math.min(#shared, 4)
-    if shown > 0 then
-        local more = #shared > shown and ("  |cff" .. muted .. "and " .. (#shared - shown) .. " more|r") or ""
-        for i = shown, 1, -1 do
-            local sa = shared[i]
-            local b = BookLink(i)
-            local title = ns.StripColors(tostring(sa.title or "Adventure"))
-            if #title > 38 then title = title:sub(1, 36) .. "..." end
-            b:SetLabel(title .. ((sa.storyId and "") or (sa.live and "  (recording)") or "  (no story yet)"), sa.storyId and head or muted)
-            b:ClearAllPoints()
-            b:SetPoint("BOTTOMLEFT", PAD + 8, foot)
-            b:SetScript("OnClick", function()
-                if sa.storyId then UI.OpenStoryBook(sa.storyId) elseif sa.runId then UI.OpenRecording(sa.runId) end
-            end)
-            b:Show()
-            foot = foot + 16
-        end
-        page.booksHead:ClearAllPoints()
-        page.booksHead:SetPoint("BOTTOMLEFT", PAD, foot + 2)
-        page.booksHead:SetWidth(textW)
-        page.booksHead:SetText("|cff" .. head .. "The books they are in|r" .. more)
-        foot = foot + 22
-    else
-        page.booksHead:SetText("")
-    end
-
-    -- how you met and your note fill what is left
-    local hist = ns.MetHistoryText(key)
-    local note = P.Trim(data.note)
-    local parts = {}
-    if hist ~= "" then parts[#parts + 1] = hist end
-    if note ~= "" then
-        parts[#parts + 1] = "|cff" .. head .. "Your note|r\n" .. K.Inked(note)
-    elseif hist == "" then
-        parts[#parts + 1] = "|cff" .. muted .. "No note yet. Click Edit to write who they are; it goes along whenever they are with you.|r"
-    end
-    -- 1.0: their road, the latest steps they took (UI_Road.lua)
-    local road = P.RoadText and P.RoadText(key, head)
-    if road then parts[#parts + 1] = road end
-    -- 0.8.3: what their RP profile says, read only, under your note
-    local rp = ns.RpProfile and P.RpProfileText(ns.RpProfile(key), head, muted, { notes = true })
-    if rp then parts[#parts + 1] = K.Inked(rp) end
-    local met = (data.firstMet or "") ~= "" and data.firstMet or nil
-    -- 1.0: how they came to your journal, in a few story words (the saved
-    -- fact is data.added: "hand" or "letter")
-    local came = (data.added == "hand" and "You wrote their name into your journal yourself.")
-        or (data.added == "letter" and "They came to your journal by a letter.") or nil
-    if hist == "" and met then
-        table.insert(parts, 1, "First met " .. met .. ((data.firstMetPlace or "") ~= "" and (" in " .. data.firstMetPlace) or "") .. "."
-            .. (came and (" " .. came) or ""))
-    elseif came then
-        table.insert(parts, 1, "|cff" .. muted .. came .. "|r")
-    end
-    page.body:ClearAllPoints()
-    page.body:SetPoint("TOPLEFT", PAD, y)
-    page.body:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -PAD, foot + 4)
-    page.body:SetText(table.concat(parts, "\n\n"))
-end
+-- (The page beside the wall is UI_CompanionPage.lua.)
 
 -- ---------------------------------------------------------
 -- The whole leaf
 -- ---------------------------------------------------------
 function UI.RefreshPlayersTab()
     UI.EnsureOptions()
+    local page = P.page
     P.Layout()
     local mode, view = SortOf(), ViewOf()
     P.sortBtn:SetText(SORT_SHORT[mode])
     P.sortBtn:SetWidth(math.max(56, math.ceil((P.sortBtn.label:GetStringWidth() or 60) + 20)))
     P.SyncViewLinks()
     P.LayoutWallHeader()
+    local road = P.TabOf() == "ROAD"
     local sorted, pinned = P.Sorted()
     local per = PerPage(view)
     local pages = math.max(1, math.ceil(#sorted / per))
@@ -871,12 +646,12 @@ function UI.RefreshPlayersTab()
 
     local W, H = wall:GetWidth() or 0, wall:GetHeight() or 0
     if W < 60 or H < 60 then W, H = 480, 440 end
-    local top, bottom = 30, 28
+    local top, bottom = P.TOP, P.BOTTOM
     local near = {}
     for _, n in ipairs(ns.NearbyCompanions()) do near[n.key] = true end
     local first = (P.pageNo - 1) * per
     local d = VIEW[view]
-    local cells = view ~= "LIST" and per or 0
+    local cells = (view ~= "LIST" and not road) and per or 0
     local cellW, cellH = math.floor(W / (d.cols or 1)), math.floor((H - top - bottom) / d.rows)
     for i = 1, math.max(cells, #P.cells) do
         local key = i <= cells and sorted[first + i] or nil
@@ -898,7 +673,7 @@ function UI.RefreshPlayersTab()
     end
     -- 1.0: the list (UI_CompanionList.lua)
     if P.list then
-        if view == "LIST" then
+        if view == "LIST" and not road then
             local keys = {}
             for i = 1, per do keys[i] = sorted[first + i] end
             P.list.Fill(keys, near, top, bottom, first < pinned and (pinned - first) or 0)
@@ -914,14 +689,13 @@ function UI.RefreshPlayersTab()
     local total = 0
     for _, data in pairs(RetoldDB.players) do if type(data) == "table" then total = total + 1 end end
     P.ShowCount(#sorted, total)
-    if #sorted == 0 then
-        P.emptyText:SetText(total == 0 and "|cffd7c4a3Your wall is empty. In a group? Click|r |cffffd100Add the whole party|r |cffd7c4a3below.|r"
-            or "|cffd7c4a3Nobody on your wall matches that search.|r")
+    if #sorted == 0 and not road then
+        P.emptyText:SetText(P.EmptyWords(total))
         P.emptyText:Show()
     else
         P.emptyText:Hide()
     end
-    if pages > 1 then
+    if pages > 1 and not road then
         P.pageText:SetText("|cffd7c4a3" .. P.pageNo .. " / " .. pages .. "|r")
         if P.pageNo > 1 then P.prevBtn:Show() else P.prevBtn:Hide() end
         if P.pageNo < pages then P.nextBtn:Show() else P.nextBtn:Hide() end
@@ -930,6 +704,9 @@ function UI.RefreshPlayersTab()
         P.pager:Hide()
     end
     P.FitFoot()
+    -- 1.1.0: the bookmark tabs, and the faces from the road (UI_CompanionTabs.lua)
+    P.SyncTabs(near, total)
+    P.road.Sync(road, #sorted, total, view, cellH, top, bottom)
 
     -- 0.8.2: "SELF" is your own character's journal (UI_MyCharacter.lua)
     if P.mine then P.mine:SetShown(P.mode == "SELF") end
@@ -990,7 +767,7 @@ function P.OpenSortMenu()
     local items = { { text = "Sort by", head = true } }
     for _, k in ipairs(SORTS) do
         items[#items + 1] = { text = (k == cur and "|cff5cb85c> |r" or "   ") .. SORT_LABEL[k], fn = function()
-            ns.state.companionSort = k
+            ns.Set("companionSort", k)
             P.pageNo = 1
             UI.RefreshPlayersTab()
         end }
@@ -999,10 +776,8 @@ function P.OpenSortMenu()
 end
 P.sortBtn:SetScript("OnClick", function() P.OpenSortMenu() end)
 
--- the models are let go when the leaf closes, and the wall opens on
--- Newest again next time
+-- the models are let go when the leaf closes (the sort and the tab stay)
 P.view:HookScript("OnHide", function()
-    ns.state.companionSort = nil
     for _, c in ipairs(P.cells) do
         F.ClearSlotModel(c.fig)
         c.liveFor, c.liveUnit = nil, nil
@@ -1062,11 +837,11 @@ ns.Listen("rpProfilesChanged", function()
     if P.view:IsVisible() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
 end)
 ns.Listen("companionChanged", function()
-    if P.view:IsVisible() and P.mode == "PAGE" then UI.RefreshPlayersTab() end
+    if P.view:IsVisible() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
 end)
 ns.Listen("setting", function(key)
-    if (key == "bookPages" or key == "companionView") and P.view:IsVisible() then
-        if key == "companionView" then P.pageNo = 1 end
+    if (key == "bookPages" or key == "companionView" or key == "companionSort") and P.view:IsVisible() then
+        if key == "companionView" or key == "companionSort" then P.pageNo = 1 end
         UI.RefreshPlayersTab()
     end
 end)

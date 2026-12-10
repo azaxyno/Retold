@@ -59,6 +59,11 @@ local function RunHooks(event, run, extra)
     end
 end
 
+-- 1.1.0: while a cut-short run is closed at the next login its hooks read
+-- "now" through this: the run's own end time, not the login's
+local closingAt = nil
+function ns.RunClosingAt() return closingAt end
+
 function ns.GetActiveAdventure()
     return activeRun
 end
@@ -80,11 +85,33 @@ function ns.GetRunDuration(adv)
     return 0
 end
 
--- Keeps the 40 newest runs of each character (0.8.3: one character's
--- runs never push out another's). 0.6.3: says so in chat when a run goes,
--- naming it, so a run with no story yet is never lost without a word
--- (its story, if imported, stays in the Story Book).
-local RUN_CAP = 40
+-- Keeps the 70 newest runs of each character (0.8.3: one character's
+-- runs never push out another's). 1.1.0 (Mor, 10 Dec): a run that has a
+-- book is never removed, even past the cap (the book's Write again, Tell it
+-- richer and memories read its Full Log), and neither is a run that just
+-- ended and may still get its book. When the cap is passed, every thin run
+-- (under 20 minutes, or with almost nothing in it) goes in one sweep, so
+-- the cap is not met again for a while; then quiet runs, oldest first; then
+-- the oldest run with no book, said in chat by name (0.6.3).
+local RUN_CAP = 70
+ns.RUN_TRIM = { cap = RUN_CAP, thinSecs = 20 * 60, thinLines = 15, thinFoes = 5, freshSecs = 2 * 86400 }
+
+local function HasData(r)
+    local T = ns.RUN_TRIM
+    if type(r.bossKills) == "table" and #r.bossKills > 0 then return true end
+    if (tonumber(r.questsDone) or 0) > 0 or (tonumber(r.deaths) or 0) > 0 or (tonumber(r.wipes) or 0) > 0 then return true end
+    if (tonumber(r.foesDefeated) or 0) >= T.thinFoes then return true end
+    return type(r.fullTimeline) == "table" and #r.fullTimeline >= T.thinLines
+end
+
+-- thin: under 20 minutes, or almost nothing in it
+local function Thin(r)
+    local secs = tonumber(r.duration) or 0
+    if secs <= 0 and r.startTime and r.endTime then secs = (tonumber(r.endTime) or 0) - (tonumber(r.startTime) or 0) end
+    if secs > 0 and secs < ns.RUN_TRIM.thinSecs then return true end
+    return not HasData(r)
+end
+
 function ns.TrimRuns()
     local list = RetoldDB and RetoldDB.adventures
     if type(list) ~= "table" then return end
@@ -93,38 +120,57 @@ function ns.TrimRuns()
         local who = (ns.OwnerOf(list[i]) or "?"):lower()
         count[who] = (count[who] or 0) + 1
     end
-    -- 1.0.4: runs judged not worth a book (capture "quiet") go before any other
-    local function Evict(quietOnly)
+    local over = false
+    for _, n in pairs(count) do if n > RUN_CAP then over = true break end end
+    if not over then return end
+    local booked = {}
+    for _, st in pairs(RetoldDB.stories or {}) do
+        if type(st) == "table" and st.runId and (st.story or "") ~= "" then booked[st.runId] = true end
+    end
+    local now = time()
+    local live = ns.GetActiveAdventure and ns.GetActiveAdventure()
+    local function Kept(r)
+        if type(r) ~= "table" then return false end
+        if r == live or booked[r.id] or r.story then return true end
+        -- (just ended and not judged yet: its book may still come)
+        local ended = tonumber(r.endTime) or tonumber(r.startTime) or 0
+        return not r.judged and now - ended < ns.RUN_TRIM.freshSecs
+    end
+    local removed = 0
+    local function Sweep(pick, say)
         for i = #list, 1, -1 do
             local old = list[i]
             local who = (ns.OwnerOf(old) or "?"):lower()
-            if count[who] > RUN_CAP and (not quietOnly or (type(old) == "table" and old.capture == "quiet")) then
-                if not quietOnly then return false end
+            if count[who] > RUN_CAP and not Kept(old) and pick(old) then
                 table.remove(list, i)
                 count[who] = count[who] - 1
-                ns.Debug("run", "run cap: removed a quiet run " .. tostring(old.title))
+                removed = removed + 1
+                if say and ns.IsMine(old) then
+                    print(string.format("|cffffd100Retold|r Your oldest run (%s, %s) had no story and was removed to keep the newest %d.",
+                        tostring(old.title or "Adventure"), tostring(old.startDate or "?"), RUN_CAP))
+                end
+                ns.Debug("run", "run cap: removed " .. tostring(old.title))
             end
         end
-        return true
     end
-    Evict(true)
+    -- the thin ones in one sweep: every one of the character's, not just enough
+    local thinOf = {}
     for i = #list, 1, -1 do
         local old = list[i]
         local who = (ns.OwnerOf(old) or "?"):lower()
-        if count[who] > RUN_CAP then
-            table.remove(list, i)
-            count[who] = count[who] - 1
-            local hasStory = false
-            for _, st in pairs(RetoldDB.stories or {}) do
-                if type(st) == "table" and old and st.runId == old.id then hasStory = true break end
-            end
-            if old and not hasStory and not old.story and ns.IsMine(old) then
-                print(string.format("|cffffd100Retold|r Your oldest run (%s, %s) had no story and was removed to keep the newest %d.",
-                    tostring(old.title or "Adventure"), tostring(old.startDate or "?"), RUN_CAP))
-            end
-            ns.Debug("run", "run cap: removed " .. tostring(old and old.title))
-        end
+        if count[who] > RUN_CAP and not Kept(old) and Thin(old) then thinOf[#thinOf + 1] = i end
     end
+    for _, i in ipairs(thinOf) do
+        local old = list[i]
+        local who = (ns.OwnerOf(old) or "?"):lower()
+        table.remove(list, i)
+        count[who] = count[who] - 1
+        removed = removed + 1
+    end
+    if #thinOf > 0 then ns.Debug("run", "run cap: swept " .. #thinOf .. " thin runs") end
+    Sweep(function(r) return r.capture == "quiet" end)
+    Sweep(function() return true end, true)
+    if removed > 0 then ns.Notify("runChanged") end
 end
 
 local RUN_KIND_LABEL = { dungeon = "Dungeon", raid = "Raid", world = "Open world adventure" }
@@ -147,7 +193,7 @@ local function KeepLine(line)
     if body:find("^Adventure began") or body:find("^Adventure ended") then return true end
     -- 0.8.0: the road becomes a dungeon run, and its door crossings (the
     -- Full Log header points the AI at these lines)
-    if body:find("^Entered .+: the adventure goes on as a dungeon run$") or body:find("^Entered .+ again$") or body:find("^Left ") then return true end
+    if body:find("^Entered .+: the adventure goes on as a dungeon run$") or body:find("^Entered .+: the adventure goes on as a raid run$") or body:find("^Entered .+ again$") or body:find("^Left ") then return true end
     if not tag then return false end
     for _, t in ipairs(KEEP_TAGS) do
         if tag == t or tag:sub(1, #t + 1) == t .. " " or tag:find("^" .. t .. " #") then return true end
@@ -245,10 +291,32 @@ end
 -- still finds its line after a line before or after it was dropped
 local handleLine = setmetatable({}, { __mode = "k" })
 
+-- 1.1.0: a kind of run may reword or drop a line before it is written (a
+-- raid night never names the strangers of its company):
+-- ns.RegisterLineGate(fn), fn(run, text) -> nil (as it is), a new text, or
+-- false (not written).
+local lineGates = {}
+function ns.RegisterLineGate(fn)
+    if type(fn) == "function" then lineGates[#lineGates + 1] = fn end
+end
+local function Gated(adv, text)
+    for _, fn in ipairs(lineGates) do
+        local ok, out = pcall(fn, adv, text)
+        if not ok then ns.Debug("error", "line gate: " .. tostring(out))
+        elseif out == false then return nil
+        elseif type(out) == "string" then text = out end
+    end
+    return text
+end
+
 local function PushTimeline(adv, stamp, entryText, force)
     if not adv then return end
     -- A paused run records nothing except its own pause/resume markers
     if adv.paused and not force then return end
+    if #lineGates > 0 and type(entryText) == "string" then
+        entryText = Gated(adv, entryText)
+        if not entryText then return end
+    end
     adv.lastSeen = time()
     adv.lastEventAt = time()
     adv.fullTimeline = adv.fullTimeline or {}
@@ -286,6 +354,10 @@ local function UpdateTimeline(adv, handle, entryText)
     end
     local old = idx and adv.fullTimeline[idx]
     if not old then return false end
+    if #lineGates > 0 and type(entryText) == "string" then
+        entryText = Gated(adv, entryText)
+        if not entryText then return false end
+    end
     local stamp = old:match("^(%[[^%]]*%])") or ("[" .. PreciseStamp() .. "]")
     adv.fullTimeline[idx] = stamp .. " " .. entryText
     if handleLine[adv] then handleLine[adv][handle] = adv.fullTimeline[idx] end
@@ -294,9 +366,9 @@ local function UpdateTimeline(adv, handle, entryText)
 end
 ns.UpdateTimeline = UpdateTimeline
 
--- 1.0.4: where a run came from. "door": started at a dungeon's door;
+-- 1.1.0: where a run came from. "door": started at a dungeon's door;
 -- "party": the silent open-world party run (Recording/PartyNote.lua);
--- "hand": started by the player. Runs saved before 1.0.4 carry none, so
+-- "hand": started by the player. Runs saved before 1.1.0 carry none, so
 -- it is read from the flags they had.
 function ns.RunOrigin(run)
     if type(run) ~= "table" then return nil end
@@ -306,7 +378,7 @@ function ns.RunOrigin(run)
     return "hand"
 end
 
--- 1.0.4: whether a run feeds bonds, letters and a companion's shared
+-- 1.1.0: whether a run feeds bonds, letters and a companion's shared
 -- list: kept ones, older ones (no field) and a live run the player began
 -- (a silent party run counts only once it is kept)
 function ns.RunCounts(run)
@@ -319,10 +391,15 @@ end
 -- past (1.0, optional): { since = time, lines = { "[HH:MM:SS] ...", ... } }:
 -- the run begins earlier, at `since`, with the lines kept in memory while
 -- nothing recorded (Recording/PartyNote.lua)
--- origin (1.0.4, optional): "door" | "party" | "hand", set before the
+-- origin (1.1.0, optional): "door" | "party" | "hand", set before the
 -- "started" hooks run (default: "door" when isAuto, else "hand")
 function ns.StartAdventure(customTitle, isAuto, past, origin)
     ns.EnsureDB()
+    -- 1.1.0: nothing records until the chronicle is begun (Characters.lua)
+    if ns.Dormant() then
+        ns.Debug("info", "no run: Retold is dormant until Begin my chronicle")
+        return nil
+    end
     if origin ~= "door" and origin ~= "party" and origin ~= "hand" then
         origin = isAuto and "door" or "hand"
     end
@@ -508,6 +585,15 @@ function ns.RestoreSavedAdventure()
         for _, adv in ipairs(RetoldDB.adventures or {}) do
             if type(adv) == "table" and adv.offerBack and ns.IsMine(adv) then
                 adv.offerBack = nil
+                -- 1.1.0: its ending was skipped where another character
+                -- closed it (that one's gear and group say nothing about
+                -- it); it is closed now, once, on its own character, at its
+                -- own end time, with no live group read (no run is recording)
+                closingAt = tonumber(adv.endTime) or time()
+                RunHooks("ending", adv)
+                adv.exportText = ns.BuildAdventureFullLog(adv)
+                RunHooks("ended", adv)
+                closingAt = nil
                 ns.Debug("run", "your run waits to be resumed: " .. tostring(adv.title))
                 return "interrupted", adv
             end
@@ -518,7 +604,7 @@ function ns.RestoreSavedAdventure()
     local mine = ns.IsMine(saved)
     local gap = math.max(0, time() - (saved.lastSeen or saved.startTime or time()))
     local goesOn = mine and gap <= RESUME_WINDOW
-    -- 1.0.4: a silent party run has its own grace: it goes on silently when
+    -- 1.1.0: a silent party run has its own grace: it goes on silently when
     -- the logout was short and someone of its core is grouped again; else it
     -- is closed where it was cut and judged without a question
     -- (a plain /reload always goes on: at the first moment the game may not
@@ -529,6 +615,10 @@ function ns.RestoreSavedAdventure()
         goesOn = since <= (ns.PARTY_GRACE or 300)
         partyWait = goesOn and (saved.interruptedAt or saved.lastSeen or time()) or nil
     end
+    -- 1.1.0: a night at an instance's door outlives a longer disconnect: back
+    -- inside the same dungeon or raid within the door wait, the same run goes
+    -- on (else the night would be split in two)
+    if mine and not goesOn and ns.BackInSameInstance and ns.BackInSameInstance(saved, gap) then goesOn = true end
     -- a door run in its grace outlives a longer logout only if the grace is left
     if goesOn and saved.state == "DOOR_GRACE" and time() > (tonumber(saved.graceUntil) or 0) then goesOn = false end
     saved.aggroHeld = saved.aggroHeld or {}
@@ -564,7 +654,7 @@ function ns.RestoreSavedAdventure()
     saved.paused = false
     saved.interrupted = true
     local lastSeen = saved.interruptedAt or saved.lastSeen or time()
-    -- (1.0.4: what was recorded in a wait after the run was left is not its)
+    -- (1.1.0: what was recorded in a wait after the run was left is not its)
     if saved.tailMark then
         if saved.state == "GRACE" and tonumber(saved.lastCoreSeenAt) and saved.lastCoreSeenAt < lastSeen then
             lastSeen = saved.lastCoreSeenAt
@@ -574,18 +664,31 @@ function ns.RestoreSavedAdventure()
     -- 0.7.1: a run left idle (in the instance, then logged out) ends at
     -- its last real event
     if saved.lastEventAt and lastSeen - saved.lastEventAt > 600 then lastSeen = saved.lastEventAt end
-    -- (1.0.4: a dungeon left alive ends where it was left)
+    -- (1.1.0: a dungeon left alive ends where it was left)
     if saved.state == "DOOR_GRACE" and tonumber(saved.leftAt) and saved.leftAt < lastSeen then lastSeen = saved.leftAt end
     saved.endTime = lastSeen
     saved.duration = math.max(0, lastSeen - (saved.startTime or lastSeen))
     saved.endDate = saved.endDate ~= "" and saved.endDate or ns.NowStamp()
     -- 0.7.1: stamped when the run was last alive, not at the next login
     local endStamp = (date and date("%H:%M:%S", lastSeen)) or PreciseStamp()
+    -- 1.1.0: the end of a cut-short run is an end like any other: what is
+    -- told at a run's ending (the raid's company, set pieces, the road, the
+    -- roster) is closed now, at the run's own end time (ns.RunClosingAt).
+    -- Only for this character's run: another character's gear and group
+    -- say nothing about it.
+    if mine then
+        closingAt = lastSeen
+        RunHooks("ending", saved)
+    end
     PushTimeline(saved, endStamp, "Adventure ended (interrupted by a logout or disconnect)", true)
     saved.exportText = ns.BuildAdventureFullLog(saved)
     if not mine then saved.offerBack = true end
     table.insert(RetoldDB.adventures, 1, saved)
     ns.TrimRuns()
+    if mine then
+        RunHooks("ended", saved)
+        closingAt = nil
+    end
     if not mine then
         ns.Debug("run", "closed " .. tostring(saved.char) .. "'s run, logged in as another character: " .. tostring(saved.title))
         return "elsewhere", saved
@@ -643,7 +746,7 @@ function ns.SwitchRunToInstance(instName, instID)
     -- dungeon's run only once it is resumed inside)
     if not run or run.kind ~= "world" or run.paused or not instName then return nil end
     local kind = ns.InstanceKind()
-    if kind ~= "dungeon" then return nil end
+    if kind ~= "dungeon" and kind ~= "raid" then return nil end
     run.startZone = run.zone
     -- a run named after its zone takes the dungeon's name; a name you gave it stays
     if run.title == run.zone then run.title = instName end
@@ -655,12 +758,12 @@ function ns.SwitchRunToInstance(instName, instID)
     run.switchedAt = time()
     run.switchedFrom = "world"
     ns.NoteRunPlace(instName)
-    PushTimeline(run, PreciseStamp(), "Entered " .. instName .. ": the adventure goes on as a dungeon run", true)
-    ns.Debug("run", "switched to a dungeon run: " .. tostring(instName))
+    PushTimeline(run, PreciseStamp(), "Entered " .. instName .. ": the adventure goes on as a " .. (kind == "raid" and "raid" or "dungeon") .. " run", true)
+    ns.Debug("run", "switched to a " .. kind .. " run: " .. tostring(instName))
     return run
 end
 
--- 1.0.4: a silent party run that walks into a dungeon the player records
+-- 1.1.0: a silent party run that walks into a dungeon the player records
 -- (Options > Recording: Always, or Record on the question) becomes its
 -- door run: leaving alive starts the door grace, and the writer knows the
 -- run began as a party's road
@@ -723,6 +826,7 @@ function ns.NoteRunCompanion(key)
     m.cid, m.note, m.relationship, m.tone = e.cid, e.note, e.relationship, e.tone
     m.epithet, m.tags = e.epithet, type(e.tags) == "table" and { unpack(e.tags) } or nil
     m.kind = e.kind
+    m.pinned = e.pinned and true or nil
     activeRun.metCompanions[key] = m
 end
 
@@ -767,7 +871,7 @@ end
 -- seconds (spam, a macro pressed twice) is written once. In memory only.
 local REPEAT_SECONDS = 5
 local lastChatBySpeaker = {}
--- 1.0.4: keyed by speaker and channel; the clock moves only when a line is
+-- 1.1.0: keyed by speaker and channel; the clock moves only when a line is
 -- written, so a callout repeated every few seconds is still recorded every
 -- fifth second; old entries are pruned
 local chatKeys = 0
@@ -951,7 +1055,7 @@ function ns.DiscardRun(advId)
     -- (an open Library lets the deleted book go at once)
     if books > 0 then ns.Notify("shelfChanged") end
     ns.Debug("run", "discarded run " .. tostring(adv.title))
-    -- (1.0.4: the party's recording stays handled after a Discard or Forget)
+    -- (1.1.0: the party's recording stays handled after a Discard or Forget)
     ns.Notify("runDiscarded", advId)
     return true
 end
@@ -978,6 +1082,7 @@ end
 function ns.StartRun()
     local active = ns.GetActiveAdventure()
     if active then return nil, "Already recording " .. (active.title or "an adventure") .. ". End it first." end
+    if ns.Dormant() then return nil, "Retold is off until you begin your chronicle. Click the Retold button or type /retold." end
     local run = ns.StartAdventure(nil, false)
     if run then ns.Notify("runChanged", run) end
     return run

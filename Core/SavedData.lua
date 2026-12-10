@@ -470,11 +470,11 @@ ns.DATA_UPGRADES = {
             if type(st) == "table" then st.taleRead = true end
         end
       end },
-    -- 1.0.4: the keys the 1.0.3 and 1.0.4 builds added, written once here
+    -- 1.1.0: the keys the 1.0.3 and 1.1.0 builds added, written once here
     -- (they used to be patched in on every login), and the new fields on
     -- the runs you already have: where each began, kept (they counted before),
     -- judged. A player's own choices are never touched.
-    { n = 28, name = "1.0.4: saved-dungeon counters, capture audit, run origin and capture",
+    { n = 28, name = "1.1.0: saved-dungeon counters, capture audit, run origin and capture",
       run = function(db)
         db.totalAutoSavedDungeons = tonumber(db.totalAutoSavedDungeons) or 0
         if type(db.lastDungeonSaveByMap) ~= "table" then db.lastDungeonSaveByMap = {} end
@@ -491,17 +491,233 @@ ns.DATA_UPGRADES = {
             end
         end
       end },
-    -- 1.0.4: the keys of the old action names are carried over once
+    -- 1.1.0: the keys of the old action names are carried over once
     -- (UI/UI_Commands.lua); a player's own answer is never reset
-    { n = 29, name = "1.0.4: old key bindings are carried over once",
+    { n = 29, name = "1.1.0: old key bindings are carried over once",
       run = function(db)
         if db.bindingsCarried == nil then db.bindingsCarried = false end
       end },
-    -- Add new steps here: { n = 30, name = "1.x: ...", run = function(db) ... end },
+    -- 1.1.0: memories from old books (Features/Recall) keep, for each
+    -- character, which were shown and what the player did with them, so
+    -- none repeats: keys, times and outcomes, never a word of a memory
+    { n = 30, name = "1.1.0: what memories were shown, per character",
+      run = function(db)
+        db.chars = type(db.chars) == "table" and db.chars or {}
+        for _, c in pairs(db.chars) do
+            if type(c) == "table" then
+                local r = type(c.recall) == "table" and c.recall or {}
+                r.v = tonumber(r.v) or 1
+                for _, k in ipairs({ "seen", "books", "barred", "taste", "people", "log" }) do
+                    if type(r[k]) ~= "table" then r[k] = {} end
+                end
+                if type(r.day) ~= "table" then r.day = { n = 0, count = 0 } end
+                c.recall = r
+            end
+        end
+      end },
+    -- 1.1.0 (companions overhaul): the receipts of times together that made
+    -- no book (Features/People/BondReceipts.lua), one list per character:
+    -- the loaded character's in db.bondReceipts, the others' beside their
+    -- other people tables (chars[name].people). Nothing to carry over.
+    { n = 31, name = "1.1.0: receipts of times together that made no book",
+      run = function(db)
+        if type(db.bondReceipts) ~= "table" then db.bondReceipts = {} end
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.people) == "table" and type(c.people.bondReceipts) ~= "table" then
+                c.people.bondReceipts = {}
+            end
+        end
+      end },
+    -- 1.1.0 (companions overhaul): "Not this one" puts someone aside for a
+    -- while instead of for good (Features/People/NearFriends.lua). A pass
+    -- made before it was a no for good, so each old passed-over time
+    -- becomes { at, permanent = true } (Never suggest again), for the
+    -- loaded character and the others (chars[name].people.metPassed).
+    { n = 32, name = "1.1.0: older passes become Never suggest again",
+      run = function(db)
+        local function Fix(list)
+            if type(list) ~= "table" then return end
+            for k, v in pairs(list) do
+                if type(v) ~= "table" then
+                    local at = tonumber(v)
+                    list[k] = at and { at = at, permanent = true } or nil
+                end
+            end
+        end
+        Fix(db.metPassed)
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.people) == "table" then Fix(c.people.metPassed) end
+        end
+      end },
+    -- 1.1.0 (companions overhaul): a companion's page tells the story of the
+    -- evenings up to the day they joined as the letter did, then adds each
+    -- later evening (UI_CompanionWords.lua). Someone who joined before has
+    -- no such day, so today is it: only evenings from now on are added.
+    { n = 33, name = "1.1.0: the day a companion joined",
+      run = function(db)
+        local function Fix(list)
+            if type(list) ~= "table" then return end
+            for _, e in pairs(list) do
+                if type(e) == "table" and tonumber(e.addedAt) == nil then e.addedAt = time() end
+            end
+        end
+        Fix(db.players)
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.people) == "table" then Fix(c.people.players) end
+        end
+      end },
+    { n = 34, name = "1.1.0: raids: older roster lists are the inner circle, hand-started raids keep the dungeon telling",
+      run = function(db)
+        -- (Dev/RAID_CONTRACT.md) Every person on an older run's roster was
+        -- named by the five-player rules, so they are the inner circle.
+        -- A run or book that was already a raid was recorded by hand under
+        -- the dungeon rules: legacyRaid keeps it told by the dungeon writer.
+        local function Fix(r)
+            if type(r) ~= "table" then return end
+            if type(r.participants) == "table" then
+                for _, p in ipairs(r.participants) do
+                    if type(p) == "table" and p.tier == nil then p.tier = "inner" end
+                end
+            end
+            if r.kind == "raid" and r.legacyRaid == nil and r.isRaid == nil then r.legacyRaid = true end
+        end
+        for _, r in ipairs(type(db.adventures) == "table" and db.adventures or {}) do Fix(r) end
+        for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do Fix(st) end
+        Fix(db.activeRun)
+      end },
+    { n = 35, name = "1.1.0: raids: the early-raid slip has not been put away yet",
+      run = function(db)
+        if db.raidEarlyNote == nil then db.raidEarlyNote = false end
+      end },
+    { n = 36, name = "1.1.0: raids: a lord keeps when its first pull began and when its last try ended",
+      run = function(db)
+        -- (Dev/RAID_CONTRACT.md) The first raid builds wrote these two times
+        -- as t and tEnd; they are firstT and lastT (seconds from the start
+        -- of the night). The place's own list of lords (raidBosses,
+        -- totalBosses) cannot be made up for an older night: it stays
+        -- absent, and the writer then tells only the lords that were met.
+        local function Fix(r)
+            if type(r) ~= "table" or not r.isRaid or type(r.bosses) ~= "table" then return end
+            for _, b in pairs(r.bosses) do
+                if type(b) == "table" then
+                    if b.firstT == nil and tonumber(b.t) then b.firstT = tonumber(b.t) end
+                    if b.lastT == nil and tonumber(b.tEnd) then b.lastT = tonumber(b.tEnd) end
+                    b.t, b.tEnd = nil, nil
+                end
+            end
+        end
+        for _, r in ipairs(type(db.adventures) == "table" and db.adventures or {}) do Fix(r) end
+        for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do Fix(st) end
+        Fix(db.activeRun)
+      end },
+    { n = 37, name = "1.1.0: raids: a stranger's call keeps no name; the raids learned so far",
+      run = function(db)
+        -- A raid warning or raid leader line was kept with the speaker's
+        -- first name. A stranger's name is never kept: it is dropped unless
+        -- it is one of the night's own inner circle. discoveredRaids is what
+        -- the game itself said of each raid (ids and names of lords only).
+        local function Fix(r)
+            if type(r) ~= "table" or type(r.companyQuotes) ~= "table" then return end
+            local inner = {}
+            for _, p in ipairs(type(r.participants) == "table" and r.participants or {}) do
+                local n = type(p) == "table" and p.tier ~= "company" and type(p.name) == "string" and p.name:match("^(%S+)")
+                if n then inner[n:lower()] = true end
+            end
+            for _, q in ipairs(r.companyQuotes) do
+                if type(q) == "table" and q.who ~= nil and not inner[tostring(q.who):lower()] then q.who = nil end
+            end
+        end
+        for _, r in ipairs(type(db.adventures) == "table" and db.adventures or {}) do Fix(r) end
+        for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do Fix(st) end
+        Fix(db.activeRun)
+        if type(db.discoveredRaids) ~= "table" then db.discoveredRaids = {} end
+      end },
+    { n = 38, name = "1.1.0: raids: set milestones earned away from a raid wait for the next raid night",
+      run = function(db)
+        -- (Recording/SetPending.lua) Each character keeps the most pieces of
+        -- each armor set seen worn (setBest) and the set steps reached away
+        -- from a raid (pendingMilestones), which the next raid night takes.
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" then
+                if type(c.setBest) ~= "table" then c.setBest = {} end
+                if type(c.pendingMilestones) ~= "table" then c.pendingMilestones = {} end
+            end
+        end
+      end },
+    { n = 39, name = "1.1.0: the welcome is the account's, done once",
+      run = function(db)
+        -- (Characters.lua: setupDone, setupShown, welcomeDone) Before
+        -- 1.1.0 each character signed its own letter. An account where
+        -- any character signed one, or that already keeps runs or books,
+        -- has begun: it never sees the new welcome card or the example
+        -- book, and its settings stay as they are. Anyone else starts
+        -- dormant and meets the card at the next login.
+        local began = (tonumber(db.setupVersion) or 0) >= 1
+        if type(db.firstRunInherit) == "table" and (tonumber(db.firstRunInherit.setupVersion) or 0) >= 1 then began = true end
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and (tonumber(c.setupVersion) or 0) >= 1 then began = true end
+        end
+        if type(db.adventures) == "table" and #db.adventures > 0 then began = true end
+        if type(db.stories) == "table" and #db.stories > 0 then began = true end
+        if began and tonumber(db.setupDone) == nil then
+            db.setupDone = 7
+            db.setupShown = true
+            db.welcomeDone = true
+        end
+      end },
+    { n = 40, name = "1.1.0: a Told freely mark stands only on a count",
+      run = function(db)
+        -- (Stories/StoryStrays.lua) From 1.1.0 an AI telling is marked
+        -- "Told freely" only where a number differs from the recording.
+        -- A mark kept before for names, bosses, items or quotes alone is
+        -- cleared; one with a count keeps only its counts. A friend's
+        -- book (trust.from.free, a number only) is left as it is.
+        for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do
+            local free = type(st) == "table" and type(st.trust) == "table" and st.trust.free or nil
+            if type(free) == "table" then
+                local kept = {}
+                for _, e in ipairs(type(free.list) == "table" and free.list or {}) do
+                    if tostring(e):match("^count:") then kept[#kept + 1] = e end
+                end
+                st.trust.free = #kept > 0 and { n = #kept, list = kept } or nil
+            end
+        end
+      end },
+    { n = 41, name = "1.1.0: a season of the same road; how long a set piece was missing",
+      run = function(db)
+        -- (Features/Repeats/Seasons.lua) seasons[id] is one living book for
+        -- quiet repeats of one dungeon with the same crew: { id, char, key,
+        -- place, core = { names }, firstAt, lastAt, entries = { { runId, at,
+        -- secs, kills, wipes, deaths, finds, joined } }, storyId }.
+        -- (Recording/SetPending.lua) chars[name].setGrind[setKey] =
+        -- { missingSinceT, sourceKills }: since when a set had a piece
+        -- missing and how many kills of its source came meanwhile (and,
+        -- optional, places = { [instance] = true }, doneAt, doneItem,
+        -- setName). Both
+        -- start empty: keys, times and counts only.
+        if type(db.seasons) ~= "table" then db.seasons = {} end
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.setGrind) ~= "table" then c.setGrind = {} end
+        end
+      end },
+    { n = 42, name = "1.1.0: an account with companion notes has begun",
+      run = function(db)
+        -- (Characters.lua: setupDone) Step 39 counted a signed letter, a
+        -- run or a book. A 1.0.3 account that only copied scenes and kept
+        -- notes on companions has begun as well: it stays on.
+        if tonumber(db.setupDone) == nil and type(db.players) == "table" and next(db.players) ~= nil then
+            db.setupDone = 7
+            db.setupShown = true
+            db.welcomeDone = true
+        end
+      end },
+    -- Add new steps here: { n = 43, name = "1.x: ...", run = function(db) ... end },
 }
 
 -- Runs the steps this file has not had yet. False when one failed: it is
--- in the debug log, later steps wait, and the next login tries again.
+-- in the debug log and the session's self-check, later steps wait, and the
+-- next login tries again. The number of the step that failed is the
+-- second value.
 function ns.RunDataUpgrades(db)
     local function Try(step)
         local ok, err = pcall(step.run, db)
@@ -509,6 +725,9 @@ function ns.RunDataUpgrades(db)
             ns.Debug("info", "saved data: step " .. step.n .. " done (" .. step.name .. ")")
         else
             ns.Debug("error", "saved data: step " .. step.n .. " failed (" .. step.name .. "): " .. tostring(err))
+            -- (the saved file's report says it too: the addon carries on
+            -- with data that is not fully upgraded until the next login)
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("data step failed", "step " .. step.n .. ": " .. tostring(err)) end
         end
         return ok
     end
@@ -524,7 +743,7 @@ function ns.RunDataUpgrades(db)
         for _, step in ipairs(ns.DATA_UPGRADES) do
             if step.legacy then
                 if not db[step.legacy] then
-                    if not Try(step) then return false end
+                    if not Try(step) then return false, step.n end
                     -- an old file keeps its flags complete, so a retry
                     -- after a failed step never repeats this one
                     if oldFile then db[step.legacy] = true end
@@ -536,7 +755,7 @@ function ns.RunDataUpgrades(db)
     end
     for _, step in ipairs(ns.DATA_UPGRADES) do
         if step.n > have then
-            if not Try(step) then return false end
+            if not Try(step) then return false, step.n end
             have = step.n
             db.dataVersion = have
         end
@@ -627,7 +846,7 @@ function ns.CheckDuplicateLegacyAddOn(canPopup)
         dupWarned = true
         print("|cffffd100Retold|r |cffff6b6b" .. DUP_MSG .. "|r")
     end
-    -- (1.0.4: this file says so; the note itself is the UI's: UI_Note.lua)
+    -- (1.1.0: this file says so; the note itself is the UI's: UI_Note.lua)
     if canPopup and not dupPopped then
         dupPopped = true
         ns.Notify("duplicateAddon", DUP_MSG)
@@ -667,7 +886,7 @@ function ns.EnsureDB()
 
     ns.RunDataUpgrades(db)
 
-    -- (1.0.4: a player's own quickBookAsk and newsLetter are never
+    -- (1.1.0: a player's own quickBookAsk and newsLetter are never
     -- rewritten; the defaults of those two are for new files only)
 
     -- Every login: settings hold a valid value, and nothing is missing

@@ -31,6 +31,7 @@ function ns.FightBegin()
         start = GetTime(), enemies = {}, order = {}, swaps = {}, low = {}, fell = {},
         kills = 0, killNames = {}, fled = 0, coin = 0, saves = {}, cc = {}, cries = {},
         spells = {}, spellOrder = {}, kicks = {}, kickOrder = {}, blows = {}, blowOrder = {},
+        joined = 0,
     }
     C.enemySeen = {}
     if UnitExists("target") then ns.FightSeeUnit("target") end
@@ -142,8 +143,35 @@ function ns.FightSeeUnit(u)
     if not ns.SafeBool(UnitCanAttack("player", u)) then return end
     if UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat(u)) ~= true then return end
     local kind = EnemyKind(u)
-    C.enemySeen[key] = { name = name, kind = kind }
+    local info = { name = name, kind = kind }
+    C.enemySeen[key] = info
     AddEnemy(name, kind)
+    -- 1.1.0: a foe still unhurt that shows up well into a fight came into
+    -- it late (a second pack, a runner's friends, a patrol)
+    local f = C.fight
+    local now = GetTime()
+    if (now - f.start) >= ns.Limit("fightJoinSec") and (ns.HealthPct(u) or 0) >= 95 then
+        info.joined = true
+        f.joined = f.joined + 1
+        if not f.joinAt then
+            f.joinAt = now
+            f.joinAfterFlee = f.fledAt ~= nil and (now - f.fledAt) <= 30
+        end
+    end
+end
+
+-- 1.1.0: who a foe went for when it was first seen fighting (the combat
+-- poller tells it: a party member, or a pet with its owner). Kept for
+-- the fight's first foe and for the first foe that joined late; the
+-- [FIGHT] line tells them only when someone fell in the fight. A first
+-- foe that went for the tank is ordinary tanking and is not told.
+function ns.FightNoteHolder(key, holder, owner, isTank)
+    local f = C.fight
+    local info = key and C.enemySeen and C.enemySeen[key]
+    if not f or not info or info.holder or type(holder) ~= "string" or holder == "" then return end
+    info.holder = holder
+    if f.first == nil and not info.joined then f.first = (not isTank) and { who = holder, owner = owner } or false end
+    if info.joined and not f.joinFirst then f.joinFirst = { who = holder, owner = owner } end
 end
 
 function ns.FightNoteAggro(mobName, fromName, toName)
@@ -315,6 +343,7 @@ function ns.FightFled(npcName)
     if not f then return end
     f.fled = f.fled + 1
     f.fledName = npcName
+    f.fledAt = GetTime()
 end
 
 -- The main foe: the strongest, then the first seen
@@ -434,6 +463,18 @@ function ns.FightFlush()
         local gotAway = not (f.blind or InInstance()) and f.kills < math.max(seen, 1)
         local verb = gotAway and "fled " or "tried to flee "
         table.insert(bits, (f.fledName and (f.fledName .. " ") or "") .. verb .. Times(f.fled))
+    end
+    -- 1.1.0: how a fight that cost someone began and grew (plain facts; in
+    -- character: "they turned first on Zahnia", "more came while they fought")
+    if #f.fell > 0 then
+        local function Who(h) return h.owner and (h.owner .. "'s pet " .. h.who) or h.who end
+        if f.first then table.insert(bits, "first went for " .. Who(f.first)) end
+        if f.joined > 0 then
+            local s = string.format("%d more %s joined after %ds", f.joined, f.joined == 1 and "foe" or "foes", math.floor(f.joinAt - f.start + 0.5))
+            if f.joinAfterFlee then s = s .. ", after one fled" end
+            if f.joinFirst then s = s .. ", going for " .. Who(f.joinFirst) end
+            table.insert(bits, s)
+        end
     end
     for _, s in ipairs(f.swaps) do table.insert(bits, s) end
     if #f.low > 0 then table.insert(bits, table.concat(f.low, ", ") .. " got low") end

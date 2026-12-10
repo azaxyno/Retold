@@ -49,20 +49,12 @@ do
         { key = "versionCheck", label = "Update notices",
           tip = "Sends only Retold's version number to your group and guild (and to a player you share a book with who does not answer), through the game's addon messages, and tells you once when someone has a newer version. Nothing else is ever sent. OFF: nothing is sent or read." },
         { key = "partyBookNote", label = "Party book notes",
-          tip = "When you start recording a book in a group, tells the other Retold copies in your group that a book began (only that, and whether it is a dungeon, a raid or an adventure), through the game's addon messages, and shows you a quiet note when someone in your group starts one. Never chat, and players without Retold see nothing. OFF: nothing is sent or read." },
+          tip = "When you start recording a book in a group, tells the other Retold copies in your group that a tale becomes a book (only that, and whether it is a dungeon or an adventure; never from a raid), through the game's addon messages, and shows you a quiet note when someone in your group starts one. Never chat, and players without Retold see nothing. OFF: nothing is sent or read." },
         { key = "storySharing", label = "Story sharing", names = { OFF = "Off", FRIENDS = "Friends, guild, group", ANYONE = "Anyone" },
-          tip = "Who may offer you a story (a book's menu: Share with a friend). Off: offers are ignored. Friends, guild, group (default): only them. Anyone: any player. You are always asked first (Accept, Decline or Block), and a book carries only its text, party names, classes, races, outfits, boss names and whether it was recorded and edited: never screenshots, chat or notes. Sending a book of yours works whatever this says." },
+          tip = "Who may offer you a story (a book's menu: Share with a friend). Off: offers are ignored. Friends, guild, group: only them. Anyone (default): any player. You are always asked first (Accept, Decline or Block), and a book carries only its text, party names, classes, races, outfits, boss names and whether it was recorded and edited: never screenshots, chat or notes. Sending a book of yours works whatever this says." },
     })
     local btns = CreateFrame("Frame", nil, p)
     btns:SetSize(360, 60)
-    local setupBtn = UI.CreateSleekButton(btns, 120, 24, "Setup Again", "gold")
-    setupBtn.tipTitle = "|cffffd100Setup|r"
-    setupBtn.tipText = "Shows the first-run setup choices again (/retold setup)."
-    setupBtn:SetScript("OnClick", function() UI.OpenSetup(true) end)
-    local firstRunBtn = UI.CreateSleekButton(btns, 150, 24, "Full New-User Setup", "tool")
-    firstRunBtn.tipTitle = "|cffffd100Full New-User Setup|r"
-    firstRunBtn.tipText = "Replays the full first-run welcome from the sealed letter and guide, keeping your stories and recordings (/retold firstrun)."
-    firstRunBtn:SetScript("OnClick", function() ns.ResetFirstRun() UI.OpenSetup(false) end)
     -- 0.7.0: who you blocked from offering you stories
     local blockBtn = UI.CreateSleekButton(btns, 120, 24, "Blocked Sharers", "tool")
     blockBtn.tipTitle = "|cffffd100Blocked sharers|r"
@@ -70,7 +62,11 @@ do
     blockBtn:SetScript("OnClick", function()
         local list = ns.ShareBlockedList()
         if #list == 0 then UI.SetStatus("Nobody is blocked.", "good") return end
-        UI.ShowPrompt("|cffffd100Blocked from offering you stories:|r\n|cfff5e6c8" .. table.concat(list, ", ") .. "|r",
+        local shown = {}
+        for i, n in ipairs(list) do
+            shown[i] = n:find(" ", 1, true) and n or (n .. " (first name only - legacy)")
+        end
+        UI.ShowPrompt("|cffffd100Blocked from offering you stories:|r\n|cfff5e6c8" .. table.concat(shown, ", ") .. "|r",
             "Unblock all", function() ns.ClearShareBlocks() UI.SetStatus("Nobody is blocked now.", "good") end, "Close", nil)
     end)
     local wipeBtn = UI.CreateSleekButton(btns, 120, 24, "Delete All Data", "danger")
@@ -107,7 +103,7 @@ do
         btns:ClearAllPoints()
         btns:SetPoint("TOPLEFT", 0, -y)
         btns:SetWidth(w)
-        btns:SetHeight(UI.FlowRow(btns, { setupBtn, firstRunBtn, blockBtn, wipeBtn }, nil, { width = w, rowH = 24, gap = 6 }))
+        btns:SetHeight(UI.FlowRow(btns, { blockBtn, wipeBtn }, nil, { width = w, rowH = 24, gap = 6 }))
         y = y + btns:GetHeight() + 14
         -- the note fills the rest of the page and scrolls
         noteLabel:ClearAllPoints()
@@ -151,16 +147,17 @@ do
     pageBtn.tipTitle = "|cffffd100What's new page|r"
     pageBtn.tipText = "Opens the page that showed once when this version arrived."
     pageBtn:SetScript("OnClick", function() if UI.ShowNews then UI.ShowNews(true) end end)
-    local guideBtn = UI.CreateSleekButton(btns, 150, 24, "Show the guide again", "gold")
-    guideBtn.tipTitle = "|cffffd100Show the guide again|r"
-    guideBtn.tipText = "Six small notes walk you through the study, with an example book that leaves when the guide ends."
-    guideBtn:SetScript("OnClick", function() if UI.StartGuide then UI.StartGuide(true) end end)
+    local guideBtn = UI.CreateSleekButton(btns, 190, 24, "Show Welcome & Sample Book", "gold")
+    guideBtn.tipTitle = "|cffffd100Show Welcome & Sample Book|r"
+    guideBtn.tipText = "Opens the sample book in your study with its welcome note beside it (/retold welcome). It leaves when you close it."
+    guideBtn:SetScript("OnClick", function() if UI.ShowWelcome then UI.ShowWelcome() end end)
     -- 1.0 (the author): the author's note and the ideas ahead, in a colour that
     -- stands out on the paper (a deep amber ink, never red)
     local devBtn = UI.CreateSleekButton(btns, 190, 24, "|cffa86400Dev note & future updates|r", "gold")
     devBtn.tipTitle = "|cffffd100Dev note & future updates|r"
     devBtn.tipText = "Why Retold exists, the ideas planned next, and where to send yours."
     devBtn:SetScript("OnClick", function() if UI.ShowDevNote then UI.ShowDevNote() end end)
+    devBtn:SetShown(ns.DEV_NOTE_ON == true)
     O.aboutBtns = { page = pageBtn, guide = guideBtn, dev = devBtn }
     O.refresh.ABOUT = function()
         local v = tostring(ns.VERSION or "?")
@@ -177,6 +174,6 @@ do
         btns:ClearAllPoints()
         btns:SetPoint("TOPLEFT", 0, -(44 + h + 14))
         btns:SetWidth(w)
-        btns:SetHeight(UI.FlowRow(btns, { devBtn, pageBtn, guideBtn, reportBtn, linkBtn }, nil, { width = w, rowH = 24, gap = 6 }))
+        btns:SetHeight(UI.FlowRow(btns, (ns.DEV_NOTE_ON == true) and { devBtn, pageBtn, guideBtn, reportBtn, linkBtn } or { pageBtn, guideBtn, reportBtn, linkBtn }, nil, { width = w, rowH = 24, gap = 6 }))
     end
 end

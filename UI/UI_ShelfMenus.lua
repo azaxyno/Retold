@@ -33,7 +33,7 @@ function S.Find(text)
         local place = (info.instance ~= "" and info.instance) or info.zone or ""
         table.insert(items, { text = "|cfff5e6c8" .. Cut(ns.StripColors(info.name or info.title or ""), 30) .. "|r" ..
             (place ~= "" and ("  |cff8f9ba8" .. Cut(place, 16) .. "|r") or ""),
-            fn = function() UI.OpenStoryBook(st.id) end })
+            fn = function() UI.OpenChronicle(st.id) end })
     end
     UI.OpenMenu(S.sortBtn, items, { width = 300 })
 end

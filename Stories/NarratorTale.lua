@@ -1,4 +1,4 @@
--- Retold - NarratorTale.lua (0.8.3; 1.0.4: the walk, split by job)
+-- Retold - NarratorTale.lua (0.8.3; 1.1.0: the walk, split by job)
 -- The built-in writer lays out the tale of a run. From the reading of
 -- NarratorMoments.lua and the story plan of NarratorPlan.lua it puts
 -- everything worth telling in the order it happened and walks it, one
@@ -30,7 +30,7 @@ function Tale.Item(name)
     return "[item: " .. name .. " = " .. name .. "]"
 end
 
--- 1.0.4: what a sentence is to the page that tells the run short (Page
+-- 1.1.0: what a sentence is to the page that tells the run short (Page
 -- 1, NarratorScenes.lua). A sentence with no mark is the heart of its
 -- paragraph; FOLLOWS leans on the sentence before it (it is never told
 -- without it); MINOR stands alone and is the first to go. The marks
@@ -39,14 +39,28 @@ end
 -- together (Narrator.lua), so Page 1 takes the book's own sentences
 -- whole, never cut by guessing at full stops.
 Tale.FOLLOWS, Tale.MINOR, Tale.CUT = "\2", "\3", "\4"
-function Tale.Unmark(s) return (tostring(s or ""):gsub("[\2\3\4]", "")) end
+-- (phase 3 wrap-up) Tale.FILL: a sentence of the run's mechanics (a
+-- routine boss in a row, a bridge to the next room, who someone is, a
+-- find, an errand in a delve). The book keeps it; Page 1 lets it go first.
+Tale.FILL = "\7"
+-- (seconds: a friend down to the same foes this soon after another's fall
+-- is the same trouble going on, "fall.too")
+Tale.FALL_TOO = 300
+-- (9 Dec) Tale.ECHO: inside one glued sentence, before a word or two
+-- another voice only added (NarratorRealize.lua Glue); Page 1 may let
+-- that part go by itself.
+Tale.ECHO = "\14"
+function Tale.Unmark(s) return (tostring(s or ""):gsub("[\2\3\4\7\14]", "")) end
 
 -- 1.0: a quest's thing inside a sentence: "the sea turtle remains",
 -- "crawler legs" (a name of someone's own keeps its capitals:
 -- "Tharnariun's Hope", "the Book of Ur"); it/them to match
 function Tale.Thing(W, name, n)
     name = Bare(name)
-    if not (name:find("'s") or name:find(" of %u")) then name = name:lower() end
+    -- (1.1.0: one thing keeps the capitals the game gives it, "the
+    -- Lorgalis Manuscript": a name in it stays a name. Many of a kind
+    -- are common things, "wolf pelts")
+    if (n or 1) > 1 and not (name:find("'s") or name:find(" of %u")) then name = name:lower() end
     if (n or 1) > 1 then
         local many = W.Plural(name)
         return many, "them"
@@ -71,7 +85,7 @@ Tale.Foes = Foes
 -- What an NPC said, fit to print: a sentence or two, no stage directions
 function Tale.NpcWords(text, max)
     text = Trim(ns.StripColors and ns.StripColors(tostring(text or "")) or tostring(text or ""))
-    if text == "" or text:find("[<>|%[%]]") or S.HasSwear(text) then return nil end
+    if text == "" or text:find("[<>|%[%]]") then return nil end
     local out = ""
     for sentence in text:gmatch("[^%.!%?]+[%.!%?]+") do
         local try = out == "" and Trim(sentence) or (out .. " " .. Trim(sentence))
@@ -194,9 +208,9 @@ local function NewWalk(read, pen, plan)
             local key = (n == 0 and (p.night and not st.nightSaid) and "place.night") or (n == 0 and "place.new") or (n == 1 and "place.back") or nil
             if p.night and n == 0 then st.nightSaid = true end
             cur.place = n == 0 and p.place or nil
-            if key then w.Put(pen.Raw(key, { place = pen.Place(p.place), who = pen.Name(you) })) end
+            if key then w.Put(pen.Raw(key, { place = pen.Place(p.place), who = pen.Name(you) }), Tale.FILL) end
             -- (phase 4: what a new land looks like, once; Banks/Bank_Atmosphere.lua)
-            if n == 0 and w.world then
+            if n == 0 and w.world and not (plan and plan.note) then
                 local air = ns.NARRATOR_BANKS.atmosphere.Line(pen, p.place, true, p.night and "night" or "day", true)
                 if air then w.Put(air, Tale.MINOR) end
             end
@@ -204,13 +218,13 @@ local function NewWalk(read, pen, plan)
         if kind == "boss" or kind == "talk" or kind == "fall" or kind == "misc" or kind == "errand" then w.ActBridge(t) end
         return cur
     end
-    -- 1.0.4: an act of the plan that begins in a new room of the place
+    -- 1.1.0: an act of the plan that begins in a new room of the place
     -- names it once, in the first paragraph told there
     function w.ActBridge(t)
         local act = plan and plan.ActAt and plan.ActAt(t)
         if act and act.place and not st.actTold[act] and w.cur then
             st.actTold[act] = true
-            w.Put(pen.Raw("act.place", { place = pen.Place(act.place) }))
+            w.Put(pen.Raw("act.place", { place = pen.Place(act.place) }), Tale.FILL)
             w.cur.place = w.cur.place or act.place
         end
     end
@@ -318,6 +332,7 @@ local function Gather(w)
     end
     local saved, taken, spoils = nil, {}, {}
     local bestItem, bestSeen = ns.narrator.BestItem and ns.narrator.BestItem(read.adv), false
+    w.bestItem = bestItem
     for i, e in ipairs(events) do
         local k = e.kind
         if k == "bosskill" or k == "engage" or k == "reset" or k == "level" or k == "note" or k == "highlight" or k == "shot" then
@@ -405,6 +420,8 @@ local function Gather(w)
     end
     for _, s in ipairs(Road.Strangers(read)) do Add(s.t, "stranger", s) end
     for _, f in ipairs(Road.Fights(read)) do Add(f.t, "roadfight", f) end
+    -- 1.1.0: an exchange of emotes and the shouts it drew, one beat
+    for _, b in ipairs(Tale.EmoteBeats and Tale.EmoteBeats(w) or {}) do Add(b.t, "emotebeat", b) end
     -- 1.0 (the author, the Hall of Thanes run): a dungeon's run that began outside
     -- with the party opens on the gathering, the ones who joined one by
     -- one, until they went in; the way home after the last fight closes it
@@ -420,7 +437,7 @@ local function Gather(w)
         end
         Add(gather.t, "enter", gather)
     end
-    -- 1.0.4: what the story plan adds (NarratorPlan.lua): hard words
+    -- 1.1.0: what the story plan adds (NarratorPlan.lua): hard words
     -- between friends as a beat of their own; on the open road the
     -- fighting of each place (a party's, or a thin day alone: three legs
     -- at most, the ones with the most fights) and the parting at the end
@@ -428,6 +445,9 @@ local function Gather(w)
         for _, m in ipairs(plan.beats or {}) do Add(m.ref.t, "exchange", m) end
         -- (phase 4: other talk, one plain sentence each)
         for _, ex in ipairs(plan.asides or {}) do Add(ex.t, "aside", ex) end
+        -- (1.1.0: what one voice kept doing, and the player's way back after a wipe)
+        for _, th in ipairs(plan.voices or {}) do Add(th.t, "voice", th) end
+        if plan.wayBack then Add(plan.wayBack.t, "wayback", plan.wayBack) end
         -- (what a friend did while away, at the time they came back: NarratorMeanwhile.lua)
         for _, sp in ipairs(plan.meanwhile or {}) do Add(sp.to, "meanwhile", sp) end
         local body = 0
@@ -507,7 +527,7 @@ local function JoinAlone(blocks)
         local toBoss = nx and nx.kind == "boss" and nx.t - b.last <= 300
             and ((b.kind == "talk" and #b.s <= 2 and #b.gems == 0 and not nx.yell)
                 or (b.kind == "boss" and #b.s == 1 and #nx.s <= 2 and ((not b.yell and not nx.yell) or nx.foe == b.foe)))
-        -- (1.0.4: what came right after a boss fell belongs to that boss,
+        -- (1.1.0: what came right after a boss fell belongs to that boss,
         -- not to the next one: "... fell. Its head went along with ...")
         local afterKill = alone and pv and pv.kind == "boss" and pv.killed and (b.kind == "errand" or b.kind == "misc")
             and b.t - pv.last >= 0 and b.t - pv.last <= 60
@@ -565,6 +585,26 @@ local function Ribbons(blocks, events)
     end
 end
 
+-- 1.1.0: have the strangers of a dungeon party gone their own ways by
+-- the moment t (two or more left after the last lord fell)? The walk
+-- tells it before the lone words of one who had left (WALK.say), the
+-- ending otherwise; it is told once (w.st.partedTold).
+function Tale.Parted(w, t)
+    if w.world or w.solo then return false end
+    local lastKillT
+    for _, k in ipairs(w.H.kills or {}) do lastKillT = math.max(lastKillT or 0, tonumber(k.t) or 0) end
+    if not lastKillT then return false end
+    local isComp = {}
+    for _, f in ipairs(w.pen.folk and w.pen.folk.list or {}) do
+        if f.comp or f.runs + f.roads > 0 then isComp[f.name] = true end
+    end
+    local gone = 0
+    for _, e in ipairs(w.events) do
+        if e.kind == "party" and not e.joined and e.who and e.t >= lastKillT and (not t or e.t <= t) and not isComp[w.P.Full(e.who)] then gone = gone + 1 end
+    end
+    return gone >= 2
+end
+
 -- =========================================================
 -- The ending: the farewell and a look back
 -- =========================================================
@@ -586,7 +626,7 @@ local function Ending(w)
     end
     -- 1.0 (the author): a real ending for a dungeon: the strangers going their
     -- ways, the friends still together, what it cost, the place left quiet
-    -- 1.0.4: its last word follows the plan's spine: a delve that was not
+    -- 1.1.0: its last word follows the plan's spine: a delve that was not
     -- finished never ends as if it were
     local plan = w.plan
     local unfinished = plan and plan.archetype == "unfinished_delve"
@@ -607,10 +647,12 @@ local function Ending(w)
         end
         local comp = #comps == 1 and not compGone and comps[1] or nil
         local place = W.Place(w.placeName)
-        if gone >= 2 and wayOut then w.Put(pen.Raw("end.strangersGo"), Tale.MINOR) end
+        if gone >= 2 and wayOut and not w.st.partedTold then w.Put(pen.Raw("end.strangersGo"), Tale.MINOR) end
         if comp and gone >= 2 and wayOut then w.Put(pen.Raw("end.stayed", { comp = pen.Name(comp), you = pen.Name(you) }), Tale.MINOR) end
         if unfinished then
-            w.Put(plan.unbeaten and pen.Raw("end.unbeaten", { foe = pen.Boss(plan.unbeaten) }) or pen.Raw("end.unfinished", { place = place }))
+            -- (phase 6: a foe just told as still standing is not said to stand again)
+            local said = plan.unbeaten and w.st.resetTold == plan.unbeaten
+            w.Put((plan.unbeaten and not said) and pen.Raw("end.unbeaten", { foe = pen.Boss(plan.unbeaten) }) or pen.Raw("end.unfinished", { place = place }))
         else
             local hard = #H.wipes > 0 or (plan and plan.archetype == "gritty_comeback")
             -- (nobody is said to have come through unharmed when a friend fell while away)

@@ -14,12 +14,14 @@ local ADDON_NAME, ns = ...
 --   ns.AwayOpen(example)   opens now (example: "Test", until a key or a click)
 --   ns.AwayClose(why)      closes; never a yes to anything
 --   ns.AwayIsOpen()
---   ns.AwayMayOpen()       true, or false and why not
---   ns.AwayGuard(fn)       another reason not to open: fn(example) returns a word or nil
+--   (when it may open: ns.QuietMay("away", trigger) in Core/Quiet.lua;
+--   another reason not to: ns.QuietGuard(fn), the context word is "away"
+--   and the trigger "example" for the look the player asked for)
 --   ns.AwayLines(story)    the story's sentences, in order, for the words in the air
 -- Tells: "away" ("open", { story, lines, example }) and ("close", why).
 -- =========================================================
 local WAIT = 120            -- seconds away before the study opens
+local RETRY = 15           -- seconds between tries while something is in the way
 local LONGEST = 20 * 60     -- it closes by itself after this
 local EXAMPLE_SECS = 5
 ns.AWAY_WAIT, ns.AWAY_EXAMPLE_SECS = WAIT, EXAMPLE_SECS
@@ -34,25 +36,23 @@ end
 -- ---------------------------------------------------------
 -- When it never opens. Each guard returns a word (why not) or nil.
 -- ---------------------------------------------------------
-local guards = {}
-function ns.AwayGuard(fn) table.insert(guards, fn) end
+-- (1.1.0: the list itself is ns.QuietGuard in Core/Quiet.lua, shared with
+-- every feature that shows something by itself; a fight, being dead and
+-- a loading screen are there. These are this feature's own.)
+local function Mine(fn)
+    ns.QuietGuard(function(context, trigger)
+        if context == "away" then return fn(trigger == "example") end
+    end)
+end
 
-ns.AwayGuard(function()
-    if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and ns.SafeBool(UnitAffectingCombat("player"))) then
-        return "combat"
-    end
-end)
-ns.AwayGuard(function()
+Mine(function()
     local _, inside = ns.InstanceKind()
     if inside then return "instance" end
 end)
-ns.AwayGuard(function()
+Mine(function()
     if UnitOnTaxi and ns.SafeBool(UnitOnTaxi("player")) then return "flight" end
 end)
-ns.AwayGuard(function()
-    if UnitIsDeadOrGhost and ns.SafeBool(UnitIsDeadOrGhost("player")) then return "dead" end
-end)
-ns.AwayGuard(function()
+Mine(function()
     -- waiting for a dungeon group or a battleground
     if GetLFGMode then
         for category = 1, 6 do
@@ -68,7 +68,7 @@ ns.AwayGuard(function()
         end
     end
 end)
-ns.AwayGuard(function()
+Mine(function()
     -- another addon already has a screen for this
     local E = type(ElvUI) == "table" and ElvUI[1]
     if type(E) == "table" and type(E.db) == "table" and type(E.db.general) == "table" and E.db.general.afk then
@@ -76,12 +76,8 @@ ns.AwayGuard(function()
     end
 end)
 
-function ns.AwayMayOpen(example)
-    for _, fn in ipairs(guards) do
-        local ok, why = pcall(fn, example)
-        if ok and why then return false, why end
-    end
-    return true
+local function MayOpen(example)
+    return ns.QuietMay("away", example and "example" or nil)
 end
 
 -- ---------------------------------------------------------
@@ -277,7 +273,7 @@ end
 
 function ns.AwayOpen(example)
     if A.open then return false end
-    local ok, why = ns.AwayMayOpen(example)
+    local ok, why = MayOpen(example)
     if not ok then
         ns.Debug("info", "away reading stays shut: " .. tostring(why))
         return false, why
@@ -308,11 +304,31 @@ local function Flag()
         if A.open and not A.example then ns.AwayClose("back") end
         return
     end
-    if not ns.Get("awayReading") then return end
+    if not ns.Get("awayReading") then
+        ns.Debug("info", "away reading: you went away but the switch is off (awayReading=" .. tostring(ns.Get("awayReading")) .. ")")
+        return
+    end
     local token = A.token
-    After(WAIT, function()
-        if A.away and A.token == token and ns.Get("awayReading") then ns.AwayOpen() end
-    end)
+    -- A reason not to open (a fight, a loading screen, a window of ours
+    -- left open) only delays it: it asks again every RETRY seconds for as
+    -- long as you stay away, and the debug log names the reason.
+    local function Try()
+        if not (A.away and A.token == token) or A.open then return end
+        if not ns.Get("awayReading") then
+            ns.Debug("info", "away reading: switch turned off while away")
+            return
+        end
+        local ok, why = ns.AwayOpen()
+        if not ok and why then
+            if why ~= A.lastWhy then
+                ns.Debug("info", "away reading waits: " .. tostring(why))
+                A.lastWhy = why
+            end
+            After(RETRY, Try)
+        end
+    end
+    A.lastWhy = nil
+    After(WAIT, Try)
 end
 ns.On("PLAYER_FLAGS_CHANGED", function(_, unit)
     if unit == nil or unit == "player" then Flag() end
@@ -324,7 +340,7 @@ ns.On({ "PLAYER_REGEN_DISABLED", "READY_CHECK", "LFG_PROPOSAL_SHOW", "LFG_ROLE_C
     "PLAYER_ENTERING_WORLD", "UPDATE_BATTLEFIELD_STATUS" },
     function(event)
         if not A.open then return end
-        if event == "UPDATE_BATTLEFIELD_STATUS" and ns.AwayMayOpen() then return end
+        if event == "UPDATE_BATTLEFIELD_STATUS" and MayOpen() then return end
         ns.AwayClose("needed: " .. event)
     end)
 

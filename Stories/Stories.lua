@@ -28,7 +28,12 @@ local STORY_META = { "code", "title", "zone", "instanceName", "kind", "startDate
     -- 0.6.4: the story scene (dungeon art)
     "ejInstance",
     -- 0.7.0: your look on the run (for shared books)
-    "look" }
+    "look",
+    -- 1.1.0: a raid night's facts (Dev/RAID_CONTRACT.md)
+    "isRaid", "raidSize", "legacyRaid", "companyCount", "companyQuotes", "bosses", "totalBosses", "raidBosses", "breaks",
+    "innerAttendance", "lockout", "setMilestones", "lootHighlight", "pendingMilestones",
+    -- 1.1.0: a set made whole on the run, yours or a friend's (Recording/SetGrind.lua)
+    "setGrindEnd", "friendSets" }
 
 local function DeepCopy(v, depth)
     if type(v) ~= "table" then return v end
@@ -179,6 +184,45 @@ function ns.SetAdventureStory(advId, rawStoryText)
     return true, st.id
 end
 
+-- 1.1.0: the book of a season of the same road (Features/Repeats/
+-- Seasons.lua): one book over many quiet runs, so it is tied to none of
+-- them (each run keeps its own Make the book). `meta` holds the facts a
+-- book keeps at its top level: owner, char, kind, zone, instanceName,
+-- instanceID, ejInstance, participants, startTime, endTime, startDate,
+-- wipes, deaths, look, gear. Written again with each new entry; a title
+-- the player changed by hand stays. Returns ok, storyId.
+local SEASON_META = { "char", "kind", "zone", "instanceName", "instanceID", "ejInstance", "participants",
+    "startTime", "endTime", "startDate", "endDate", "wipes", "deaths", "look", "gear" }
+function ns.SetSeasonStory(seasonId, rawStoryText, meta)
+    ns.EnsureDB()
+    if not seasonId or type(rawStoryText) ~= "string" or rawStoryText == "" then return false end
+    local st
+    for _, s in ipairs(Stories()) do
+        if type(s) == "table" and s.seasonId == seasonId then st = s break end
+    end
+    if not st then
+        st = { id = NewStoryId(), seasonId = seasonId }
+        table.insert(Stories(), 1, st)
+    end
+    meta = type(meta) == "table" and meta or {}
+    for _, k in ipairs(SEASON_META) do st[k] = DeepCopy(meta[k]) end
+    st.owner = meta.owner or meta.char or st.owner
+    -- a telling the player put in (SetStoryText clears `quick`) stays: only
+    -- the facts above follow the road
+    if st.quick ~= true and (st.story or "") ~= "" then return true, st.id end
+    st.title = meta.title or st.title
+    local cleaned = ns.CleanStoryHeader(ns.NormalizeStoryText(rawStoryText))
+    local ok, colored = pcall(ns.AutoColorStory, cleaned, st)
+    if ok and type(colored) == "string" then cleaned = colored; st.autoColored = ns.AUTOCOLOR_VERSION end
+    st.story = cleaned
+    st.quick = true
+    st.taleRead, st.taleTold = nil, nil
+    st.importedAt = st.importedAt or time()
+    st.importedWith = ns.VERSION
+    ApplyBook(st, cleaned)
+    return true, st.id
+end
+
 -- =========================================================
 -- Run ID in the story (0.6.3): the AI ends the story with "Run ID: X".
 -- Import links the story by it; the line itself is not kept in the text.
@@ -294,7 +338,8 @@ function ns.RelinkStories()
             local wantTitle = book and not book.title and not (book.edited or {}).title
             -- (a friend's book is theirs: never tied to a run of yours that
             -- began the same minute)
-            local wantRun = not st.runId and not st.shared and not st.example
+            -- (1.1.0: a season's book stands on many runs, never one)
+            local wantRun = not st.runId and not st.shared and not st.example and not st.seasonId
             -- (1.0: a book that needs neither is not read again at every
             -- login; with a few hundred books that was most of the login)
             local meta = {}
@@ -337,6 +382,9 @@ function ns.SetStoryText(storyId, rawStoryText)
     if ok and type(colored) == "string" then cleaned = colored; st.autoColored = ns.AUTOCOLOR_VERSION end
     st.story = cleaned
     st.importedAt = time()
+    -- (1.1.0: a season's book told by hand or by an AI is the player's
+    -- now; the next repeat of the road no longer writes it over)
+    if st.seasonId then st.quick = nil end
     ApplyBook(st, cleaned)
     return true, st.id
 end
@@ -372,6 +420,9 @@ function ns.DeleteStory(storyId)
             -- (1.0.1, the author: a deleted gift stayed on the shelf until the
             -- window was opened again: the shelves hear of it at once)
             ns.Notify("shelfChanged", shelf)
+            -- the run that told it no longer has a book: the Journal's
+            -- rows (Read / Create) are read again from the data
+            ns.Notify("runChanged")
             return true
         end
     end

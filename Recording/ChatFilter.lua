@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- Chat that is not a person's (moved out of Runs.lua in 1.0.4): lines
+-- Chat that is not a person's (moved out of Runs.lua in 1.1.0): lines
 -- other addons post, and out-of-character talk. Never recorded.
 -- =========================================================
 
@@ -23,7 +23,7 @@ ns.ADDON_CHAT = {
 -- 1.1: patterns about how a raw chat message starts (!/? bot commands,
 -- [Tag] prefixes). Kept apart from ADDON_CHAT: that list also reads whole
 -- timeline lines (the Full Log), and every one of those starts with "[".
--- 1.0.4: only the shape of a bot command ("!loot", "!invite Name"): a
+-- 1.1.0: only the shape of a bot command ("!loot", "!invite Name"): a
 -- player's "!!! RUN" or "?" is talk
 ns.ADDON_CHAT_START = { "^%s*![%a][%w_]*%s*$", "^%s*![%a][%w_]*%s+%S+%s*%S*%s*$" }
 function ns.IsAddonChatMessage(msg)

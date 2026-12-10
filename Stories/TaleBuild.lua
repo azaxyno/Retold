@@ -10,7 +10,7 @@ local ADDON_NAME, ns = ...
 --  * The prose: the AI's own short tale when its book has one (the
 --    template asks for a "Short tale:" block, taken out of the book on
 --    import into st.taleScenes); the built-in writer's own scenes, laid
---    out from its story plan when it wrote the book (1.0.4); else each
+--    out from its story plan when it wrote the book (1.1.0); else each
 --    chapter of the book, cut to its strongest sentences. A run with an
 --    AI book always tells the AI's version (the author 5 Dec): one book per
 --    run, so the tale follows it.
@@ -18,7 +18,7 @@ local ADDON_NAME, ns = ...
 --    tale is built when it is opened, so a later wording change improves
 --    old tales too.
 --
--- 1.0.4: split by job. This file holds the shared words (time, counts,
+-- 1.1.0: split by job. This file holds the shared words (time, counts,
 -- names), the party, the linked words and their cards, and ns.BuildTale;
 -- TaleScenes.lua the prose of the left page, TaleReckoning.lua the
 -- reckoning and the line under the title, TaleSpoils.lua the finds.
@@ -46,6 +46,19 @@ function Tale.When(stamp)
     local part = (h >= 5 and h < 12 and "the morning") or (h >= 12 and h < 17 and "the day")
         or (h >= 17 and h < 20 and "the evening") or "the night"
     return part .. " of the " .. Nth(d) .. " of " .. (MONTHS[mo] or "")
+end
+-- (10 Dec, the approved spread) the line at the head of Page 1 for a
+-- dungeon: "Blackfathom Deeps - Night of Dec 8th" (the page draws it in capitals)
+local PARTS = { { 5, 12, "Morning" }, { 12, 17, "Day" }, { 17, 20, "Evening" } }
+function Tale.Kicker(st)
+    local inst = Trim(ns.StripColors(tostring(st.instanceName or "")))
+    local place = inst ~= "" and inst or Tale.Place(st.zone, st.instanceName)
+    local _, mo, d, h = tostring(st.startDate or ""):match("^(%d+)%-(%d+)%-(%d+)%s+(%d+)")
+    if not mo then return place end
+    h, mo, d = tonumber(h), tonumber(mo), tonumber(d)
+    local part = "Night"
+    for _, p in ipairs(PARTS) do if h >= p[1] and h < p[2] then part = p[3] end end
+    return place .. " - " .. part .. " of " .. (MONTHS[mo] or ""):sub(1, 3) .. " " .. Nth(d)
 end
 function Tale.Hour(stamp)
     local h = tonumber(tostring(stamp or ""):match("%s(%d+):%d+"))
@@ -90,21 +103,13 @@ Tale.Cap = Cap
 -- ---------------------------------------------------------
 local function First(name) return (ns.StripRealm(tostring(name or "")):match("^(%S+)")) or "" end
 Tale.First = First
--- A boss by its short name: the titles go first ("Commander Springvale" is
--- Springvale, never "Commander"), then the first word that is left
-local BOSS_TITLES = { the = true, commander = true, captain = true, baron = true, lord = true, lady = true,
-    archmage = true, high = true, general = true, ["mr."] = true, ["mrs."] = true, sir = true, king = true,
-    queen = true, prince = true, princess = true, overlord = true, warlord = true, marshal = true, grand = true,
-    lieutenant = true, sergeant = true, count = true, countess = true, duke = true, doctor = true, dr = true,
-    ["dr."] = true, elder = true, chieftain = true, chief = true, magister = true, master = true, sage = true }
-local function BossFirst(name)
-    local words = {}
-    for w in ns.StripRealm(tostring(name or "")):gmatch("%S+") do words[#words + 1] = w end
-    local i = 1
-    while i < #words and BOSS_TITLES[words[i]:lower()] do i = i + 1 end
-    return words[i] or ""
+-- A boss or any other figure of the place as the pages show it: always the
+-- whole name ("Old Serra'kis", never "Old"; "Ghamoo-ra", never "Ghamoo").
+-- No realm is cut off: that is for players' names only.
+local function BossName(name)
+    return (tostring(ns.SafeStr(name) or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " "))
 end
-Tale.BossFirst = BossFirst
+Tale.BossName = BossName
 -- 1.0.1 (mockup v5): class colours made darker inks, to read on parchment
 Tale.CLASS_INK = { WARRIOR = "9a7240", MAGE = "3a8fb0", HUNTER = "6f8f2a", SHAMAN = "0060c0", PALADIN = "c0507a",
     PRIEST = "6e6a60", ROGUE = "9a8a10", WARLOCK = "6a4ab0", DRUID = "c06010", DEATHKNIGHT = "a0303a",
@@ -125,7 +130,7 @@ function Tale.Party(st)
     for _, p in ipairs(type(st.participants) == "table" and st.participants or {}) do
         if type(p) == "table" and p.name and not seen[p.name] then
             seen[p.name] = true
-            list[#list + 1] = { name = p.name, class = p.class, first = First(p.name), colored = Colored(p), ink = Tale.ClassInk(p.class) }
+            list[#list + 1] = { name = p.name, class = p.class, role = p.role, first = First(p.name), colored = Colored(p), ink = Tale.ClassInk(p.class) }
         end
     end
     return list
@@ -136,7 +141,11 @@ end
 function Tale.QuoteOf(text)
     for q in tostring(text or ""):gmatch('"([^"]+)"') do
         local plain = Trim(ns.StripColors(q))
-        if #plain >= 4 and #plain <= 70 and not q:find("|c", 1, true) then return plain end
+        -- (the two-page overhaul: a line the game's fonts cannot draw, in
+        -- another script, stays in the prose but is no slip on the map:
+        -- it drew as an empty white slip)
+        local letters = select(2, plain:gsub("[%a%d]", ""))
+        if #plain >= 4 and #plain <= 70 and letters >= 3 and not plain:find("[\128-\255]") and not q:find("|c", 1, true) then return plain end
     end
     return nil
 end
@@ -232,7 +241,7 @@ function Tale.Cards(st, party, spoils, rest)
     return cards, words
 end
 
--- 1.0.4: what was really said behind a built-in scene's words
+-- 1.1.0: what was really said behind a built-in scene's words
 -- (scene.talk, NarratorCards.lua): a card of the exchange's own lines,
 -- opened from the quote or the narrator's words for it. Linked before
 -- the names, so a name inside a quote stays part of the quote.
@@ -240,7 +249,23 @@ Tale.TALK_TITLE = { chant = "What was said", quote = "What was said", words = "T
 function Tale.TalkCards(scenes, cards, party)
     local ink = {}
     for _, p in ipairs(party or {}) do ink[p.first] = p.colored and Tale.ClassInk(p.class) or nil end
+    local function Inked(who) return who and ink[who] and ("|cff" .. ink[who] .. who .. "|r") or who end
     for si, sc in ipairs(scenes) do
+        -- (10 Dec) a scene's Dialogue Beat (TaleScenes.lua, Tale.LiftTalk):
+        -- its lines ready to draw, and every line of it behind "+N lines"
+        local beat = type(sc.beat) == "table" and sc.beat or nil
+        if beat then
+            local all = {}
+            for _, l in ipairs(beat.all or {}) do
+                if type(l) == "table" and type(l.text) == "string" then all[#all + 1] = { who = Inked(l.who), text = l.text } end
+            end
+            beat.say = {}
+            for _, l in ipairs(beat.lines or {}) do
+                beat.say[#beat.say + 1] = (l.who and (Inked(l.who) .. ": ") or "") .. l.text
+            end
+            beat.key = "b_" .. si
+            cards[beat.key] = { t = Tale.TALK_TITLE[beat.kind] or Tale.TALK_TITLE.quote, all = all, kind = "talk" }
+        end
         for k, tk in ipairs(type(sc.talk) == "table" and sc.talk or {}) do
             local key = "t_" .. si .. "_" .. k
             local all = {}
@@ -270,7 +295,8 @@ function Tale.LinkScenes(scenes, cards, words)
             local before = text
             text = LinkFirst(text, w.word, w.key, w.hex)
             local c = cards[w.key]
-            if text ~= before and c.kind ~= "person" and #pins < 2 then
+            -- (a pin with no title is no pin: never an empty slip on the map)
+            if text ~= before and c.kind ~= "person" and #pins < 2 and Trim(ns.StripColors(c.t or "")) ~= "" then
                 pins[#pins + 1] = { t = c.t, b = c.f[1], mark = MARK[c.kind], key = w.key }
             end
         end
@@ -334,6 +360,55 @@ function Tale.Place(zone, instanceName)
     return #out > 0 and table.concat(out, " - ") or instanceName
 end
 
+-- Who said a line, from the run's events (nil when nobody there said it)
+function Tale.SpeakerOf(ev, text)
+    local want = Trim(ns.StripColors(tostring(text or ""))):lower()
+    if want == "" then return nil end
+    for _, e in ipairs(ev or {}) do
+        if e.kind == "chat" and e.who and e.text then
+            local said = Trim(ns.StripColors(tostring(e.text))):lower()
+            if said == want or (#want >= 12 and said:find(want, 1, true)) then return First(e.who) end
+        end
+    end
+    return nil
+end
+
+-- How long the run was, in seconds (its saved length, or its last moment)
+function Tale.RunSecs(st, ev)
+    local d = tonumber(type(st) == "table" and st.duration) or 0
+    for _, e in ipairs(ev or {}) do d = math.max(d, tonumber(e.t) or 0) end
+    return d > 0 and d or nil
+end
+
+-- The lines of a book's run, read once (TaleReckoning, TaleRibbon and the
+-- rows under the mouse all ask): the narrator's events, or nil when the
+-- recording is not kept. The last reading is remembered while the run's
+-- log has not grown.
+local evOf = { run = nil, n = -1, list = nil }
+function Tale.Events(st)
+    local run = type(st) == "table" and ns.StoryRun and ns.StoryRun(st) or nil
+    local R = ns.narrator
+    if not (run and R and R.Events) then return nil end
+    local n = #(type(run.fullTimeline) == "table" and run.fullTimeline or {})
+    if evOf.run == run and evOf.n == n then return evOf.list end
+    local ok, list = pcall(R.Events, run)
+    evOf.run, evOf.n, evOf.list = run, n, ok and type(list) == "table" and list or nil
+    return evOf.list
+end
+
+-- The same for what the run's talk was understood to be (the voices and
+-- the kept words both ask; on a long night it is the dearest reading)
+local readOf = { run = nil, n = -1, read = nil }
+function Tale.RunRead(run)
+    local M = ns.narratorMoments
+    if not (type(run) == "table" and M and M.Read) then return nil end
+    local n = #(type(run.fullTimeline) == "table" and run.fullTimeline or {})
+    if readOf.run == run and readOf.n == n then return readOf.read end
+    local ok, read = pcall(M.Read, run)
+    readOf.run, readOf.n, readOf.read = run, n, ok and type(read) == "table" and read or nil
+    return readOf.read
+end
+
 -- Everything the two pages say
 function ns.BuildTale(st)
     if type(st) ~= "table" or (st.story or "") == "" then return nil end
@@ -341,7 +416,10 @@ function ns.BuildTale(st)
     local show = Tale.Showcase(st)
     local scenes, from
     local spoils, more, rest = Tale.Spoils(st, 4)
+    -- (1.1.0: a set piece says how far its set has come; TaleSets.lua)
+    if Tale.SetSpoils then spoils, more = Tale.SetSpoils(st, spoils, more, rest) end
     local cards
+    local tier, head, lower
     if show then
         from, cards = "showcase", {}
         for k, c in pairs(type(show.cards) == "table" and show.cards or {}) do cards[k] = c end
@@ -367,7 +445,14 @@ function ns.BuildTale(st)
             scenes[i] = copy
         end
     else
-        scenes, from = Tale.Scenes(st)
+        if st.example and Tale.ExampleScenes then
+            scenes, from = Tale.ExampleScenes(st, party), "example"
+        else
+            scenes, from = Tale.Scenes(st)
+        end
+        -- (phase 5: what stands under the reckoning, read from the scenes
+        -- before their words are linked)
+        tier, head, lower = Tale.Page2(st, spoils, scenes, party)
         for _, sc in ipairs(scenes) do
             local q = Tale.QuoteOf(sc.text)
             if q then sc.quote = { text = q } end
@@ -377,13 +462,64 @@ function ns.BuildTale(st)
         Tale.TalkCards(scenes, cards, party)
         Tale.LinkScenes(scenes, cards, words)
     end
+    if not tier then tier, head, lower = Tale.Page2(st, spoils, scenes, party) end
     local info = ns.GetBookInfo and ns.GetBookInfo(st) or {}
     local place = Tale.Place(st.zone, st.instanceName)
     local when = Tale.When(st.startDate)
-    return {
+    -- (1.1.0, the two-page overhaul: plain facts for the pages to draw
+    -- from, TaleRibbon.lua; nothing of it is saved)
+    -- (the welcome's example has no log to read: its ledger is made up whole)
+    local ev = st.example and {} or Tale.Events(st)
+    local falls = Tale.Falls(st, ev)
+    Tale.QuillTally(party, ev)
+    -- (1.1.0 polish) what each fight was and what backs each of the
+    -- company's lines, read once for the stamps, the bars and the hovers
+    local fights = Tale.FightFacts(st, ev, party)
+    Tale.CompanyFacts(party, ev)
+    Tale.LevelFacts(party, ev, st)
+    for _, p in ipairs(party) do
+        local c = cards and cards["p_" .. p.first:lower():gsub("%W", "")]
+        if c and type(p.facts) == "table" and #p.facts > 0 and type(c.f) == "table" and #c.f == 0 then
+            for _, l in ipairs(p.facts) do c.f[#c.f + 1] = l end
+        end
+    end
+    -- (a line kept from a scene names who said it, when the log knows)
+    for _, sc in ipairs(scenes or {}) do
+        if type(sc.quote) == "table" and sc.quote.text and not sc.quote.who then
+            sc.quote.who = Tale.SpeakerOf(ev, sc.quote.text)
+        end
+    end
+    -- (where each step in growing is told: an interlude, or a star only)
+    if not show then
+        Tale.LevelTiers(st, scenes, ev)
+        Tale.LevelingDay(st, scenes)
+        -- (a set made whole on this run: its interlude; TaleSets.lua)
+        if Tale.SetBeats then Tale.SetBeats(st, scenes) end
+    end
+    Tale.Epithets(party, st, ev, spoils, scenes, not show and Tale.Voices(st) or nil)
+    local note = not show and Tale.IsFieldNote(st, scenes, ev) or nil
+    local mode = Tale.Mode(st)
+    local ribbon = Tale.LabelRibbon(Tale.Ribbon(st, scenes, spoils, ev), party, st, scenes, ev, fights)
+    local runSecs = Tale.RunSecs(st, ev)
+    -- (1.1.0, Ledger v2: Page 2 is the run ledger, plain numbers from the
+    -- same reading, for every two-page tale: a dungeon, a day in the world,
+    -- a raid night (reshaped by Tale.Shapers.raid) and a book whose run is
+    -- no longer kept; a field note keeps its one sheet. A hand-made tale
+    -- may bring its own.)
+    local ledger = show and type(show.ledger) == "table" and show.ledger or nil
+    if not ledger and st.example and mode == "dungeon" and Tale.ExampleLedger then
+        ledger, more = Tale.ExampleLedger(st, party, spoils)
+    end
+    Tale.SpoilFacts(st, spoils, fights)
+    if not ledger and not note then
+        local ok, l = pcall(Tale.Ledger, st, ev, party, fights, spoils, rest, falls, ribbon, runSecs, scenes)
+        if ok then ledger = l elseif ns.Debug then ns.Debug("ui", "tale ledger: " .. tostring(l)) end
+    end
+    local tale = {
         id = st.id,
         title = ns.StripColors(info.name or (st.book and st.book.title) or st.title or "A tale"),
         top = (show and show.top) or ("a tale of " .. place .. (when and (", " .. when) or "")),
+        kicker = (show and show.kicker) or Tale.Kicker(st),
         cast = show and show.cast or nil,
         party = party,
         scenes = scenes,
@@ -391,13 +527,31 @@ function ns.BuildTale(st)
         fact = (show and show.fact) or Tale.Fact(st, party),
         rows = Tale.ShowRows(Tale.Reckoning(st), show),
         spoils = spoils, moreSpoils = more, restSpoils = rest, moreText = Tale.More(more),
-        findWords = (show and show.findWords) or Tale.FindWords(st),
-        kind = st.kind,
+        kind = mode,
         cards = cards,
         spoilsHead = (show and show.spoilsHead) or Tale.SpoilsHead(st),
+        -- (phase 5) the block under the reckoning: "spoils" (the finds
+        -- above), else "words", "moments" or "road" with its head and its
+        -- rows, each row's `line` ready to draw (TaleFailover.lua)
+        page2Tier = tier, page2Head = (tier == "spoils" and show and show.spoilsHead) or head, page2Rows = lower or {},
         -- (a hand-made tale may say what each reckoning row tells on hover)
         rowMore = show and type(show.more) == "table" and show.more or nil,
+        -- (the two-page overhaul) who fell, counted once for both pages;
+        -- the run's key beats in order; a thin outing that is a note, not
+        -- a spread, and the other small outings of its day
+        falls = falls,
+        ribbon = ribbon,
+        lords = Tale.Lords(st, ev, falls, party, fights),
+        fights = Tale.LongestFights(fights),
+        ledger = ledger,
+        runSecs = runSecs,
+        noteSub = Tale.NoteSub(st, ev, falls),
+        isFieldNote = note,
+        sameDay = note and Tale.SameDayNotes(st) or nil,
+        roads = mode == "world" and Tale.Roads(st, ev, falls, party) or nil,
+        showCompany = Tale.CompanyShown(mode, party),
     }
+    return Tale.Shape(tale, st, ev)
 end
 
 -- ---------------------------------------------------------

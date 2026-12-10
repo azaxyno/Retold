@@ -1,12 +1,14 @@
 name: Share my books
-description: Hand over adventures and books copied from Retold (Feedback > Share books), to help the built-in writer get better.
+description: Hand over adventures and books copied from Retold (Feedback > Feedback link > Share books), to help the built-in writer get better.
 title: "Books for the writer"
 labels: ["books"]
 body:
   - type: markdown
     attributes:
       value: |
-        In the game: right-click the Retold button, **Feedback**, **Share books**, then **Copy my books**.
+        **Why this helps:** Retold's built-in writer learns only from real adventures. Seeing what happened in yours beside the book it became shows what the writer misses, so the next books read better for everyone. Thank you.
+
+        In the game: right-click the Retold button, **Feedback**, **Feedback** (the link window), **Share books**, then **Copy my books**.
         Paste what it copied into the box below and press **Create**. If the game gave you more parts, paste each one as a comment under your issue.
         This page is public: everyone can read what you paste. Retold already left out whispers, out-of-character chat and your journal, and swapped other players' names unless you chose to keep them.
   - type: textarea
