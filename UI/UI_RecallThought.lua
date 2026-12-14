@@ -127,7 +127,7 @@ local S = {}            -- what is going on: c, base, life, hover ...
 -- ---------------------------------------------------------
 local function Where(trigger)
     local x, y = ns.RecallSpot()
-    local scale = f:GetScale() or 1
+    local scale = R.Scale()
     if x then return x / scale, y / scale end
     local at = L.at[trigger] or L.at.campfire
     local w, h = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
@@ -163,11 +163,10 @@ end
 -- ---------------------------------------------------------
 -- Showing
 -- ---------------------------------------------------------
-local function Split(short)
-    -- a quote's short form is the quote, three spaces, then who and where
-    local q, rest = tostring(short):match('^(".-")   (.+)$')
-    if q then return q, rest end
-    return tostring(short), ""
+local function Split(m)
+    -- a quote's short form comes with its two parts: the quote, then who and where
+    if m.shortQuote and m.shortWho then return tostring(m.shortQuote), tostring(m.shortWho) end
+    return tostring(m.short), ""
 end
 
 local function Reveal(on)
@@ -208,6 +207,12 @@ local function Tick(_, dt)
     local c = S.c
     if not c then return end
     dt = tonumber(dt) or 0
+    -- (a drag whose button-up never reached the frame ends here: the left
+    -- button is up, so the memory stops following the cursor)
+    if S.dragging and IsMouseButtonDown then
+        local ok, down = pcall(IsMouseButtonDown, "LeftButton")
+        if ok and not down then T.EndDrag("button up") end
+    end
     local over = R.IsOver(f) or (S.linksOn and R.IsOver(links)) or S.dragging
     local menu = UI.menu and UI.menu.IsShown and UI.menu:IsShown()
     if over then
@@ -234,7 +239,7 @@ local function Tick(_, dt)
     if S.fading or c.ended then return end
     -- time runs only while the mouse is away (and no menu is open)
     if not over and not menu then S.t = S.t + dt end
-    if S.drift then Rise(L.drift * math.min(1, S.t / (S.life[1] + S.life[2] + S.life[3]))) end
+    if S.drift and not S.dragging then Rise(L.drift * math.min(1, S.t / (S.life[1] + S.life[2] + S.life[3]))) end
     if S.t >= S.life[1] + S.life[2] then
         S.fading = true
         if R.Moving() then
@@ -257,11 +262,11 @@ function look.Show(c)
     local m = c.m
     S = { c = c, t = 0, life = L.life[m.trigger] or L.life.campfire, rise = 0, clicks = nil }
     local moving = R.Moving()
-    f:SetScale(R.Scale())
+    R.Stage(f, m.trigger == "flight" and "FULLSCREEN_DIALOG" or "MEDIUM")
     -- the words
     local quoteLine, whoLine
     if m.trigger == "flight" and m.short then
-        quoteLine, whoLine = Split(m.short)
+        quoteLine, whoLine = Split(m)
     else
         quoteLine, whoLine = tostring(m.line or ""), tostring(m.who or "")
     end
@@ -358,12 +363,21 @@ f:SetScript("OnDragStart", function()
     if not S.c then return end
     S.dragging, S.moved = true, true
     f:StartMoving()
+    ns.Debug("recall", "memory drag: start")
 end)
-f:SetScript("OnDragStop", function()
-    f:StopMovingOrSizing()
+-- Every way a drag can end comes here: the drag's own stop, a button-up,
+-- the frame hiding, the interface hiding or showing (Alt+Z moves the
+-- frame to another parent), or the left button found up while it moves.
+-- Only a drag that ended by the player's hand keeps its new spot.
+function T.EndDrag(why)
+    if not S.dragging then return false end
     S.dragging = false
+    f:StopMovingOrSizing()
     if f.SetUserPlaced then pcall(f.SetUserPlaced, f, false) end
-    local scale = f:GetScale() or 1
+    ns.Debug("recall", "memory drag: stop (" .. tostring(why) .. ")")
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("memory drag stopped", tostring(why)) end
+    if why == "hidden" or why == "interface" then return true end
+    local scale = R.Scale()
     local x, y = f:GetLeft(), f:GetTop()
     if type(x) == "number" and type(y) == "number" then
         ns.RecallSaveSpot(x * scale, y * scale)
@@ -373,7 +387,11 @@ f:SetScript("OnDragStop", function()
             T.Place()
         end
     end
-end)
+    return true
+end
+f:SetScript("OnDragStop", function() T.EndDrag("drag stop") end)
+f:SetScript("OnMouseUp", function() T.EndDrag("mouse up") end)
+f:SetScript("OnHide", function() T.EndDrag("hidden") end)
 
 -- Options > Reset position
 function T.Reset()

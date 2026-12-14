@@ -42,6 +42,7 @@ Scenes.SPLIT_MIN = 90       -- words: a shorter tale is never cut into more scen
 Scenes.FLOOR = 50           -- words: a scene is not cut under this while another scene can still give
 Scenes.TOLD = 5.5           -- how much a told sentence with no quote in it counts beside a quoted line (Spark)
 -- (9 Dec, Page 1 balance)
+Scenes.QUOTES_LONG = 3      -- (1.2, 250) a long night of talk (Plan.LONG_TALK) keeps three
 Scenes.QUOTES = 2           -- quoted moments a scene keeps at most (a line and the reply glued to it are one)
 Scenes.BARE = 2             -- words: a lone line this short, said with nothing around it, is the first quote to go
 -- (10 Dec) one-word chat shorthand never takes a quote slot on Page 1 (the
@@ -50,6 +51,12 @@ Scenes.SHORTHAND = { oom = true, r = true, mb = true, sry = true, afk = true, br
 Scenes.SETUP_FALL = 30      -- seconds: a line said this soon before a fall of the party sets it up, however short
 Scenes.THREAD = 2           -- how much more a line counts when the book tells the errand it speaks of coming true
 
+local function SortedKeys(t)
+    local out = {}
+    for k in pairs(type(t) == "table" and t or {}) do out[#out + 1] = k end
+    table.sort(out, function(a, b) return tostring(a) < tostring(b) end)
+    return out
+end
 local function Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
 -- the words a sentence puts on the page (a level mark and an item mark
@@ -78,6 +85,11 @@ local function Units(text, para, into)
         local mark = piece:sub(1, 1)
         local s = piece
         if mark == FOLLOWS or mark == MINOR or mark == FILL then s = piece:sub(2) else mark = nil end
+        -- (12 Dec) a sentence's tags: held, and what it refers back to
+        local keep, anchor, need, here, alt
+        s, keep, anchor, need, here, alt = Tale.ReadTags(s)
+        -- (a sentence told shorter on Page 1 than in the book)
+        if alt and alt ~= "" then s = alt end
         -- (Tale.ECHO stays inside the piece until Page 1 is put down)
         s = Trim(s:gsub("[" .. FOLLOWS .. MINOR .. CUT .. FILL .. "]", ""))
         if s ~= "" then
@@ -94,9 +106,15 @@ local function Units(text, para, into)
                 -- (soul: a paragraph with a line someone really said, or
                 -- hard words between friends; fill: the run's mechanics)
                 last = { s = { s }, words = { Words(s) }, fills = { mark == FILL }, pins = { false }, minor = mark == MINOR or mark == FILL, fill = mark == FILL or para.fill or false,
-                    soul = para.soul and mark ~= FILL, rank = para.rank or 2, weight = para.weight or 0, held = 1 }
+                    soul = para.soul and mark ~= FILL, rank = para.rank or 2, weight = para.weight or 0, held = 1, fire = para.fire,
+                    apart = para.kind == "meanwhile" or nil, pkind = para.kind }
                 into[#into + 1] = last
             end
+            -- (anchors and needs by the sentence's own words: cuts shift
+            -- the places of the ones after)
+            if keep then last.pins[#last.s] = keep end
+            if anchor then last.anchor = last.anchor or {} last.anchor[s] = anchor end
+            if need then last.need = last.need or {} last.need[s] = { id = need, here = here } end
         end
     end
 end
@@ -121,7 +139,14 @@ local function Said(s) return tostring(s or ""):find('"', 1, true) ~= nil end
 -- (Scenes.YIELD: when the pins alone would hold Page 1 over its budget,
 -- they let go in this order, the errand's payoff first; Released says
 -- which have let go while one page is laid out)
-Scenes.YIELD = { "errand", "prize", "lord", "level" }
+-- (12 Dec, item 170: a friend's fall to a lord, "fall", outlasts the
+-- best line said; "keep" is what Page 1 must hold: the last lord, a lord
+-- that cost a wipe, a wipe wall told whole, the length of an ordeal)
+Scenes.YIELD = { "errand", "talk2", "fall", "prize", "lord", "talk1", "level", "keep", "left" }
+-- (12 Dec) the lines someone really said that Page 1 holds before it cuts
+-- (the best of the book, then a second where the run had a hard stretch)
+Scenes.KEEP_QUOTES = 1
+Scenes.KEEP_QUOTES_HARD = 2
 local Released = {}
 local function Holds(u, i)
     local p = u.pins[i]
@@ -198,6 +223,179 @@ local function SparkOf(list, from, Spark)
     return best or Scenes.TOLD
 end
 
+-- (12 Dec, item 171) The sentences that refer back to another (Tale.Tag):
+-- HoldAnchors pins the one referred to with the pin of the one that
+-- refers to it; Orphans, once Page 1 is cut, lets go of a sentence whose
+-- antecedent is no longer on the page before it (or, for "the same way",
+-- in the same scene), with what leans on it.
+local function Anchors(scenes)
+    local at = {}
+    for si, sc in ipairs(scenes) do
+        for _, u in ipairs(sc.units) do
+            if u.anchor and not u.gone then
+                for i, s in ipairs(u.s) do
+                    if u.anchor[s] then at[u.anchor[s]] = { u = u, i = i, si = si } end
+                end
+            end
+        end
+    end
+    return at
+end
+function Scenes.HoldAnchors(scenes)
+    local at
+    for _, sc in ipairs(scenes) do
+        for _, u in ipairs(sc.units) do
+            if u.need and not u.gone then
+                for i, s in ipairs(u.s) do
+                    local need = u.need[s]
+                    -- (the pin that holds it: its own, or one on a piece leaning on it)
+                    local p
+                    if need then
+                        for k = i, #u.s do
+                            if type(u.pins[k]) == "string" and Holds(u, k) then p = u.pins[k] break end
+                        end
+                    end
+                    if need and type(p) == "string" then
+                        at = at or Anchors(scenes)
+                        local a = at[need.id]
+                        if a then Pin(a.u, a.i, p) end
+                    end
+                end
+            end
+        end
+    end
+end
+local function Orphans(scenes)
+    local seen, cut = {}, 0
+    for si, sc in ipairs(scenes) do
+        for _, u in ipairs(sc.units) do
+            if not u.gone then
+                for i = 1, #u.s do
+                    local s = u.s[i]
+                    local need = u.need and u.need[s]
+                    if need and not (seen[need.id] and (not need.here or seen[need.id] == si)) then
+                        for k = i, #u.s do cut = cut + (u.words[k] or 0) end
+                        CutFrom(u, i)
+                        break
+                    end
+                    if u.anchor and u.anchor[s] then seen[u.anchor[s]] = si end
+                end
+            end
+        end
+    end
+    return cut
+end
+
+-- =========================================================
+-- (12 Dec) Scenes.Paragraphs(text, lords) -> { paragraph, ... }
+-- A scene that runs over Scenes.PARA_MAX words is laid as two paragraphs,
+-- cut at a sentence edge (never inside a quote or a link): before a
+-- sentence that brings a quote or a lord the earlier part has not named
+-- when the two halves stay balanced, else nearest the middle. The scene's
+-- own text is not changed: this only says where the page may break.
+-- =========================================================
+Scenes.PARA_MAX = 80
+Scenes.PARA_MIN = 25
+Scenes.PARA_AGAIN = 120
+
+local function WordCount(t)
+    return select(2, tostring(t or ""):gsub("%S+", ""))
+end
+
+-- the sentences of a text, each with its words
+local function SentenceList(text)
+    local out, from, inQuote, inLink, hs = {}, 1, false, false, 0
+    local i, n = 1, #text
+    while i <= n do
+        local c = text:sub(i, i)
+        if c == '"' then
+            inQuote = not inQuote
+        elseif c == "|" and text:sub(i + 1, i + 1) == "h" then
+            -- (|Hkey|h words |h: the first |h opens the words, the second closes them)
+            hs = hs + 1
+            inLink = hs % 2 == 1
+        elseif c == " " and not inQuote and not inLink then
+            local before = text:sub(from, i - 1)
+            local tail = before:gsub("|r$", "")
+            tail = tail:gsub('"$', "")
+            if tail:find("[%.!%?]$") and WordCount(before) > 0 then
+                local nxt = text:sub(i + 1):match("^%s*(.)")
+                if nxt then
+                    out[#out + 1] = { s = before, w = WordCount(before) }
+                    from = i + 1
+                end
+            end
+        end
+        i = i + 1
+    end
+    local last = text:sub(from)
+    if WordCount(last) > 0 then out[#out + 1] = { s = last, w = WordCount(last) } end
+    return out
+end
+
+local function PlainLower(s)
+    return tostring(ns.StripColors and ns.StripColors(s) or s):gsub("|H[^|]*|h", ""):gsub("|h", ""):lower()
+end
+
+function Scenes.Paragraphs(text, lords)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local total = WordCount(text)
+    if total <= Scenes.PARA_MAX then return { text } end
+    local sents = SentenceList(text)
+    if #sents < 2 then return { text } end
+    local names = {}
+    for _, l in ipairs(type(lords) == "table" and lords or {}) do
+        local n = PlainLower(l):gsub("^the ", "")
+        if n ~= "" then names[#names + 1] = n end
+    end
+    local function Cut(list, lo, hi)
+        -- list[lo..hi]; returns the index after which to break, or nil
+        local sum = 0
+        for k = lo, hi do sum = sum + list[k].w end
+        local best, bestScore
+        for _, floor in ipairs({ Scenes.PARA_MIN, 12 }) do
+            local run, seen = 0, {}
+            for k = lo, hi - 1 do
+                run = run + list[k].w
+                local low = PlainLower(list[k].s)
+                for _, n in ipairs(names) do if low:find(n, 1, true) then seen[n] = true end end
+                if run >= floor and sum - run >= floor then
+                    local nxt = list[k + 1].s
+                    local nl = PlainLower(nxt)
+                    local pull = nxt:find('"', 1, true) ~= nil
+                    for _, n in ipairs(names) do
+                        if not seen[n] and nl:find(n, 1, true) then pull = true end
+                    end
+                    -- (a pulled edge wins over any plain one; then the nearer the middle)
+                    local score = math.abs(run - sum / 2) + (pull and 0 or 1000)
+                    if not bestScore or score < bestScore then best, bestScore = k, score end
+                end
+            end
+            if best then break end
+        end
+        return best
+    end
+    local function Join(list, a, b)
+        local t = {}
+        for k = a, b do t[#t + 1] = list[k].s end
+        return table.concat(t, " ")
+    end
+    local out = {}
+    local function Lay(lo, hi, depth)
+        local sum = 0
+        for k = lo, hi do sum = sum + sents[k].w end
+        local at = (depth == 0 and sum > Scenes.PARA_MAX or sum > Scenes.PARA_AGAIN) and hi > lo and Cut(sents, lo, hi) or nil
+        if at and depth < 3 then
+            Lay(lo, at, depth + 1)
+            Lay(at + 1, hi, depth + 1)
+        else
+            out[#out + 1] = Join(sents, lo, hi)
+        end
+    end
+    Lay(1, #sents, 0)
+    return out
+end
+
 -- =========================================================
 -- (9 Dec, Page 1 balance) Scenes.Settle(scenes, Look, Spark): the clean
 -- close, the pins and the quote cap, on the scenes as Page 1 lays them
@@ -234,33 +432,58 @@ function Scenes.Settle(scenes, Look, Spark)
     --  * every lord named once: a sentence that tells, before one that
     --    only passes by, before one that leans on a quote (never a quote,
     --    never a level's own words)
-    for _, lord in ipairs(Look.lords or {}) do
+    for _, name in ipairs(Look.lords or {}) do
         local best, class
+        -- ("The Candle Twins" stands in a sentence as "the Candle Twins")
+        local lord = tostring(name):gsub("^[Tt]he ", "")
         for _, p in ipairs(all) do
-            if not Said(p.s) and Plain(p.s):find(lord, 1, true) then
+            -- (12 Dec: a find named for the lord, "Rhahk'Zor's Hammer", tells no lord)
+            local bare = ns.StripColors(tostring(p.s or "")):gsub("%[item:[^%]]*%]", " ")
+            if not Said(p.s) and Plain(bare):find(lord, 1, true) then
                 local c = (p.u.fills[p.i] or (p.i == 1 and p.u.minor)) and 2 or 1
                 for k = 1, p.i - 1 do if Said(p.u.s[k]) then c = 3 end end
+                -- (12 Dec: of two that tell it alike, the one that tells the
+                -- fall, never "nearly beaten" or a find with the kill cut away)
+                local b2 = Plain(bare)
+                local at = b2:find(lord, 1, true)
+                local tail, head = b2:sub(at + #lord), b2:sub(1, at - 1)
+                tail = tail:gsub("fell back", "")
+                local fell = (not head:find("fight against") and not head:find("fell to")
+                    and ((tail:find("fell") or tail:find("went down") or tail:find("lay dead") or tail:find("was down"))
+                    or head:find("brought down"))) and 0 or 1
+                c = c * 2 + fell
                 if not best or c < class then best, class = p, c end
             end
         end
-        if best then Pin(best.u, best.i, "lord") end
+        -- (12 Dec: the last lord, and a lord that cost a wipe, must be named)
+        if best then Pin(best.u, best.i, (Look.keyLords and Look.keyLords[name]) and "keep" or "lord") end
     end
     --  * a step in growing that earns its interlude, read now from every
     --    level mark of the book (the same rule the tale reads later, so
     --    the step it chooses is still there to choose)
     if Look.Levels then
-        local fake, marks = {}, {}
+        local fake, marks, marked = {}, {}, {}
         for si = 1, #scenes do fake[si] = { levels = {} } end
+        local v2 = Look.pen and Look.pen.voice == 2
         for _, p in ipairs(all) do
+            local k = 0
             for who, n in p.s:gmatch("%[level:%s*([^=%]]-)%s+(%d+)%s*=") do
                 local b = { who = Trim(who), n = tonumber(n) }
+                -- (1.3: a second step in one sentence is told inside the first's line)
+                k = k + 1
+                if v2 and k > 1 then b.words = "" end
                 table.insert(fake[p.si].levels, b)
                 marks[b] = p
+                marked[#marked + 1] = b
             end
         end
         Look.Levels(fake)
-        for b, p in pairs(marks) do
-            if b.tier == "earned" then Pin(p.u, p.i, "level") end
+        for _, b in ipairs(marked) do
+            local p = marks[b]
+            -- (1.3, 13 Dec: on the chronicler's page every step the book worded
+            -- stays, told in the prose where it happened; over the budget the
+            -- pin is the first of the sort to yield)
+            if b.tier == "earned" or (v2 and b.words ~= "") then Pin(p.u, p.i, "level") end
         end
     end
     --  * the best prize, told once in the book
@@ -268,6 +491,14 @@ function Scenes.Settle(scenes, Look, Spark)
         for _, p in ipairs(all) do
             if p.s:find("[item: " .. Look.prize .. " =", 1, true) then Pin(p.u, p.i, "prize") break end
         end
+    end
+    --  * (12 Dec) a fire shared on the road: the sentence that sits them down
+    for _, p in ipairs(all) do
+        if p.u.fire and p.i == 1 then Pin(p.u, p.i, "lord") break end
+    end
+    --  * (12 Dec) and what a friend did while away: "Meanwhile, ..."
+    for _, p in ipairs(all) do
+        if p.u.apart and p.i == 1 then Pin(p.u, p.i, "lord") break end
     end
     --  * where the book tells an errand come true (the last time it does)
     local payoff = {}
@@ -281,6 +512,7 @@ function Scenes.Settle(scenes, Look, Spark)
     -- moment is a quoted piece and the quoted pieces leaning on it right
     -- after; a word or two another voice only added (behind Tale.ECHO) is
     -- a moment of its own, and may go while its answer stays.
+    local quotes = Look.longTalk and Scenes.QUOTES_LONG or Scenes.QUOTES
     local function Moment(m, text)
         local n, w = Quoted(text)
         m.n, m.words = m.n + n, m.words + w
@@ -288,10 +520,12 @@ function Scenes.Settle(scenes, Look, Spark)
         local spark = (info and info.spark) or (Spark and Spark(text)) or Scenes.TOLD
         if not m.spark or spark > m.spark then m.spark = spark end
         if info and info.sets then m.sets = true end
-        for q in pairs(info and info.errands or {}) do
+        if info and info.runback then m.runback = true end
+        for _, q in ipairs(SortedKeys(info and info.errands)) do
             if payoff[q] then m.errands[q] = true m.thread = true end
         end
     end
+    local best = {}
     for _, sc in ipairs(scenes) do
         local moments = {}
         local function New(u, i, pos, part)
@@ -324,6 +558,7 @@ function Scenes.Settle(scenes, Look, Spark)
         for k, m in ipairs(moments) do order[k] = m end
         table.sort(order, function(a, b)
             if a.pinned ~= b.pinned then return a.pinned end
+            if (a.runback or false) ~= (b.runback or false) then return a.runback == true end
             if a.bare ~= b.bare then return b.bare end
             if a.score ~= b.score then return a.score > b.score end
             return a.pos < b.pos
@@ -331,11 +566,15 @@ function Scenes.Settle(scenes, Look, Spark)
         -- (a part another voice only added leaves its piece first; then
         -- whole moments, the latest first, so the pieces before stay put)
         local drop, kept = {}, 0
+        -- (1.2, 244: the walk back's setup and answer win the scene's quote slots; a curse or a
+        -- word another voice added beside them does not stand between them and the page)
+        local pairWins = order[1] and order[1].runback and not order[1].part
         for _, m in ipairs(order) do
             if m.shorthand and not m.pinned then drop[#drop + 1] = m
+            elseif pairWins and not m.runback and not m.pinned and m.part then drop[#drop + 1] = m
             else
                 kept = kept + 1
-                if kept > Scenes.QUOTES then drop[#drop + 1] = m end
+                if kept > quotes then drop[#drop + 1] = m end
             end
         end
         for _, m in ipairs(drop) do
@@ -343,7 +582,11 @@ function Scenes.Settle(scenes, Look, Spark)
             if m.part and not u.gone and u.s[i] then
                 local at = u.s[i]:find(ECHO .. m.part, 1, true)
                 if at then
+                    local was = u.s[i]
                     u.s[i] = Trim((u.s[i]:sub(1, at - 1) .. u.s[i]:sub(at + #ECHO + #m.part)):gsub("%s%s+", " "))
+                    -- (1.2: what it refers back to, and what refers to it, stay with it)
+                    if u.need and u.need[was] then u.need[u.s[i]], u.need[was] = u.need[was], nil end
+                    if u.anchor and u.anchor[was] then u.anchor[u.s[i]], u.anchor[was] = u.anchor[was], nil end
                     u.words[i] = Words(u.s[i])
                 end
             end
@@ -352,12 +595,15 @@ function Scenes.Settle(scenes, Look, Spark)
         for _, m in ipairs(drop) do
             if not m.part and not m.pinned and not m.u.gone and m.u.s[m.from] then CutFrom(m.u, m.from) end
         end
+        for _, m in ipairs(order) do
+            if not m.part and not m.shorthand and not m.bare and not m.u.gone and m.u.s[m.from] then best[#best + 1] = m end
+        end
         -- 4. a line about an errand that stays keeps the errand's payoff
-        for k = 1, math.min(Scenes.QUOTES, #order) do
+        for k = 1, math.min(quotes, #order) do
             local m = order[k]
             local s = not m.shorthand and not m.u.gone and m.u.s[m.from]
             if s then
-                for q in pairs(m.errands) do
+                for _, q in ipairs(SortedKeys(m.errands)) do
                     local p = payoff[q]
                     if p and not p.u.gone then
                         for i = 1, #p.u.s do
@@ -368,6 +614,33 @@ function Scenes.Settle(scenes, Look, Spark)
             end
         end
     end
+    -- 5. (12 Dec) the best lines of the book hold their place: one, or two
+    -- where the run was hard (a wipe, a fall of three or more, hard
+    -- words); two from different scenes where it can
+    table.sort(best, function(a, b)
+        -- (1.2, W3: the line of the walk back is the fall scene's kept quote)
+        if (a.runback or false) ~= (b.runback or false) then return a.runback == true end
+        if (a.sets or false) ~= (b.sets or false) then return a.sets == true end
+        if a.score ~= b.score then return a.score > b.score end
+        return a.pos < b.pos
+    end)
+    -- (12 Dec, item 171) a sentence that refers back ("fell again", "the
+    -- same way") holds the one it refers to as long as it is held itself
+    Scenes.HoldAnchors(scenes)
+    local want = Look.hard and Scenes.KEEP_QUOTES_HARD or Scenes.KEEP_QUOTES
+    local kept, units = 0, {}
+    for pass = 1, 2 do
+        for _, m in ipairs(best) do
+            if kept >= want then break end
+            if not m.held and not m.u.gone and m.u.s[m.from] and (pass == 2 or not units[m.u]) then
+                kept = kept + 1
+                m.held, units[m.u] = true, true
+                Pin(m.u, m.to or m.from, kept == 1 and "talk1" or "talk2")
+            end
+        end
+    end
+    -- (1.2, W3) a kept line that needs its setup holds it with its own pin
+    Scenes.HoldAnchors(scenes)
 end
 
 -- What the book knows of its own sentences, for Scenes.Settle: the lines
@@ -382,8 +655,34 @@ function Scenes.Look(pen, read, adv)
     for _, d in ipairs(H.deaths or {}) do falls[#falls + 1] = tonumber(d.t) end
     for _, w in ipairs(H.wipes or {}) do falls[#falls + 1] = tonumber(w.t) end
     local told, names = pen.errandsTold or {}, {}
-    local look = { lords = {} }
+    -- (1.3: the new Page 1 reads the run and words through the book's pen)
+    local look = { lords = {}, pen = pen, read = read, adv = adv }
+    -- (12 Dec) the errands past the day's first few (Plan.ERRANDS_TOLD):
+    -- the only bookkeeping a raised road floor still lets go (Settle)
+    local first = ns.narratorPlan and ns.narratorPlan.ERRANDS_TOLD or 3
+    if read.world and #told > first then
+        look.lateErrands = {}
+        for i = first + 1, #told do look.lateErrands[Trim(tostring(told[i].s or ""))] = true end
+    end
+    -- (12 Dec) the lords Page 1 must name: the last one brought down, and
+    -- every one that threw them back
+    look.keyLords = {}
     for _, b in ipairs(R.Bosses(read.events or {})) do look.lords[#look.lords + 1] = b.foe end
+    if not read.world and ns.narratorPlan and ns.narratorPlan.MustName then
+        for _, foe in ipairs(ns.narratorPlan.MustName(read.events)) do look.keyLords[foe] = true end
+    end
+    -- (12 Dec) on the open road a foe with a name of its own is one of them
+    local W = ns.NarratorWords and ns.NarratorWords()
+    if read.world and W and type(W.named) == "table" then
+        local named = {}
+        for foe in pairs(W.named) do named[#named + 1] = foe end
+        table.sort(named)
+        for _, foe in ipairs(named) do look.lords[#look.lords + 1] = foe end
+    end
+    -- a hard run keeps two lines someone said on Page 1 (Scenes.Settle)
+    local hardWords = false
+    for _, ex in ipairs(read.exchanges or {}) do if ex.friction then hardWords = true end end
+    look.hard = #(H.wipes or {}) > 0 or #(H.deaths or {}) >= 3 or hardWords
     local best = R.BestItem(adv)
     look.prize = best and best.name or nil
     -- (the quoted lines a sentence holds: a quote is the same words, or
@@ -407,6 +706,8 @@ function Scenes.Look(pen, read, adv)
             local n = Talk.Spark(u)
             if not info.spark or n > info.spark then info.spark = n end
             if u.parting then info.late = true end
+            -- (1.2, W3: the line of the walk back that the way back sets up)
+            if u.runbackPin then info.runback = true end
             for _, ft in ipairs(falls) do
                 local d = ft - (tonumber(u.tEnd or u.t) or -1e9)
                 if d >= 0 and d <= Scenes.SETUP_FALL then info.sets = true end
@@ -431,7 +732,7 @@ function Scenes.Look(pen, read, adv)
     -- (read.events are the run's own lines as the tale reads them, R.Events)
     function look.Levels(scenes)
         local Tl = ns.tale
-        if Tl and Tl.LevelTiers then Tl.LevelTiers(adv, scenes, read.events or {}) end
+        if Tl and Tl.LevelTiers then Tl.LevelTiers(adv, scenes, read.events or {}, pen.voice == 2) end
     end
     return look
 end
@@ -462,6 +763,12 @@ function Scenes.Build(chapters, plan, Head, Spark, Look)
         if #sc.units > 0 then scenes[#scenes + 1] = sc end
     end
     if #scenes == 0 then return nil, 0 end
+    -- (1.3) what quoted someone before any cut, for the new page's orphan rule
+    for _, sc in ipairs(scenes) do
+        for _, u in ipairs(sc.units) do
+            for _, s in ipairs(u.s) do if Said(s) then u.said0 = true end end
+        end
+    end
 
     -- too many scenes: the two neighbours that are lightest together
     -- become one, under the name of the one the story turns on
@@ -513,8 +820,21 @@ function Scenes.Build(chapters, plan, Head, Spark, Look)
     -- (9 Dec, Page 1 balance) before anything is cut: the clean close,
     -- the core beats pinned, the quoted moments capped
     if Look then
+        Look.longTalk = plan and plan.longTalk or nil
         Scenes.Settle(scenes, Look, Spark)
         total = 0
+        for _, sc in ipairs(scenes) do total = total + SceneWords(sc) end
+    end
+    -- (1.3, behind the switch) the new Page 1 shapes the settled scenes
+    -- before the cut (NarratorScenesV2.lua); its block's words count too
+    -- (1.3 is scoped to instance runs: the open road keeps the 1.2.0 page
+    -- with the switch on too; V2 itself names no mode, so an open-road
+    -- pack can plug in later with signals and words of its own)
+    local V2 = Look and plan and plan.voice == 2 and ns.narratorScenesV2 or nil
+    local staged = 0
+    if V2 then
+        staged = V2.Shape(scenes, plan, Look, Head, budget) or 0
+        total = staged
         for _, sc in ipairs(scenes) do total = total + SceneWords(sc) end
     end
 
@@ -628,11 +948,23 @@ function Scenes.Build(chapters, plan, Head, Spark, Look)
         -- way there, goes before any line someone said, floor or no floor)
         -- (9 Dec: and when the pins alone are more than the page holds,
         -- they let go one kind at a time, Scenes.YIELD)
+        -- (12 Dec: pass 0, on a road whose floor was raised, what is only
+        -- told in passing goes down to the length it had before, Plan.Page1)
+        local fillTo = budget.fillTo or budget.max
+        local function Late(c)
+            local late = Look.lateErrands
+            if not late then return false end
+            for i = c.at or 1, (c.at or c.head) and (c.at or 1) or #c.unit.s do
+                if late[c.unit.s[i]] then return true end
+            end
+            return false
+        end
         for stage = 0, #Scenes.YIELD do
-            if total <= budget.max then break end
+            -- (under the page's length, only the errands' own pins let go, stage 1)
+            if total <= budget.max and (total <= fillTo or stage > 1 or not Look.lateErrands) then break end
             if stage > 0 then Released[Scenes.YIELD[stage]] = true end
-            for pass = 1, 4 do
-                while total > budget.max do
+            for pass = 0, 4 do
+                while total > (pass == 0 and fillTo or budget.max) do
                     local best, size
                     for _, c in ipairs(cands) do
                         local n = not c.done and Size(c)
@@ -640,7 +972,8 @@ function Scenes.Build(chapters, plan, Head, Spark, Look)
                         elseif n then
                             local roomy = c.scene.words - n >= Scenes.FLOOR
                             local may
-                            if pass == 1 then may = c.tier < 5 and total - n >= budget.min and roomy
+                            if pass == 0 then may = budget.fillTo and c.tier == 0 and Late(c) and total - n >= budget.fillMin
+                            elseif pass == 1 then may = c.tier < 5 and total - n >= budget.min and roomy
                             elseif pass == 2 then may = c.free
                             elseif pass == 3 then may = roomy
                             else may = true end
@@ -687,6 +1020,32 @@ function Scenes.Build(chapters, plan, Head, Spark, Look)
             end
             before = u
         end
+    end
+
+    -- (12 Dec, item 171) nothing on the page refers back to what is not on it
+    total = total - Orphans(scenes)
+    -- (1.3, behind the switch: the new Page 1, NarratorScenesV2.lua)
+    if V2 then
+        -- (the narrator's additions never cost the page a lord, a fall, a
+        -- prize or a step: if the cut let one go, lay it again with one
+        -- more addition given way. When giving way wins nothing back (the
+        -- old page lets it go too), this page and its additions stand.)
+        local lost = 0
+        for _, k in ipairs(V2.MUST) do if Released[k] == true then lost = lost + 1 end end
+        V2.Tidy(scenes)
+        local shaped = V2.Assemble(scenes, ECHO)
+        local mine, myN = (#shaped > 0 and shaped or nil), total - staged
+        if lost > 0 and (Look.v2Give or 0) < #V2.GIVE_WAY then
+            local was, myLast, myReleased = Look.v2Give, V2.last, Released
+            Look.v2Give = (was or 0) + 1
+            local again, n = Scenes.Build(chapters, plan, Head, Spark, Look)
+            local better = (Look.v2Lost or 0) < lost
+            Look.v2Give = was
+            if better then return again, n end
+            V2.last, Released = myLast, myReleased
+        end
+        Look.v2Lost = lost
+        return mine, myN
     end
 
     local out = {}

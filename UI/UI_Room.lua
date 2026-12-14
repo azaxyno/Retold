@@ -517,6 +517,7 @@ function R.AddSpot(name, def)
         if o.tag.ground then R.Ground(tg, o.tag.ground) end
         if o.fire then R.FireLight(tg.picture, o.fire) end
         tg.tipOwner = b
+        tg.spot = b
         for _, ev in ipairs({ "OnEnter", "OnLeave" }) do
             tg:SetScript(ev, function() local fn = b:GetScript(ev); if fn then fn(b) end end)
         end
@@ -528,19 +529,36 @@ function R.AddSpot(name, def)
         b:HookScript("OnHide", function() tg:Hide() end)
         if not b:IsShown() then tg:Hide() else tg:Show() end
         b.tag = tg
+        -- 1.1.1: its name shows on hover only, once the thing was used (UI_RoomHints)
+        if R.LabelTag then R.LabelTag(name, tg) end
     end
     -- 0.8.2: its name and what it does on the parchment tooltip, below or
     -- beside it (never top-anchored so tall/upper tooltips stay in bounds)
     b.tipAnchor = (name == "taleStand") and "ANCHOR_RIGHT" or ((o.label == "BOTTOM") and "ANCHOR_BOTTOM" or nil)
-    -- (tip: one line, or a function giving one line or a list of lines)
     b:SetScript("OnEnter", function(self)
         local d = self.def
-        local tip = type(d.tip) == "function" and d.tip() or d.tip
         local label = tostring(type(d.label) == "function" and d.label() or d.label or "")
-        if type(tip) == "table" then UI.Tooltip(self, label, unpack(tip)) else UI.Tooltip(self, label, tip) end
+        -- 1.1.1: a thing whose tag already shows its name does not say it
+        -- twice: only the line about it, under the tag (a name that changes
+        -- with the state, the quill's, still leads)
+        -- (the quill too: its tag names it and the ink at work shows the state)
+        local named = self.tag ~= nil
+        if named then
+            label = ""
+            self.tipOwner = self.tag
+        end
+        -- 1.1.1: no descriptive hover text on the study's objects, ever: only
+        -- the thing's own name, and only where no tag already shows it
+        if not named and label ~= "" then UI.Tooltip(self, label) end
+        if ns.Debug and not self.tipLogged then
+            self.tipLogged = true
+            ns.Debug("ui", string.format("spot tooltip %s: name %s, description none, tag %s", tostring(name),
+                (not named and label ~= "") and "shown" or "dropped", self.tag and "yes" or "no"))
+        end
         -- 0.8.2: it catches the light (UI_RoomHints.lua)
         if self.catch and not self.catch.dark then self.catch:To(T.catch.hover, T.catch.fadeIn) end
         if self.tag and self.tag.hoverTint then R.Tint(self.tag.picture, self.tag.hoverTint[1], self.tag.hoverTint[2], self.tag.hoverTint[3]) end
+        if self.tag and R.TagHover then R.TagHover(self.tag, true) end
         if SetCursor then pcall(SetCursor, "POINT_CURSOR") end
         if R.Hovered then R.Hovered(self) end
     end)
@@ -549,6 +567,7 @@ function R.AddSpot(name, def)
         UI.HideTooltip()
         if self.catch then self.catch:Rest(T.catch.fadeOut) end
         if self.tag and self.tag.restTint then R.Tint(self.tag.picture, self.tag.restTint[1], self.tag.restTint[2], self.tag.restTint[3]) end
+        if self.tag and R.TagHover then R.TagHover(self.tag, false) end
         if ResetCursor then pcall(ResetCursor) end
         if R.Hovered then R.Hovered(nil) end
     end)
@@ -556,6 +575,7 @@ function R.AddSpot(name, def)
         if UI.tip and UI.tip.owner == self then UI.HideTooltip() end
         if self.catch then self.catch:Off() end
         if self.tag and self.tag.restTint then R.Tint(self.tag.picture, self.tag.restTint[1], self.tag.restTint[2], self.tag.restTint[3]) end
+        if self.tag and R.TagHover then R.TagHover(self.tag, false, 0) end
         if ResetCursor then pcall(ResetCursor) end
     end)
     b:SetScript("OnClick", function(self, button)
@@ -572,6 +592,7 @@ function R.AddSpot(name, def)
             tag = b.tag, tagPic = o.tag and o.tag.picture or nil,
             level = b:GetFrameLevel() + 1, rest = A and not (A.skip and A.skip[name]) or nil })
         b.catch.spotName = name
+        if b.tag and b.catch.tagPic and R.SyncTag then b.tag.catchTag = b.catch.tagPic; R.SyncTag(b.tag, 0) end
         R.Hintable(name, b.catch, function() return b:IsShown() and not b.unlit end)
         -- 1.0.1: its always-on faint light comes back only while actually visible
         b:HookScript("OnShow", function(self) if self.catch and self:IsVisible() then self.catch:Rest(0) end end)
@@ -811,7 +832,7 @@ do
         else
             leaf.back:SetPoint("TOPRIGHT", -(B - 7), -(B - 7))
             content:SetPoint("TOPLEFT", B + 10, -math.max(B + 36, below + 6))
-            content:SetPoint("BOTTOMRIGHT", -(B + 10), B + 18)
+            content:SetPoint("BOTTOMRIGHT", -(B + 10), B + 14 + R.STATUS_LIFT)
         end
         -- (the status line stands on the leaf's pages: it follows them)
         if leaf.placeStatus and UI.statusOnRoom == false then leaf.placeStatus(true) end
@@ -834,6 +855,7 @@ do
     end
     UI.leafLookHooks = {}
     R.LEDGER_FOOT = 18
+    R.STATUS_LIFT = 22   -- (11 Dec: 9 still sat on the dark foot)
     PlaceLeaf()
     UI.AddReflow(PlaceLeaf)
     -- 0.8.1: room kept free under the leaf (the guide's note stands there,
@@ -861,13 +883,16 @@ do
                 -- on the page edges under them)
                 local W, H = leaf.placedW, leaf.placedH
                 local p1, p2 = J.pages[1], J.pages[2]
-                bar:SetPoint("BOTTOMLEFT", leaf, "BOTTOMLEFT", p1[1] * W + 8, (1 - p1[4]) * H + 4)
+                -- (11 Dec: the ledger's foot line stands lifted clear of the page's dark foot too)
+                local lift = 4 + R.STATUS_LIFT
+                bar:SetPoint("BOTTOMLEFT", leaf, "BOTTOMLEFT", p1[1] * W + 8, (1 - p1[4]) * H + lift)
                 -- (1.0.1, the author 4 Dec: the line ran on under the right
                 -- page's words; it stays on the left page now, two lines
                 -- at most)
-                bar:SetPoint("BOTTOMRIGHT", leaf, "BOTTOMLEFT", p1[3] * W - 14, (1 - p1[4]) * H + 4)
+                bar:SetPoint("BOTTOMRIGHT", leaf, "BOTTOMLEFT", p1[3] * W - 40, (1 - p1[4]) * H + lift)
             else
-                local inset = T.leaf.frame.border + 3
+                -- (1.1.1: lifted clear of the page's dark foot)
+                local inset = T.leaf.frame.border + R.STATUS_LIFT
                 bar:SetPoint("BOTTOMLEFT", leaf, "BOTTOMLEFT", T.leaf.frame.cornerSize, inset)
                 bar:SetPoint("BOTTOMRIGHT", leaf, "BOTTOMRIGHT", -T.leaf.frame.cornerSize, inset)
             end

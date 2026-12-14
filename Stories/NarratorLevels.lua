@@ -40,6 +40,11 @@ Lv.moments = {
     two = "{a} and {b} grew stronger in the same moment.",
     catchup = "{a} caught up with {b} at last.",
     cheer = "{list} cheered {obj} on.",
+    -- (1.3, 13 Dec, the chronicler only: the fight a step came in, and an errand a pair came out of, told only from the log)
+    twoQuest = "{a} and {b} grew stronger in the same moment, as the errand came to its end.",
+    trash = "While cutting through {foes}, {first} grew stronger.",
+    twoQuestNamed = "{a} and {b} grew stronger in the same moment, as {quest} came to its end.",
+    twoTrash = "While cutting through {foes}, {a} and {b} grew stronger in the same moment.",
 }
 
 Lv.last = "{first} had come as far as the road goes."
@@ -111,14 +116,17 @@ local function State(st)
 end
 
 -- the moment a step came in, from the events around it
-local function Around(read, e)
+local function Around(read, e, voice2)
     local P = read.people
     local full = P.Full(e.who)
     local out = {}
     for _, x in ipairs(read.events) do
         local d = e.t - (x.t or 0)
         if x.kind == "bosskill" and d >= -5 and d <= 15 then out.boss = x.foe end
-        if x.kind == "quest" and d >= 0 and d <= 120 then out.quest = x end
+        if x.kind == "quest" and d >= 0 and d <= 120 then
+            out.questN = (out.questN or 0) + 1
+            out.quest = x
+        end
         if x.kind == "death" and P.Full(x.who) == full and d > 0 and d <= 600 then out.fall = true end
         if x.kind == "place" and d >= 0 and d <= 60 then out.place = x.place end
         if x.kind == "level" and x ~= e and math.abs(d) <= 15 and P.Full(x.who) ~= full then out.two = x end
@@ -139,6 +147,30 @@ local function Around(read, e)
         end
     end
     out.cheer = cheer
+    -- (1.3) the common foes of the fight the step came in, never a lord:
+    -- a fight that ran across the step, or ended just after it
+    local Tl = ns.narratorTale
+    if voice2 and not out.boss and Tl and Tl.Foes then
+        local lords = {}
+        for _, b in ipairs(ns.narrator and ns.narrator.Bosses and ns.narrator.Bosses(read.events) or {}) do lords[b.foe] = true end
+        local tally, order = {}, {}
+        for _, x in ipairs(read.events) do
+            if x.kind == "fight" and x.foes and tonumber(x.t) then
+                local dur = tonumber(x.dur) or 0
+                local from, to = x.t - dur - 5, x.t + 20
+                if e.t >= from and e.t <= to then
+                    for _, f in ipairs(Tl.Foes(x.foes)) do
+                        if not lords[f.name] then
+                            if not tally[f.name] then tally[f.name] = 0 order[#order + 1] = f.name end
+                            tally[f.name] = tally[f.name] + (x.n or f.n or 1)
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(order, function(a, b) if tally[a] ~= tally[b] then return tally[a] > tally[b] end return a < b end)
+        if #order > 0 then out.trash = { order[1], order[2] } end
+    end
     return out
 end
 
@@ -158,8 +190,9 @@ function Lv.Beat(pen, read, e, st)
     if not level then return nil end
     S.count[full] = (S.count[full] or 0) + 1
     local milestone = ns.IsMilestone and ns.IsMilestone(level) or (level % 10 == 0)
-    local at = Around(read, e)
+    local at = Around(read, e, pen.voice == 2)
     local W = pen.W
+    local pair = false
     -- close after two full beats: a short line
     local recent = 0
     for _, t in ipairs(S.full) do if e.t - t <= 2400 then recent = recent + 1 end end
@@ -183,10 +216,22 @@ function Lv.Beat(pen, read, e, st)
     else
         -- when it came
         local lead
+        local foes
+        if at.trash and not at.boss and not at.fall then
+            local names = {}
+            for _, n in ipairs(at.trash) do names[#names + 1] = W.Plural(n) end
+            foes = W.List(names)
+        end
         if at.two and not milestone then
             local other = P.Full(at.two.who)
             S.done[at.two] = true
-            lead = Fill(pen, Lv.moments.two, full, { a = First(full), b = First(other) })
+            pair = true
+            -- (1.3: an errand handed in at that moment, or the fight they were in, is told with the pair)
+            local key = (pen.voice == 2 and not at.boss and at.quest and "twoQuest") or (foes and "twoTrash") or "two"
+            -- (401: one errand, its name known: the line names it)
+            local qname = at.quest and at.questN == 1 and type(at.quest.name) == "string" and at.quest.name ~= "" and at.quest.name or nil
+            if key == "twoQuest" and qname then key = "twoQuestNamed" end
+            lead = Fill(pen, Lv.moments[key], full, { a = First(full), b = First(other), foes = foes, quest = qname })
         elseif at.boss then
             lead = Fill(pen, Lv.moments.boss, full, { boss = at.boss })
         elseif at.fall then
@@ -196,12 +241,16 @@ function Lv.Beat(pen, read, e, st)
             lead = Fill(pen, giver and Lv.moments.questFrom or Lv.moments.quest, full, { npc = giver and pen.Npc and pen.Npc(giver) or giver })
         elseif at.place and read.world then
             lead = Fill(pen, Lv.moments.place, full, { place = W.Place(at.place) })
+        elseif foes then
+            lead = Fill(pen, Lv.moments.trash, full, { foes = foes })
         end
         parts[#parts + 1] = lead or Fill(pen, Lv.plain, full)
     end
     -- the cheer, told and never quoted
     if #at.cheer > 0 then
         local pr = Pron(pen, full)
+        -- (1.2: after a pair the cheer is for both: "them")
+        if pair then pr = { obj = "them" } end
         parts[#parts + 1] = Upper1(Fill(pen, Lv.moments.cheer, full, { list = W.List(at.cheer), obj = pr.obj }))
     end
     for i, s in ipairs(parts) do parts[i] = Upper1(s) end
@@ -211,8 +260,9 @@ function Lv.Beat(pen, read, e, st)
         local other = P.Full(at.two.who)
         local n2 = tonumber(at.two.n)
         S.count[other] = (S.count[other] or 0) + 1
-        local l2 = n2 and Fill(pen, Lv.plain, other)
-        if l2 then beat = beat .. " " .. Lv.Mark(other, n2, l2) end
+        -- (1.2: the pair line tells both: the second step is a mark with no words of its own,
+        -- still counted by the book, the cards, the ribbon and Page 2)
+        if n2 then beat = beat .. " " .. Lv.Mark(other, n2, "") end
     end
     return beat, milestone
 end

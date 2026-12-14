@@ -133,12 +133,12 @@ end
 -- The account's other characters that keep someone as a companion,
 -- read once per login (the other characters' walls do not change while
 -- you play this one): { [name, lower] = { first names } }
-local altIndex, altFor, altDb
+local altIndex, altFor, altDb, altEpoch
 local function AltIndex()
     local db = RetoldDB
     if type(db) ~= "table" then return {} end
-    if altIndex and altDb == db and altFor == db.peopleOf then return altIndex end
-    altIndex, altDb, altFor = {}, db, db.peopleOf
+    if altIndex and altDb == db and altFor == db.peopleOf and altEpoch == ns.charsEpoch then return altIndex end
+    altIndex, altDb, altFor, altEpoch = {}, db, db.peopleOf, ns.charsEpoch
     for char, c in pairs(type(db.chars) == "table" and db.chars or {}) do
         local players = type(c) == "table" and type(c.people) == "table" and c.people.players
         if type(players) == "table" and not ns.SameCharacter(char, db.peopleOf) and not ns.SameCharacter(char, ns.Me and ns.Me()) then
@@ -158,7 +158,7 @@ local function AltIndex()
 end
 
 -- Who among your other characters keeps this person as a companion: up
--- to two first names ({ "Aloria" }), or nil. Read only: every wall stays
+-- to two first names ({ "Maren" }), or nil. Read only: every wall stays
 -- its own character's.
 function ns.KnownByOtherChars(fullName)
     if type(fullName) ~= "string" or fullName == "" then return nil end
@@ -245,8 +245,15 @@ end
 
 -- The letters waiting on the Companions book (none while Suggest new
 -- companions is off): a list of keys, and how many are unread
+-- (a test build's /retold test letter sets ns.testLetterKeys, never
+-- saved: while it is set the window shows only those people, from every
+-- character's books, and nothing it shows is stamped or kept)
 function ns.WaitingLetters()
     local keys, unread = {}, 0
+    if type(ns.testLetterKeys) == "table" then
+        for i, k in ipairs(ns.testLetterKeys) do keys[i] = k end
+        return keys, 0
+    end
     for _, f in ipairs(ns.NearFriends()) do
         if f.letter then
             keys[#keys + 1] = f.key
@@ -260,6 +267,7 @@ end
 -- when the met record changes and at login.
 function ns.RefreshLetters()
     if not RetoldDB then return 0 end
+    if ns.testLetterKeys then return 0 end
     local letters, now = Letters(), Now()
     local keys = ns.WaitingLetters()
     local waiting = {}
@@ -298,6 +306,7 @@ end
 
 -- Opening the letters window counts as read
 function ns.ReadLetters()
+    if ns.testLetterKeys then return end
     local letters, now = Letters(), Now()
     for _, key in ipairs((ns.WaitingLetters())) do
         if not letters.read[key] then letters.read[key] = now end
@@ -410,8 +419,18 @@ local function InRun(adv, key)
     return false
 end
 
+-- (a test letter reads every character's books and runs on this account)
+local function AllRuns()
+    local out = {}
+    for _, a in ipairs(type(RetoldDB) == "table" and type(RetoldDB.adventures) == "table" and RetoldDB.adventures or {}) do
+        if type(a) == "table" and not a.shared then out[#out + 1] = a end
+    end
+    return out
+end
+
 function ns.LetterFacts(key)
-    local bond = ns.Bond and ns.Bond(key) or nil
+    local everyone = ns.testLetterKeys and true or nil
+    local bond = ns.Bond and ns.Bond(key, everyone) or nil
     local rec = ns.MetRecord(key) or (bond and ns.RecFromBond(bond))
     if not rec then return nil end
     local function Or(a, b) if a == nil or a == "" or a == 0 then return b end return a end
@@ -422,7 +441,7 @@ function ns.LetterFacts(key)
         ready = ns.NearFriendBar(rec) == "ready" or ns.BondBar(bond) == "ready", talks = rec.talks, trades = rec.trades, gifts = rec.gifts,
         duels = rec.duels, crafts = rec.crafts, dungeons = rec.dungeons, moments = {},
         knownTo = ns.KnownByOtherChars(key) }
-    for _, adv in ipairs(ns.MyRuns and ns.MyRuns() or {}) do
+    for _, adv in ipairs(everyone and AllRuns() or (ns.MyRuns and ns.MyRuns()) or {}) do
         if InRun(adv, key) and #f.moments < 6 then
             local dungeon = adv.kind == "dungeon" or adv.kind == "raid"
             -- (true or false only when the run says how many fell:

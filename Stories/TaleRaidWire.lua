@@ -109,6 +109,10 @@ local function Shape(tale, st)
     -- the spoils: yours and the inner circle's
     local mine = {}
     for _, p in ipairs(party) do mine[p.first] = true end
+    -- (12 Dec: and every one of the inner circle, shown as a figure or not)
+    for _, p in ipairs(type(st.participants) == "table" and st.participants or {}) do
+        if type(p) == "table" and p.tier == "inner" and p.name then mine[First(p.name)] = true end
+    end
     local keep = {}
     -- (your set pieces carry how far the set has come: the raid page's own reading)
     local progress = {}
@@ -117,7 +121,9 @@ local function Shape(tale, st)
     end
     for _, it in ipairs(tale.spoils or {}) do
         local who = it.who and First(it.who) or nil
-        if (not who or mine[who]) and #keep < 4 then
+        -- (12 Dec: a find of the inner circle stays though its finder is
+        -- not one of the figures shown: else "Spoils of ..." stood over nothing)
+        if (not who or mine[who] or it.mine) and #keep < 4 then
             it.setProgress = it.setProgress or progress[tostring(it.name or ""):gsub("^%[(.-)%]$", "%1"):lower()]
             keep[#keep + 1] = it
         end

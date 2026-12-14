@@ -24,7 +24,9 @@ local OURS = {
 
 ns.QuietGuard(function(context, trigger)
     if context ~= "recall" or trigger == "preview" then return nil end
-    if Shown(UI.frame) then return "our window" end
+    -- (the key "Call up a memory" is asked with the Retold window open and hidden
+    -- by Alt+Z: that window alone does not hold it back)
+    if Shown(UI.frame) and trigger ~= "call" then return "our window" end
     if UI.welcome and UI.welcome.active then return "the welcome" end
     for _, o in ipairs(OURS) do
         local t = UI[o[1]]

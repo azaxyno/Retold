@@ -2,258 +2,175 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- Options > General, AI & Copy and Copy tabs (0.8.2: split out of UI_Options.lua):
--- RP Copy, the RP button, Ctrl+C, and the slice tabs, which always stay
--- editable. Rows are built from ns.SETTINGS like every Options page.
+-- Options > Clipboard & Export (1.1.1: AI & Copy and Copy tabs in one
+-- tab): the live scene copy and Ctrl+C, the slice tabs (every tab and its
+-- contents always stay editable), and, last, the optional templates for
+-- your own AI. Rows are built from ns.SETTINGS like every tab.
 -- =========================================================
 local O = UI.options
-local NewPage, Note, SettingRows, NumberRow, LayoutNav = O.NewPage, O.Note, O.SettingRows, O.NumberRow, O.LayoutNav
-
--- ---------------------------------------------------------
--- General: the book button, the window, feedback and your signature
--- (1.0.1, the author 5 Dec: RP Copy and Ctrl+C moved to AI & Copy)
--- ---------------------------------------------------------
-do
-    local p = NewPage("GENERAL", "General")
-    local rows, y = SettingRows(p, -24, {
-        { key = "iconMode", label = "book button", names = { MINIMAP = "On the minimap", FLOAT = "Floating" },
-          tip = "On the minimap: the book button sits on the minimap's edge; drag it around. Floating (a new player's first pick): the book button you can drag anywhere on the screen. Both open the window on left-click and the recording menu on right-click." },
-    })
-    Note(p, "|cff8f9ba8Other shortcuts (open the window, add a companion, mark a moment, add a story note, start, pause or end a run) are in the game's own Esc > Options > Keybindings > AddOns > Retold. They have no keys until you set them.|r", 0, y - 8)
-    local resetBtn = UI.CreateSleekButton(p, 150, 24, "Reset Window", "tool")
-    resetBtn:SetPoint("TOPLEFT", 0, y - 62)
-    resetBtn.tipTitle = "|cffffd100Reset Window|r"
-    resetBtn.tipText = "Puts the window back to its default size in the middle of the screen."
-    resetBtn:SetScript("OnClick", function() UI.ResetWindow() end)
-    -- 0.6.5: feature ideas and bug reports (links to copy, plus the report)
-    local fbBtn = UI.CreateSleekButton(p, 150, 24, "Feedback", "gold")
-    fbBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
-    fbBtn.tipTitle = "|cffffd100Feedback|r"
-    fbBtn.tipText = "An idea or a bug? Shows where to send it, with a bug report (version and Retold's own saved errors, never chat) to paste in."
-    fbBtn:SetScript("OnClick", function() UI.OpenFeedback() end)
-    -- 1.0.1 (the author 5 Dec): the signature at the end of your books. No name
-    -- is typed: it is drawn by hand (shown here as the quill draws it), or,
-    -- with none drawn, the first name and the last name's first letter
-    local sigLabel = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    sigLabel:SetPoint("TOPLEFT", resetBtn, "BOTTOMLEFT", 0, -26)
-    sigLabel:SetText("Your signature")
-    local SIG_W, SIG_H = 240, 64
-    local sig = CreateFrame("Frame", nil, p)
-    sig:SetSize(SIG_W, SIG_H)
-    sig:SetPoint("LEFT", sigLabel, "RIGHT", 14, 0)
-    sig:EnableMouse(true)
-    sig.tipTitle = "|cffffd100Your signature|r"
-    sig.tipText = "Written in ink at the end of this character's books, and sent with a book you share. Click to sign by hand; with nothing drawn, books are signed with your first name and the first letter of your last (\"Elaini S.\")."
-    sig:SetScript("OnEnter", function(self) UI.Tooltip(self, self.tipTitle, self.tipText) end)
-    sig:SetScript("OnLeave", UI.HideTooltip)
-    local rule = sig:CreateTexture(nil, "BORDER")
-    rule:SetColorTexture(0.36, 0.23, 0.10, 0.45)
-    rule:SetHeight(1)
-    rule:SetPoint("BOTTOMLEFT", 6, SIG_H * 0.22)
-    rule:SetPoint("BOTTOMRIGHT", -6, SIG_H * 0.22)
-    sig.ink = CreateFrame("Frame", nil, sig)
-    sig.ink:SetAllPoints()
-    sig.typed = sig:CreateFontString(nil, "OVERLAY")
-    if UI.BookFont then UI.BookFont(sig.typed, "sign", 24) end
-    sig.typed:SetPoint("BOTTOMLEFT", sig, "BOTTOMLEFT", 10, SIG_H * 0.22 + 2)
-    sig.typed:SetTextColor(0.11, 0.14, 0.25)
-    function sig.Show()
-        local strokes = ns.SignStrokes and ns.SignStrokes(ns.CharGet("signDrawn"))
-        UI.DrawInk(sig.ink, strokes or {}, SIG_W, SIG_H, nil, 2.2)
-        sig.typed:SetText(strokes and "" or (ns.DefaultSignature(ns.Me()) or ""))
-        return strokes ~= nil
+local K = O.kit
+local Note = function(parent, text, x, y)
+    local fs = UI.Label(parent, text, "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", x, y)
+    fs:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+    fs:SetJustifyV("TOP")
+    return fs
+end
+local copyOn = function() return ns.RpCopyOn() end
+-- (11 Dec) RP Copy is a button: its settings stay folded until it is pressed,
+-- whatever the switch says. Folded at each start; not saved.
+-- ONLY RP Copy is inside the fold (the switch, Ctrl+C, chat messages per
+-- source, the RP reply template it pastes into and the Copy tabs editor).
+-- The story templates and their options sit outside it, always shown, and
+-- never follow the RP Copy switch.
+O.copyOpen = false
+local isOpen = function() return O.copyOpen == true end
+local openCopy = function() return O.copyOpen == true and ns.RpCopyOn() end
+O.copyFold = {
+    inside = { "rpCopy switch", "Ctrl+C rows", "chat messages per source", "RP Template + reply length", "Copy tabs (SLICES)" },
+    outside = { "fold button + RP Copy text", "story templates (TEMPLATES): Dungeon, Adventure, Raid, Natural name mix, Retold skill tick, README note" },
+}
+O.openFor = O.openFor or {}
+for _, k in ipairs({ "AICOPY", "SLICES" }) do
+    O.openFor[k] = function() O.copyOpen = true end
+end
+-- What the Clipboard & Export tab shows right now, inside and outside the fold
+function O.CopyFoldNote(when)
+    local t = O.tabs and O.tabs.COPY
+    local shown, hidden = {}, {}
+    for _, sc in ipairs(t and t.sections or {}) do
+        local f = sc.frame
+        local on = f and f.IsShown and f:IsShown()
+        table.insert(on and shown or hidden, tostring(sc.key or sc.head or "?"))
     end
-    local hand = UI.CreateSleekButton(p, 130, 24, "Sign by hand...", "gold")
-    hand:SetPoint("LEFT", sig, "RIGHT", 10, 0)
-    hand.tipTitle = "|cffffd100Sign by hand|r"
-    hand.tipText = "Draw your signature with the mouse. Your books end with it in ink; clear it to sign with your first name and last initial again."
-    local function HandLabel()
-        local drawn = sig.Show()
-        hand:SetText(drawn and "Sign again..." or "Sign by hand...")
+    local inner = {}
+    for _, b in ipairs(O.copyFoldBlocks or {}) do
+        local r = b.regions and b.regions[1]
+        inner[#inner + 1] = b.name .. "=" .. ((r and r.IsShown and r:IsShown()) and "shown" or "hidden")
     end
-    hand:SetScript("OnClick", function() UI.OpenSignPad(HandLabel) end)
-    hand:HookScript("OnShow", HandLabel)
-    sig:SetScript("OnMouseUp", function() UI.OpenSignPad(HandLabel) end)
-    O.signHand, O.signature, O.SignatureShown = hand, sig, HandLabel
-    O.refresh.GENERAL = function()
-        rows()
-        HandLabel()
-    end
+    local note = string.format("%s: RP Copy %s, fold %s; sections shown: %s; hidden: %s; inside fold: %s; outside fold: %s; column %d px",
+        when or "look", ns.RpCopyOn() and "on" or "off", O.copyOpen and "open" or "folded",
+        table.concat(shown, ","), table.concat(hidden, ","), table.concat(inner, ","),
+        table.concat(O.copyFold.outside, " | "), math.floor(t and t.height or 0))
+    ns.Debug("ui", "options copy: " .. note)
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("options copy fold", note) end
+    return note
 end
 
 -- ---------------------------------------------------------
--- AI & Copy (1.0.1, the author 5 Dec: "move all the AI Copy options ... to a
--- different category"): everything that only serves your own AI, in one
--- place near the end: RP Copy and Ctrl+C, the RP template and its reply
--- length, the story templates and their two ticks. The rows scroll.
+-- Scene and chat copy (RP Copy and Ctrl+C)
 -- ---------------------------------------------------------
 do
-    local p = NewPage("AICOPY", "AI & Copy")
-    local intro = Note(p, "|cffd8dee9Only for your own AI, if you use one: the live scene copy for role-play, and the templates for a richer telling of your books. Retold writes every book itself without any of it.|r", 0, -20)
-    local scroll = CreateFrame("ScrollFrame", "RetoldOptAIScroll", p, "UIPanelScrollFrameTemplate")
-    scroll.scrollBarHideable = true
-    local child = CreateFrame("Frame", nil, scroll)
-    child:SetSize(300, 400)
-    scroll:SetScrollChild(child)
-    scroll:EnableMouseWheel(true)
-    local function Head(text) return UI.Label(child, "|cffffd100" .. text .. "|r", "GameFontHighlightSmall") end
-    local function Holder() local h = CreateFrame("Frame", nil, child) h:SetSize(300, 24) return h end
-
-    -- RP Copy and Ctrl+C
-    local copyHead = Head("The scene copy")
-    local masterBox = Holder()
-    local masterRows, _, masterBtns = SettingRows(masterBox, 0, {
-        { key = "rpCopy", label = "RP Copy",
-          tip = "The live scene copy: the Copy view, Ctrl+C, slice tabs, Nearby companions and the RP reply template. OFF: none of it runs and Retold keeps no chat for it. Recordings, companions and the Story Book still work.",
-          after = function() LayoutNav() if UI.RefreshOptionsPage then UI.RefreshOptionsPage() end end },
-    })
-    local copyBox = Holder()
-    local copyRows, _, copyBtns = SettingRows(copyBox, 0, {
+    local sec = O.Section("COPY", 10, "AICOPY", "Scene and chat copy")
+    sec:Text("RP Copy is for people who want to use an AI for their RP interactions: it copies the live scene for your own AI to answer in character. Retold writes every book itself without it.")
+    local btn
+    btn = K.Button(sec.frame, "RP Copy settings", "Opens or folds the RP Copy settings: the switch, Ctrl+C, chat messages, the RP template and the copy tabs.", function()
+        O.copyOpen = not O.copyOpen
+        btn:SetText(O.copyOpen and "Hide RP Copy settings" or "RP Copy settings")
+        UI.RefreshOptionsPage()
+        O.CopyFoldNote(O.copyOpen and "opened" or "folded")
+    end)
+    sec:Buttons({ btn })
+    sec:Rows({
+        { key = "rpCopy", label = "RP Copy (live scene copy)",
+          tip = "For people who use an AI for RP interactions. The live scene copy: the Copy view, Ctrl+C, slice tabs, Nearby companions and the RP reply template. Off: none of it runs and Retold keeps no chat for it. Recordings, companions and the Story Book still work.",
+          after = function() O.LayoutNav() end },
+    }, { shown = isOpen })
+    sec:Text("|cffffb74dRP Copy is off: Ctrl+C, the Copy view and its chat buffers are not running.|r",
+        { shown = function() return isOpen() and not copyOn() end, muted = false })
+    sec:Rows({
         { key = "quickCtrlC", label = "Ctrl+C copies the scene",
           tip = "In the game world (no text box focused), Ctrl+C copies the last slice tab you used. Off by default: Ctrl+C is left to the game, and you copy from the Copy page (the window in the study).",
           after = function() UI.UpdateOverrideBindings() end },
         { key = "copyMode", label = "Ctrl+C style", names = { INSTANT = "Instant", BOX = "Copy box" },
-          tip = "Instant: hold Ctrl a blink, press C, done. Copy box: Ctrl+C shows the snapshot selected in a small box; Ctrl+C there copies it. Copy box is the default. With Instant, a Ctrl+key you press after holding Ctrl a moment can be taken by the copy." },
+          active = function() return ns.Get("quickCtrlC") end,
+          tip = "Instant: hold Ctrl a blink, press C, done. Copy box (default): Ctrl+C shows the snapshot selected in a small box; Ctrl+C there copies it. With Instant, a Ctrl+key you press after holding Ctrl a moment can be taken by the copy." },
         { key = "quickNote", label = "Ask for an instruction on Ctrl+C",
           tip = "Ctrl+C first opens a one-line box for a quick instruction to your AI (\"be flirty\", \"reply to Thrall\"). Type it and press Ctrl+C right there: the scene is copied with it as its [Instruction] line. Esc copies without one.",
           after = function() UI.SyncCopyChip() end },
-    })
-    local msgBox = Holder()
-    local msgRefresh = NumberRow(msgBox, 0, 0, "Chat messages per source", "messages",
-        "How many recent messages each chat source puts in a snapshot. Expand on the Copy view doubles it.")
-    local off = Note(child, "", 0, 0)
-    local tabsNote = Note(child, "|cff8f9ba8Which chat each slice tab copies: the Copy tabs page, right after this one.|r", 0, 0)
-
-    -- the RP template
-    local rpHead = Head("Your character skill (one time)")
-    local rpNote = Note(child,
-        "|cffd8dee9Copy the RP Template, fill in your character, and make it a Skill in Gemini, a Project in ChatGPT, or a Skill or Project in Claude. " ..
-        "Name its trigger after your character (like |cff69ccf0" .. ns.SkillCall(ns.DEFAULT_TRIGGER) .. "|cffd8dee9, the Skill Call every tab uses unless you change it in Copy tabs).|r",
-        0, 0)
-    local rpBox = Holder()
-    local rpBtn = UI.CreateSleekButton(rpBox, 130, 24, "RP Template", "gold")
+    }, { shown = openCopy, gapAbove = 0 })
+    sec:Number("messages", "Chat messages per source",
+        "How many recent messages each chat source puts in a snapshot. Expand on the Copy view doubles it.", { shown = openCopy, gapAbove = 0 })
+    -- the RP reply template is what the live copy's Skill Call pastes into:
+    -- it serves RP Copy only, so it folds with it
+    sec:Text("|cffd8dee9Your character skill (one time):|r " .. K.MUTED .. "copy the RP Template, fill in your character, and make it a Skill or Project in your AI. " ..
+        "Name its trigger after your character (like |cff69ccf0" .. ns.SkillCall(ns.DEFAULT_TRIGGER) .. "|r" .. K.MUTED .. ", the Skill Call every copy tab uses unless you change it).|r",
+        { shown = openCopy, muted = false, gapAbove = 8 })
+    local rpBtn = K.Button(sec.frame, "RP Template", "Opens the RP template to copy into your AI as a skill.",
+        function() UI.OpenSkillTemplateModal("RP") end)
     rpBtn:SetIcon(UI.ICONS.COPY, 16)
-    rpBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("RP") end)
-    local lenRows, _, lenBtns = SettingRows(rpBox, 0, {
-        { key = "rpReplyLength", label = "Replies", names = { SHORT = "Short", MEDIUM = "Medium", LONG = "Long" },
+    sec:Buttons({ rpBtn }, { shown = openCopy })
+    sec:Rows({
+        { key = "rpReplyLength", label = "Reply length", names = { SHORT = "Short", MEDIUM = "Medium", LONG = "Long" },
           tip = "How long the RP template asks replies to be. Short is like real chat (about 5 to 14 words). Copy the template again after changing it." },
-    })
-    lenBtns[1].fixedW = true
-    lenBtns[1]:SetHeight(24)
+    }, { shown = openCopy, gapAbove = 4 })
+    O.copyFoldBlocks = {}
+    local names = { "text", "fold button", "rpCopy switch", "off notice", "Ctrl+C rows", "chat messages", "skill note", "RP Template", "reply length" }
+    for i, b in ipairs(sec.blocks or {}) do
+        if names[i] and i > 2 then O.copyFoldBlocks[#O.copyFoldBlocks + 1] = { name = names[i], regions = b.regions } end
+    end
+end
 
-    -- the story templates
-    local storyHead = Head("A richer telling from your own AI")
-    local storyNote = Note(child,
-        "|cffd8dee9Open a run in the Journal and click |cffffd100Tell it richer...|cffd8dee9: the adventure is already selected, so press Ctrl+C, paste it into any AI chat, then paste the story it writes back on the same page. " ..
-        "|cff9aa5b4Advanced: use a skill.|cffd8dee9 Make a template below a skill in your AI (Dungeon: 'use " .. ns.STORY_SKILLS.dungeon .. "', Adventure: 'use " .. ns.STORY_SKILLS.world .. "', Raid: 'use " .. ns.STORY_SKILLS.raid .. "') " ..
-        "and tick My AI already has the Retold skill.|r",
-        0, 0)
-    local tplBox = Holder()
-    local dBtn = UI.CreateSleekButton(tplBox, 160, 24, "Dungeon Template", "gold")
-    dBtn:SetIcon(UI.ICONS.STORY, 16)
+-- ---------------------------------------------------------
+-- Optional AI story templates (last on the tab, quietly)
+-- ---------------------------------------------------------
+do
+    -- outside the RP Copy fold: always shown, whatever the RP Copy switch says
+    local sec = O.Section("COPY", 30, "TEMPLATES", "Optional AI story templates")
+    sec:Text("|cffd8dee9A richer telling of a book:|r " .. K.MUTED .. "open a run in the Journal and click |cffffd100Tell it richer...|r" .. K.MUTED ..
+        ": the adventure is already selected, so press Ctrl+C, paste it into any AI chat, then paste the story it writes back on the same page. " ..
+        "Advanced: make a template below a skill in your AI (Dungeon: 'use " .. ns.STORY_SKILLS.dungeon .. "', Adventure: 'use " .. ns.STORY_SKILLS.world ..
+        "', Raid: 'use " .. ns.STORY_SKILLS.raid .. "') and tick My AI already has the Retold skill.|r", { muted = false })
+    local dBtn = K.Button(sec.frame, "Dungeon Template", "The template for a dungeon's story.", function() UI.OpenSkillTemplateModal("STORY") end)
+    local aBtn = K.Button(sec.frame, "Adventure Template", "The template for an open-world adventure's story.", function() UI.OpenSkillTemplateModal("ADVENTURE") end)
+    local rBtn = K.Button(sec.frame, "Raid Template", "The template for a raid night's story.", function() UI.OpenSkillTemplateModal("RAID") end)
+    for _, b in ipairs({ dBtn, aBtn, rBtn }) do b:SetIcon(UI.ICONS.STORY, 16) end
     UI.SetButtonLabels(dBtn, "Dungeon Template", "Dungeon")
-    dBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("STORY") end)
-    local aBtn = UI.CreateSleekButton(tplBox, 150, 24, "Adventure Template", "gold")
-    aBtn:SetIcon(UI.ICONS.STORY, 16)
     UI.SetButtonLabels(aBtn, "Adventure Template", "Adventure")
-    aBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("ADVENTURE") end)
-    local rBtn = UI.CreateSleekButton(tplBox, 150, 24, "Raid Template", "gold")
-    rBtn:SetIcon(UI.ICONS.STORY, 16)
     UI.SetButtonLabels(rBtn, "Raid Template", "Raid")
-    rBtn:SetScript("OnClick", function() UI.OpenSkillTemplateModal("RAID") end)
-    local tickBox = Holder()
-    local tickRows, _, tickBtns = SettingRows(tickBox, 0, {
+    sec:Buttons({ dBtn, aBtn, rBtn })
+    sec:Rows({
         { key = "storyFirstNames", label = "Natural name mix",
           tip = "On (default): the story templates ask the AI for a person's full name on first mention in a chapter and their first name after that. Off: full names every time. If you use a skill, copy the template again after changing it." },
         { key = "aiSkill", label = "My AI already has the Retold skill",
           tip = "Off (default): Tell it richer copies the adventure with the story rules, so any AI chat can write it. On: it copies the adventure alone, for an AI that already has a story template as a skill. The same tick is on the Tell it richer page." },
     })
-    local plan = Note(child, "|cff9aa5b4Which AI and which plan? See the README's Requirements section.|r", 0, 0)
+    sec:Text("Which AI and which plan? See the README's Requirements section.")
+end
 
-    O.refresh.AICOPY = function()
-        local w = math.max(250, math.floor(p:GetWidth() or 0))
-        intro:SetWidth(w)
-        local top = 20 + math.ceil(intro:GetStringHeight() or 30) + 10
-        scroll:ClearAllPoints()
-        scroll:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -top)
-        scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -22, 0)
-        local cw = w - 26
-        child:SetWidth(cw)
-        local on = ns.RpCopyOn()
-        local y = 0
-        local function Put(region, h)
-            region:ClearAllPoints()
-            region:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            if region.SetWidth then region:SetWidth(cw) end
-            y = y + h
-        end
-        local function Text(fs, gap)
-            if not fs:IsShown() then return end
-            fs:ClearAllPoints()
-            fs:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            fs:SetWidth(cw)
-            y = y + math.ceil(fs:GetStringHeight() or 14) + (gap or 6)
-        end
-        local function Rows(box, refresh, buttons, rowH)
-            refresh()
-            box:ClearAllPoints()
-            box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            box:SetWidth(cw)
-            box:SetHeight(UI.FlowRow(box, buttons, nil, { width = cw, rowH = rowH or 20, gap = 6 }))
-            y = y + box:GetHeight() + 8
-        end
-        Put(copyHead, 16)
-        Rows(masterBox, masterRows, masterBtns)
-        off:SetText(on and "" or "|cffffb74dRP Copy is off: Ctrl+C, the Copy view and its chat buffers are not running.|r")
-        off:SetShown(not on)
-        Text(off)
-        for _, x in ipairs({ copyBox, msgBox, tabsNote, rpHead, rpNote, rpBox }) do x:SetShown(on) end
-        if on then
-            Rows(copyBox, copyRows, copyBtns)
-            msgRefresh()
-            Put(msgBox, 28)
-            Text(tabsNote, 12)
-            Put(rpHead, 16)
-            Text(rpNote)
-            lenRows()
-            rpBox:ClearAllPoints()
-            rpBox:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            rpBox:SetWidth(cw)
-            rpBox:SetHeight(UI.FlowRow(rpBox, { rpBtn, lenBtns[1] }, nil, { width = cw, rowH = 24, gap = 6 }))
-            y = y + rpBox:GetHeight() + 12
-        else
-            y = y + 6
-        end
-        Put(storyHead, 16)
-        Text(storyNote)
-        tplBox:ClearAllPoints()
-        tplBox:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-        tplBox:SetWidth(cw)
-        tplBox:SetHeight(UI.FlowRow(tplBox, { dBtn, aBtn, rBtn }, nil, { width = cw, rowH = 24, gap = 6 }))
-        y = y + tplBox:GetHeight() + 8
-        Rows(tickBox, tickRows, tickBtns)
-        Text(plan)
-        child:SetHeight(y)
-        if scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
-    end
+-- a framed button of the tab editor (no help line of its own)
+local function FB(parent, w, h, text, style)
+    local b = K.Button(parent, text, nil, nil, style or "plain")
+    b.tipTitle = nil
+    b:SetSize(w, h)
+    return b
 end
 
 -- ---------------------------------------------------------
 -- Slice Tabs (RP Copy): every tab and its contents stay editable
 -- ---------------------------------------------------------
 do
-    local p = NewPage("SLICES", "Copy tabs")
+    local sec = O.Section("COPY", 20, "SLICES", "Copy tabs", { shown = openCopy })
+    local p = CreateFrame("Frame", nil, sec.frame)
+    p:SetSize(420, 282)
+    sec:Custom(p, function(holder, y, w)
+        p:ClearAllPoints()
+        p:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -y)
+        p:SetWidth(w)
+        if O.refresh.SLICES then O.refresh.SLICES() end
+        return 282
+    end)
     local S = { rows = {}, checks = {} }
 
     local list = CreateFrame("Frame", nil, p, UI.BACKDROP)
     list:SetWidth(132)
-    list:SetPoint("TOPLEFT", 0, -24)
+    list:SetPoint("TOPLEFT", 0, 0)
     list:SetPoint("BOTTOMLEFT", 0, 28)
     UI.ApplyPanelLook(list)
 
-    local addBtn = UI.CreateSleekButton(p, 64, 22, "+ New", "gold")
+    local addBtn = FB(p, 64, 22, "+ New", "gold")
     addBtn:SetPoint("BOTTOMLEFT", 0, 2)
-    local resetBtn = UI.CreateSleekButton(p, 64, 22, "Reset", "danger")
+    local resetBtn = FB(p, 64, 22, "Reset", "danger")
     resetBtn:SetPoint("LEFT", addBtn, "RIGHT", 4, 0)
     resetBtn.tipTitle = "|cffff6b6bReset Tabs|r"
     resetBtn.tipText = "Click twice to restore the default slice tabs."
@@ -275,9 +192,9 @@ do
     S.name:SetSize(110, 20)
     S.name:SetPoint("TOPLEFT", 6, -16)
     S.name:SetAutoFocus(false)
-    S.up = UI.CreateSleekButton(ed, 40, 20, "Up")
+    S.up = FB(ed, 40, 20, "Up")
     S.up:SetPoint("TOPRIGHT", -44, -16)
-    S.down = UI.CreateSleekButton(ed, 40, 20, "Down")
+    S.down = FB(ed, 40, 20, "Down")
     S.down:SetPoint("TOPRIGHT", 0, -16)
 
     UI.Label(ed, "Skill Call (line 1, calls your AI skill):"):SetPoint("TOPLEFT", 0, -42)
@@ -311,9 +228,9 @@ do
         S.checks[d.key] = cb
     end
 
-    S.save = UI.CreateSleekButton(ed, 96, 22, "Save Tab", "gold")
+    S.save = FB(ed, 96, 22, "Save Tab", "gold")
     S.save:SetPoint("BOTTOMLEFT", 0, 2)
-    S.del = UI.CreateSleekButton(ed, 88, 22, "Delete Tab", "danger")
+    S.del = FB(ed, 88, 22, "Delete Tab", "danger")
     S.del:SetPoint("BOTTOMRIGHT", 0, 2)
 
     local function Selected()
@@ -339,7 +256,7 @@ do
         for idx, t in ipairs(RetoldDB.tabs) do
             local rb = S.rows[idx]
             if not rb then
-                rb = UI.CreateSleekButton(child, 96, 22, "")
+                rb = FB(child, 96, 22, "")
                 S.rows[idx] = rb
             end
             rb:SetPoint("TOPLEFT", 0, -(idx - 1) * 24)

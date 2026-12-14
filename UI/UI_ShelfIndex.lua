@@ -149,7 +149,7 @@ local function MakeMarker()
     end
     m.tipAnchor = "ANCHOR_RIGHT"
     m:SetScript("OnEnter", function(self)
-        if self.words then UI.Tooltip(self, GOLD .. self.words[2] .. "|r", self.words[3] .. ".", self.tip) end
+        if self.words then UI.Tooltip(self, GOLD .. self.words[2] .. "|r") end
     end)
     m:SetScript("OnLeave", function() UI.HideTooltip() end)
     -- (a click opens a folded place or folds the open one; on any other
@@ -340,7 +340,7 @@ local function Row(i)
     b:SetScript("OnClick", function(self) C.ShowGroup(self.group) end)
     b:SetScript("OnEnter", function(self)
         self.name:SetTextColor(CU.red[1], CU.red[2], CU.red[3])
-        if self.full then UI.Tooltip(self, GOLD .. self.full .. "|r", self.countText, "|cff8f9ba8Click to go to it.|r") end
+        if self.full then UI.Tooltip(self, GOLD .. self.full .. "|r", self.countText) end
     end)
     b:SetScript("OnLeave", function(self)
         self.name:SetTextColor(CU.paperInk[1], CU.paperInk[2], CU.paperInk[3])

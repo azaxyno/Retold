@@ -25,8 +25,8 @@ local function HasLastName(name)
     return tostring(name or ""):find("%S%s+%S") ~= nil
 end
 
--- The entry for this member in list, or nil. "Morai" and "Morai Galeclaw"
--- are one member when nobody else in the list is a Morai: first names
+-- The entry for this member in list, or nil. "Tavish" and "Tavish Ironbrook"
+-- are one member when nobody else in the list is a Tavish: first names
 -- repeat on Forever, only first and last name together are unique.
 local function FindMember(list, guid, name)
     local low = name:lower()
@@ -118,7 +118,7 @@ end
 
 -- 1.1.0: one name per member. The game gives a member's first name alone
 -- at times (out of sight, inside a dungeon) and the full name a second
--- later, so "Solbrasa" and "Solbrasa Gnomenator" are one person. A first
+-- later, so "Corvin" and "Corvin Tinkerfoot" are one person. A first
 -- name alone becomes the run's full name for it when exactly one member
 -- (or candidate) of the run has that first name; otherwise it is kept.
 local function RosterLists(run)
@@ -224,7 +224,7 @@ function ns.SyncAdventureRoster()
             end
         end
         seen[p] = true
-        -- "Morai" becomes "Morai Galeclaw" once the full name is known
+        -- "Tavish" becomes "Tavish Ironbrook" once the full name is known
         if HasLastName(fullName) and not HasLastName(p.name) then p.name = fullName end
         p.guid = p.guid or guid
 
@@ -315,7 +315,7 @@ end
 -- a minute (never you), and clears the working fields (groupSecs stays,
 -- so a resumed run keeps counting)
 -- 0.6.4: a roster as it should read, for runs and stories recorded
--- before the fix: "Morai" folds into "Morai Galeclaw" when only one Morai
+-- before the fix: "Tavish" folds into "Tavish Ironbrook" when only one Tavish
 -- is listed, and a name listed twice is listed once. Returns new tables;
 -- the saved roster is unchanged.
 -- 1.0: a live run (not yet finished) leaves out the same strays the run's

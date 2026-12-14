@@ -208,7 +208,6 @@ do
         if link == "rpcnote:free" then
             GameTooltip:SetOwner(owner or UIParent, "ANCHOR_CURSOR")
             GameTooltip:SetText("Told freely", 0.70, 0.08, 0.06)
-            GameTooltip:AddLine(ns.TOLD_FREELY_TIP, 1, 1, 1, true)
             -- (1.1.0: and which numbers, at most 8; a friend's book has none)
             local st = K.CurrentStory and K.CurrentStory() or nil
             local free = st and ns.StoryToldFreely and ns.StoryToldFreely(st)

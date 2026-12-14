@@ -453,7 +453,7 @@ never:SetScript("OnLeave", function(self) self.label:SetAlpha(0.7) end)
 never:SetScript("OnClick", function()
     ns.Set("awayReading", false)
     if ns.AwayIsOpen() then ns.AwayClose("turned off") end
-    print("|cffffd100Retold|r It won't open while you're away. |cff9aa5b4Turn it on again in Options > Reading by the fire.|r")
+    print("|cffffd100Retold|r It won't open while you're away. |cff9aa5b4Turn it on again in Options > Chronicles & Recalls > Reading by the fire.|r")
 end)
 AW.never = never
 

@@ -4,8 +4,8 @@
 -- sentence, by the kind of line it is ("she had forgotten to soul gem
 -- the healer"), or, when it is one of the few lines that landed, the
 -- speaker's own words, cleaned.
---  * The pen (Talk.NewPen): names (full on the first mention, then the
---    first name, in the class's colour), "she" for the subject of two
+--  * The pen (Talk.NewPen): names (the first name; the whole one only
+--    where two share it, in the class's colour), "she" for the subject of two
 --    sentences in a row, and the wording picked from NarratorWords.lua.
 --  * Talk.Tell(u, pen, para, o) adds the sentences of one utterance to a
 --    paragraph. It never guesses: a line it can neither retell by a safe
@@ -28,10 +28,10 @@ function Talk.NewPen(read, seed)
     local W = ns.NarratorWords()
     local P = read.people
     local pen = { read = read, P = P, W = W, n = tonumber(seed) or 1, last = {}, quotes = 0 }
+    pen.seed0 = pen.n
     -- 1.1.0 (phase 4): what the paragraph being written has said so far
     -- (pen.NewPara starts it afresh; see pen.Subject and pen.Ref below)
     pen.disc = { mentionedInPara = {} }
-    local said = {}
     local mix = not (ns.Get and ns.Get("storyFirstNames") == false)
 
     -- a word in one of the story's inks (the book darkens it for paper)
@@ -44,15 +44,16 @@ function Talk.NewPen(read, seed)
         local file = p and p.classFile and tostring(p.classFile):upper()
         return file and ns.CLASS_COLORS and ns.CLASS_COLORS[file] or nil
     end
-    -- a person as written now: full the first time, then the first name
+    -- a person as written now: the first name, always (1.2, the author's
+    -- ruling W2); the whole name only when two of the party share the
+    -- first name (then for both, every time) or when first names are off.
+    -- The cover, the party list and Page 2 keep the whole names.
     function pen.Name(full)
         full = P.Full(full)
         if not P.by[full] then return full end
         local first = First(full)
         local unique = P.firsts[first:lower()] == full
-        local shown = full
-        if mix and unique and full:find(" ", 1, true) and said[full] then shown = first end
-        said[full] = true
+        local shown = (mix and unique) and first or full
         pen.disc.mentionedInPara[full] = true
         return pen.Ink(ClassInk(full), shown)
     end
@@ -72,7 +73,10 @@ function Talk.NewPen(read, seed)
         local look, short
         if ns.BossWords then look, short = ns.BossWords(foe) end
         local key = tostring(foe or ""):lower()
-        local name = pen.Ink(ns.COLORS and ns.COLORS.boss, foe)
+        -- (1.2: "The Butcher" inside a sentence is "the Butcher": the article is lower case and
+        -- outside the ink; where the sentence begins with it, W.Cap sets it again)
+        local article, bare = W.Article(foe)
+        local name = article .. pen.Ink(ns.COLORS and ns.COLORS.boss, bare)
         if not look then bossSaid[key] = true return name end
         local first = not bossSaid[key]
         bossSaid[key] = true
@@ -155,6 +159,9 @@ function Talk.NewPen(read, seed)
     -- table's own, as for a flavor bank; the key still names them in the ring)
     function pen.Raw(key, slots, lines)
         local bank = lines or W.lines[key]
+        -- (1.3) the chronicler (pen.voice == 2, NarratorFalls.lua): its own
+        -- wording of a key where it has one, and never a retired one
+        if pen.voice == 2 then bank = ns.narratorFalls.Wordings(key, bank, lines) end
         if type(bank) == "string" then bank = { bank } end
         if not bank then return nil end
         local at = pen.Roll(#bank)
@@ -289,7 +296,7 @@ function Talk.NewPen(read, seed)
         local pr, name = P.Pron(who), First(P.Full(who))
         t.S = pen.Subject(who)
         -- (1.1.0: with no known pronoun the object is "them", never the name
-        -- again: "Mira pulled them back", not "Mira pulled Elaini back")
+        -- again: "Mira pulled them back", not "Mira pulled Isolde back")
         t.he, t.him, t.his, t.himself = pr and pr.sub or name, pr and pr.obj or "them", pr and pr.pos or W.Possessive(name), pr and pr.refl or name
         if to then
             local p2, n2 = P.Pron(to), First(P.Full(to))
@@ -504,11 +511,15 @@ local function Verb(u, pen, kind)
         local mood = MoodOf(u)
         if u.cheer then key = "verb.cheer"
         elseif mood then key = "verb." .. mood
-        elseif u.inCharacter and kind == "said" then key = "verb.inCharacter"
+        elseif u.inCharacter and kind == "said" then
+            -- (1.3: with the new first page on, for a dungeon or raid night, in-character talk is
+            -- said calmly: "proclaimed" suits a speech, not a quip across the party)
+            local calm = pen.voice == 2
+            key = calm and "verb.inCharacter.calm" or "verb.inCharacter"
         else key = kind == "answered" and "verb.answered" or (kind == "inline" and "verb.inline" or "verb.said") end
     end
     -- 0.8.3: a plain line from someone whose tone you set: "teased"
-    local toned = (key == "verb.said" or key == "verb.inline" or key == "verb.inCharacter") and ns.narratorPeople.ToneVerb(pen, u.who) or nil
+    local toned = (key == "verb.said" or key == "verb.inline" or key == "verb.inCharacter" or key == "verb.inCharacter.calm") and ns.narratorPeople.ToneVerb(pen, u.who) or nil
     if toned then pen.saidRun = 0 return toned end
     local v = pen.Raw(key)
     -- "said" twice running is fine; a third time the narrator finds another
@@ -595,13 +606,49 @@ function Talk.Tell(u, pen, para, o)
     local W = pen.W
     local before = #para
     pen.said = nil
+    -- (1.2) the run of sentences holding a quote goes on into a new paragraph only when the
+    -- paragraph before held just that one sentence (a sentence alone joins the next one's)
+    if para ~= pen.qParaRef then
+        if not (pen.qParaRef and #pen.qParaRef <= 1) then pen.qRun = 0 end
+        pen.qParaRef = para
+    end
+    -- (1.3, pass 2b, the chronicler only) a line of a staged exchange is told
+    -- as its whole block the first time the walk meets one of its lines
+    -- (NarratorStage.lua); its other lines then add nothing
+    local blk = pen.voice == 2 and pen.stage and pen.stage.of[u]
+    if blk then
+        if ns.narratorStage.Put(blk, function(s) para[#para + 1] = W.Cap(s) end) then
+            pen.qRun = 0
+            return #para - before
+        end
+        return 0
+    end
     local lead = (o.later and o.later >= 90) and pen.Raw("later", { later = W.Later(o.later) }) or ""
+    -- (1.2) a quote that would be the fourth sentence in a row holding one, in the fall's
+    -- talk told whole, joins the sentence before it: "x", and Wick replied: "y."
+    local weave = false
+    local OPENERS = { A = true, Soon = true, Then = true, Later = true, After = true, Some = true, The = true, Before = true, With = true,
+        Once = true, When = true, On = true, One = true, Moments = true, Not = true, Nobody = true, In = true,
+        He = true, She = true, They = true, It = true, His = true, Her = true, Their = true }
     local function Put(s)
         if not s then return end
+        if weave then
+            weave = false
+            local prev = para[#para]
+            if type(prev) == "string" and #para >= 1 and prev:find('["]%.?$') and not prev:find("[%z\1-\8]$") then
+                local joint = prev:find('[%?!]"$') and " and " or ", and "
+                prev = prev:gsub('%."$', '"'):gsub('"%.$', '"')
+                local first = s:match("^%u%l*")
+                if first and OPENERS[first] then s = first:lower() .. s:sub(#first + 1) end
+                para[#para] = prev .. joint .. s
+                return
+            end
+        end
         if #para == before and lead ~= "" then
             -- "a while later, she asked": the pronoun keeps its small letter
             s = lead .. W.Small(s)
         end
+        pen.qRun = 0
         para[#para + 1] = W.Cap(s)
     end
     local gemTitle
@@ -654,16 +701,34 @@ function Talk.Tell(u, pen, para, o)
         return #para - before
     end
 
+    -- 1.2 (Tier 1 of the two tiers of chat): routine talk in a plain situation is
+    -- told in the narrator's own fixed words, its typed lines left to the card
+    if ns.narratorTier1 and ns.narratorTier1.Tell(u, pen, Put, o) then
+        pen.toldAt, pen.toldWho, pen.toldQuote = u.tEnd or u.t, u.who, false
+        return #para - before
+    end
+
     local gem = u.setupOf or u.reaction or u.echo or u.replyKept or u.dying or u.goodbye or u.shout or u.qaQ or u.qaA or u.parting or u.cheer or u.landed or u.isComeback or u.comeback or u.banter or u.isBanter or u.tooSoon or u.afterSoon or u.inCharacter
         or u.stranger or u.punchline or o.plain or o.quote
     local strong = false
     for _, a in ipairs(u.real or {}) do if RETELL_FIRST[a.act] then strong = true end end
 
+    local wove = false
+    local capped = false
     local function TryQuote()
         -- (1.1.0: a shouted warning is quoted as the shout, a why or how with a question mark)
         -- (zero censorship: the whole line as typed, so a shout keeps the words that set it up)
         local q, meta = QuoteOf(u.text, pen, u.replyKept and true or nil)
         if not q then return false end
+        -- (1.2: never four sentences in a row that each hold a quote: the fourth line of a
+        -- run goes to its talk card, not onto the page; the fall's talk is told whole)
+        do
+            local run = pen.qRun or 0
+            if run >= 3 then
+                if u.afterFall or u.inArc or o.must then weave = true else capped = true return false end
+            end
+            pen.qRunWas, wove = run, weave
+        end
         if u.qaQ and not q:find("[%.!%?]$") then q = q .. "?" elseif u.qaQ then q = q:gsub("%.$", "?") end
         if meta.short and not u.stranger and not o.plain and not u.afterSoon and not (u.tooSoon and u.soonSure) then
             -- a short line and its short answer share one sentence
@@ -687,6 +752,8 @@ function Talk.Tell(u, pen, para, o)
             Put(QuoteLead(u, pen, meta, o) .. " \"" .. q .. "\"")
         end
         pen.quotes = pen.quotes + 1
+        -- (the sentences in a row that hold a quote: the paragraph may not hold a fourth)
+        pen.qRun = (wove and (pen.qRunWas or 0)) or ((pen.qRunWas or 0) + 1)
         -- (the words as they stand on the page: NarratorCards.lua)
         pen.said = q
         -- (every line quoted in the book, for the back cover's pick)
@@ -697,6 +764,8 @@ function Talk.Tell(u, pen, para, o)
 
     local quoted = false
     if gem and (not strong or u.setupOf or u.replyKept) then quoted = TryQuote() end
+    -- (1.2) a line the run of quotes left out stays in its card, never retold
+    if capped then return 0 end
     if not quoted then
         -- the acts worth retelling, the two best, in the order they were said
         local acts = {}
@@ -713,6 +782,7 @@ function Talk.Tell(u, pen, para, o)
         for _, x in ipairs(acts) do rough = rough or Rough(Clause(x.a, pen)) end
         if rough then
             quoted = TryQuote()
+            if capped then return 0 end
             if quoted then acts = {} told = 1 end
         end
         for _, x in ipairs(acts) do
@@ -725,6 +795,7 @@ function Talk.Tell(u, pen, para, o)
         end
         if told == 0 and (gem or o.must or (u.act == "ask" and u.answer and not u.answer.throwaway and u.score >= 5)) then
             quoted = TryQuote()
+            if capped then return 0 end
         end
     end
     if #para == before then return 0 end

@@ -104,7 +104,6 @@ end
 
 -- 1.1: dungeon repeat-drama bar, open-world party quality gate, and
 -- lightweight auto-capture decision ledger (counts only, no chat text)
-local REPEAT_WINDOW = 86400
 local AUDIT_CAP = 50
 
 local function DungeonMapKey(run)
@@ -240,25 +239,56 @@ local function IsDramaticDungeon(run)
     return levels >= 1 or clutch >= 1 or chat >= 4
 end
 
--- 1.1.0: the party gate. One table, so calibrating it is one place (and
--- Dev/CAPTURE_AUDIT.md says how). Time together is the run's length minus
--- the warm-up, the minutes you were away from the keyboard and the minutes
--- a friend was apart from you.
-ns.PARTY_GATE = {
-    warmup = 90,        -- seconds before a party run begins
-    deleteBelow = 300,  -- together under this: nothing is kept
-    talkLines = 6,      -- (a) lines of party talk ...
-    talkSpeakers = 2,   --     ... from at least this many speakers
-    deedKinds = 3,      -- (b) different kinds of deeds
-    deedFoes = 5,       --     (a deed: this many foes)
-    deedParty = 4,      --     (a deed: this many party lines)
-    roadSecs = 1500,    -- (c) a long road: time together ...
-    roadMinutes = 12,   --     ... and this many minutes that hold an event
+-- 1.2: what makes a run worth a book, in one table (Dev/CAPTURE_AUDIT.md
+-- says how to calibrate it). A new player's first books are easy to earn
+-- and the bar rises in three stages, counted apart for dungeons
+-- (totalAutoSavedDungeons) and open-world parties (totalAutoSavedParty):
+-- books 1-2 hook, books 3-5 ramp, book 6 on is the baseline.
+ns.WORTHY = {
+    hookBooks = 2,      -- fewer saved than this: stage 1 (the hook)
+    baselineBooks = 5,  -- this many saved or more: stage 3 (the baseline)
+    DUNGEON = {
+        peekSecs = 600,       -- no boss, no wipe and under this inside: a peek
+        rampWindow = 21600,   -- stage 2: a visit within 6 hours is a repeat
+        repeatWindow = 86400, -- stage 3: a visit within 24 hours is a repeat
+        thinDeaths = 2,       -- stage 3, first visit: deaths that, with time inside, are a story
+        rampRepeatChat = 2,   -- stage 2 repeat: party lines that make a book
+    },
+    PARTY = {
+        warmup = 90,          -- seconds before a party run begins
+        deleteBelow = 300,    -- together under this: nothing is kept
+        deedFoes = 5,         -- (a deed: this many foes)
+        deedParty = 4,        -- (a deed: this many party lines)
+        stage1 = { talkLines = 2, deedKinds = 1 },
+        stage2 = { talkLines = 4, talkSpeakers = 2, deedKinds = 2, roadSecs = 900, roadMinutes = 8 },
+        stage3 = { talkLines = 6, talkSpeakers = 2, deedKinds = 3, roadSecs = 1500, roadMinutes = 12 },
+    },
 }
+
+-- The baseline (stage 3) as the flat table older code reads: the writer asks
+-- whether a hand-made party book sits below it (Stories/NarratorPlan.lua).
+do
+    local P, S3 = ns.WORTHY.PARTY, ns.WORTHY.PARTY.stage3
+    ns.PARTY_GATE = {
+        warmup = P.warmup, deleteBelow = P.deleteBelow,
+        talkLines = S3.talkLines, talkSpeakers = S3.talkSpeakers,
+        deedKinds = S3.deedKinds, deedFoes = P.deedFoes, deedParty = P.deedParty,
+        roadSecs = S3.roadSecs, roadMinutes = S3.roadMinutes,
+    }
+end
+
+-- 1 (hook), 2 (ramp) or 3 (baseline), from how many books of this kind
+-- were written by themselves
+local function WorthyStage(counter)
+    local n = (type(RetoldDB) == "table" and tonumber(RetoldDB[counter])) or 0
+    if n < ns.WORTHY.hookBooks then return 1 end
+    if n < ns.WORTHY.baselineBooks then return 2 end
+    return 3
+end
 
 function ns.PartyTogetherSecs(run)
     if type(run) ~= "table" then return 0 end
-    local G = ns.PARTY_GATE
+    local G = ns.WORTHY.PARTY
     return (tonumber(ns.GetRunDuration(run)) or 0) - G.warmup
         - (tonumber(run.afkSecs) or 0) - (tonumber(run.apartSecs) or 0)
 end
@@ -303,7 +333,7 @@ function ns.PartyGateFacts(run)
     end
     local nSpeakers = 0
     for _ in pairs(speakers) do nSpeakers = nSpeakers + 1 end
-    local G = ns.PARTY_GATE
+    local G = ns.WORTHY.PARTY
     local kinds = 0
     if (tonumber(run.foesDefeated) or 0) >= G.deedFoes then kinds = kinds + 1 end
     if (tonumber(run.questsDone) or 0) >= 1 then kinds = kinds + 1 end
@@ -315,17 +345,28 @@ function ns.PartyGateFacts(run)
     return { talk = talk, speakers = nSpeakers, kinds = kinds, minutes = minuteCount }
 end
 
--- Whether a party run's time and contents earn a book. Returns true, "party_saved"
--- or false, "party_short" / "party_thin". (Bookable is asked by the caller.)
+-- Whether a party run's time and contents earn a book, by stage (see
+-- ns.WORTHY). Returns true, "party_saved" or false, "party_short" /
+-- "party_thin". (Bookable is asked by the caller.)
 local function PartyGate(run)
-    local G = ns.PARTY_GATE
+    local W = ns.WORTHY.PARTY
+    local stage = WorthyStage("totalAutoSavedParty")
+    local S = W["stage" .. stage]
     local together = ns.PartyTogetherSecs(run)
-    local minSecs = (tonumber(ns.Get("partyNoteWait")) or 10) * 60
-    if together < G.deleteBelow or together < minSecs then return false, "party_short" end
+    -- stage 1 keeps the five-minute bar only while the wait setting still has
+    -- its default; a value the player chose wins at every stage
+    local wait = tonumber(ns.Get("partyNoteWait")) or 10
+    local minSecs = W.deleteBelow
+    if stage ~= 1 or wait ~= (ns.SETTING.partyNoteWait and ns.SETTING.partyNoteWait.default) then minSecs = math.max(W.deleteBelow, wait * 60) end
+    if together < W.deleteBelow or together < minSecs then return false, "party_short" end
     local f = ns.PartyGateFacts(run)
-    if f.talk >= G.talkLines and f.speakers >= G.talkSpeakers then return true, "party_saved" end
-    if f.kinds >= G.deedKinds then return true, "party_saved" end
-    if together >= G.roadSecs and f.minutes >= G.roadMinutes then return true, "party_saved" end
+    if stage == 1 then
+        if f.kinds >= S.deedKinds or f.talk >= S.talkLines then return true, "party_saved" end
+        return false, "party_thin"
+    end
+    if f.talk >= S.talkLines and f.speakers >= S.talkSpeakers then return true, "party_saved" end
+    if f.kinds >= S.deedKinds then return true, "party_saved" end
+    if together >= S.roadSecs and f.minutes >= S.roadMinutes then return true, "party_saved" end
     return false, "party_thin"
 end
 
@@ -351,7 +392,10 @@ end
 
 function ns.AutoDungeonWorthSaving(run, now)
     if type(run) ~= "table" or run.kind ~= "dungeon" or not Bookable(run) then return false, "empty" end
+    -- a dungeon you started by hand is a book you asked for
+    if run.origin == "hand" then return true, "dungeon_hand" end
     local db = RetoldDB
+    local W = ns.WORTHY.DUNGEON
     -- 1.1.0: a peek is not a book: a boss kill, a wipe or ten minutes inside
     local inside = (tonumber(ns.GetRunDuration(run)) or 0) - (tonumber(run.afkSecs) or 0)
     -- a run that switched in from the road counts only the time since it
@@ -359,13 +403,13 @@ function ns.AutoDungeonWorthSaving(run, now)
     if tonumber(run.switchedAt) and tonumber(run.startTime) then
         inside = inside - math.max(0, run.switchedAt - run.startTime)
     end
-    if #(type(run.bossKills) == "table" and run.bossKills or {}) == 0
-        and (tonumber(run.wipes) or 0) == 0 and inside < 600 then
-        return false, "door_peek"
-    end
-    if ((db and tonumber(db.totalAutoSavedDungeons)) or 0) < 2 then
-        return true, "honeymoon"
-    end
+    local bosses = #(type(run.bossKills) == "table" and run.bossKills or {})
+    local wipes = tonumber(run.wipes) or 0
+    local deaths = tonumber(run.deaths) or 0
+    if bosses == 0 and wipes == 0 and inside < W.peekSecs then return false, "door_peek" end
+    local stage = WorthyStage("totalAutoSavedDungeons")
+    -- the hook: anything past a peek binds, first visit or repeat
+    if stage == 1 then return true, "honeymoon" end
     local mapKey = DungeonMapKey(run)
     local byMap = db and type(db.lastDungeonSaveByMap) == "table" and db.lastDungeonSaveByMap or nil
     local last = byMap and tonumber(byMap[mapKey]) or nil
@@ -373,7 +417,8 @@ function ns.AutoDungeonWorthSaving(run, now)
     local byRun = db and type(db.lastDungeonRunByMap) == "table" and db.lastDungeonRunByMap or nil
     if last and byRun and byRun[mapKey] ~= nil and byRun[mapKey] == run.id then last = nil end
     local t = tonumber(now) or time()
-    if last and (t - last) >= 0 and (t - last) <= REPEAT_WINDOW then
+    local window = stage == 2 and W.rampWindow or W.repeatWindow
+    if last and (t - last) >= 0 and (t - last) <= window then
         -- 1.1.0 (Features/Repeats): a new crew is a new story, and an epic
         -- or a set piece for you or a friend makes the book by itself
         if ns.DungeonNewCrew and ns.DungeonNewCrew(run, byRun and byRun[mapKey]) then return true, "repeat_new_crew" end
@@ -383,9 +428,19 @@ function ns.AutoDungeonWorthSaving(run, now)
             return true, "repeat_prize"
         end
         if IsDramaticDungeon(run) then return true, "repeat_dramatic" end
+        if stage == 2 then
+            -- while the ramp lasts a rare drop or a little company is enough
+            local rareLoot, _, _, chat = CountRunSignals(run)
+            if rareLoot >= 1 or chat >= W.rampRepeatChat then return true, "ramp_repeat" end
+            -- (its own code: only a baseline repeat folds into a season)
+            return false, "ramp_quiet"
+        end
         return false, "repeat_quiet"
     end
-    return true, "standard"
+    if stage == 2 then return true, "ramp_standard" end
+    -- the baseline: a first visit needs a real story beat, not just time
+    if bosses >= 1 or wipes >= 1 or (deaths >= W.thinDeaths and inside >= W.peekSecs) then return true, "standard" end
+    return false, "dungeon_thin"
 end
 
 -- 1.1: bookbinder-voice lines for the new-book parchment slip, mixing
@@ -457,17 +512,47 @@ function ns.BookWrittenSay(run, titleOverride)
     return pool[((saySeq - 1) % #pool) + 1]
 end
 
+-- a party book was saved: the ramp's open-world counter moves (never for a
+-- simulated run, never for a run you started by hand)
+local function CountPartySave(run)
+    if run.rampCounted then return end
+    if run.kind ~= "world" or run.isSimulated or type(RetoldDB) ~= "table" then return end
+    if ns.RunOrigin(run) ~= "party" then return end
+    run.rampCounted = true
+    if run.rampSkip then return end   -- (a quiet run made into a book by hand: not the ramp's business)
+    RetoldDB.totalAutoSavedParty = (tonumber(RetoldDB.totalAutoSavedParty) or 0) + 1
+end
+
 -- a dungeon book was saved: the honeymoon and repeat counters move
 local function CountDungeonSave(run)
     -- (1.1.0: a simulated run, /retold simdungeon, never uses up the first
     -- two dungeons or sets a dungeon's last save)
+    if run.rampCounted then return end
     if run.kind ~= "dungeon" or run.isSimulated or type(RetoldDB) ~= "table" then return end
-    RetoldDB.totalAutoSavedDungeons = (tonumber(RetoldDB.totalAutoSavedDungeons) or 0) + 1
+    run.rampCounted = true
+    -- 1.2: a dungeon started by hand does not move the ramp (its place's
+    -- marks below still move: a book of that place exists, a visit soon after is a repeat)
+    if ns.RunOrigin(run) ~= "hand" and not run.rampSkip then
+        RetoldDB.totalAutoSavedDungeons = (tonumber(RetoldDB.totalAutoSavedDungeons) or 0) + 1
+    end
     RetoldDB.lastDungeonSaveByMap = type(RetoldDB.lastDungeonSaveByMap) == "table" and RetoldDB.lastDungeonSaveByMap or {}
     RetoldDB.lastDungeonRunByMap = type(RetoldDB.lastDungeonRunByMap) == "table" and RetoldDB.lastDungeonRunByMap or {}
     RetoldDB.lastDungeonSaveByMap[DungeonMapKey(run)] = time()
     RetoldDB.lastDungeonRunByMap[DungeonMapKey(run)] = run.id
 end
+
+-- 1.2: a run judged kept with Automatic books off moves the same counters
+-- at the judgement (once: run.rampCounted); the book is written later, by hand
+function ns.CountKeptRun(run)
+    if type(run) ~= "table" then return end
+    CountDungeonSave(run)
+    CountPartySave(run)
+end
+
+-- Every reason the gates give for a run kept quiet (the Journal words each:
+-- UI/UI_JournalRun.lua WHY_LINES; Dev/harness/scenarios/dungeonrepeats.lua checks)
+ns.QUIET_CODES = { "door_peek", "dungeon_thin", "repeat_quiet", "ramp_quiet", "empty",
+    "party_short", "party_thin", "party_afk", "raid_same_lockout", "raid_repeat_quiet" }
 
 -- 0.8.3.1: the book written by itself, and a note that says so (true
 -- when written). 1.1.0: the book and its counters are written at once;
@@ -477,6 +562,7 @@ function ns.AutoBook(run, chosen, auditReason)
     local ok, id = Write(run)
     if not ok then return false end
     CountDungeonSave(run)
+    CountPartySave(run)
     if auditReason then ns.LogCaptureDecision(run, "saved", auditReason) end
     local title = Title(run)
     Later(NOTE_DELAY, function()
@@ -504,8 +590,10 @@ end
 local function Judge(run, capture, why)
     run.capture = capture
     run.judged = true
+    -- why it was judged so, as a code the Journal words for the player
+    run.captureWhy = why
     local adv = ns.FindAdventure and ns.FindAdventure(run.id)
-    if adv and adv ~= run then adv.capture, adv.judged = capture, true end
+    if adv and adv ~= run then adv.capture, adv.judged, adv.captureWhy = capture, true, why end
     ns.Notify("runJudged", run, capture, why)
 end
 
@@ -551,7 +639,11 @@ function ns.MakeQuietBook(runId)
     local season = run.seasonId and ns.SeasonOf and ns.SeasonOf(run.id)
     if season and season.storyId and ns.FindStory and ns.FindStory(season.storyId) then return season.storyId end
     if not Bookable(run) then return nil, "That run has too little in it for a book yet." end
-    if not ns.AutoBook(run, true) then return nil, "The book could not be written." end
+    -- (a run the gate kept quiet, made into a book by hand, does not move the ramp)
+    if run.capture == "quiet" then run.rampSkip = true end
+    local made = ns.AutoBook(run, true)
+    run.rampSkip = nil
+    if not made then return nil, "The book could not be written." end
     run.capture = "kept"
     ns.Notify("runChanged")
     local st = ns.StoryForRun and ns.StoryForRun(run.id)
@@ -578,37 +670,40 @@ function ns.BookForEndedRun(run)
             ns.LogCaptureDecision(run, "skipped", why)
             -- a party that was together under five minutes leaves nothing;
             -- a longer one stays in the Journal, quiet
-            if why == "party_short" and ns.PartyTogetherSecs(run) < ns.PARTY_GATE.deleteBelow then
+            if why == "party_short" and ns.PartyTogetherSecs(run) < ns.WORTHY.PARTY.deleteBelow then
                 run.capture, run.judged = "quiet", true
                 ns.DeleteRun(run.id)
                 return nil
             end
-            Judge(run, "quiet")
+            Judge(run, "quiet", why)
             return nil
         end
-        Judge(run, "kept")
+        Judge(run, "kept", why)
         if ns.Get("autoBook") then return ns.AutoBook(run, false, why) and "written" or nil end
+        ns.CountKeptRun(run)
+        ns.LogCaptureDecision(run, "kept", why)
         return ns.OfferBook(run) and "asked" or nil
     end
     if not Bookable(run) then Judge(run, "kept") return nil end
-    local ask = false   -- 1.1.0: a book is never asked for
-    if ns.Get("autoBook") then
-        if Asked(run) and ask then Judge(run, "kept") return ns.OfferBook(run) and "asked" or nil end
-        if run.kind == "dungeon" or gates[run.kind] then
-            local ok, why
-            if run.kind == "dungeon" then ok, why = ns.AutoDungeonWorthSaving(run) else ok, why = gates[run.kind](run) end
-            if not ok then
-                ns.LogCaptureDecision(run, "skipped", why)
-                Judge(run, "quiet", why)
-                return nil
-            end
-            Judge(run, "kept", why)
-            return ns.AutoBook(run, false, why) and "written" or nil
+    local autoBook = ns.Get("autoBook")
+    -- 1.2: the gate runs the same with Automatic books on or off; with it
+    -- off only the WRITING waits (the Journal's "Make the book")
+    if run.kind == "dungeon" or gates[run.kind] then
+        local ok, why
+        if run.kind == "dungeon" then ok, why = ns.AutoDungeonWorthSaving(run) else ok, why = gates[run.kind](run) end
+        if not ok then
+            ns.LogCaptureDecision(run, "skipped", why)
+            Judge(run, "quiet", why)
+            return nil
         end
-        Judge(run, "kept")
-        return ns.AutoBook(run) and "written" or nil
+        Judge(run, "kept", why)
+        if autoBook then return ns.AutoBook(run, false, why) and "written" or nil end
+        ns.CountKeptRun(run)
+        ns.LogCaptureDecision(run, "kept", why)
+        return ns.OfferBook(run) and "asked" or nil
     end
     Judge(run, "kept")
+    if autoBook then return ns.AutoBook(run) and "written" or nil end
     return ns.OfferBook(run) and "asked" or nil
 end
 
@@ -644,7 +739,8 @@ function ns.WriteForgottenRun(run, now)
     local ok, id = Write(run)
     if not ok then return false end
     CountDungeonSave(run)
-    Judge(run, "kept")
+    CountPartySave(run)
+    Judge(run, "kept", why)
     -- (10 Dec: the note says how long ago it really was, and "left the
     -- game" is not said: a disconnect or a change of character is a leaving too)
     local ago = ns.AwayWords((now or time()) - last)

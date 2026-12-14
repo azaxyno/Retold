@@ -174,7 +174,7 @@ local function Sentences(text)
     return out
 end
 
--- the coloured names a sentence holds: { ["Elaini"] = "69ccf0", ... },
+-- the coloured names a sentence holds: { ["Isolde"] = "69ccf0", ... },
 -- each word of a name on its own (a sentence often says only the first)
 local function NamesIn(text, marks)
     if not (marks and marks.names) then return nil end

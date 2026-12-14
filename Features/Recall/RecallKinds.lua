@@ -181,6 +181,21 @@ ns.RegisterRecallKind("owned", { read = function(story, run, ctx)
                 if j.tiedFoe then m.facts.foe, m.slots.foe = true, j.tiedFoe m.moment.words[2] = j.tiedFoe end
                 if (ctx.size or 0) >= 2 then m.facts.size, m.slots.size = true, NumberWord(ctx.size) end
             end
+            -- (1.3, RecallFalls.lua) after their own fall: what the foe struck them with
+            if j.tied == "fall" and Rc.On and Rc.On() and j.tiedFall and j.tiedWho
+                and (ns.SameCharacter(j.tiedWho, u.who) or First(j.tiedWho) == First(u.who)) then
+                local foe
+                for i, e in ipairs(ctx.events) do
+                    if e == j.tiedFall then foe = Rc.FallFoe(ctx.events, i) break end
+                end
+                local hook = Rc.Prop(foe, story, ctx.events)
+                if hook then
+                    m.group = "owned.fall.hook"
+                    m.facts.foe, m.facts.hook = true, true
+                    m.slots.foe, m.slots.hook = Rc.FoeWord(foe, story, ctx.events), hook
+                    m.moment.words[2] = foe
+                end
+            end
             out[#out + 1] = m
         end
     end
@@ -200,19 +215,58 @@ ns.RegisterRecallKind("quote", { read = function(story, run, ctx)
                 person = (not j.own) and u.who or nil, score = j.score, facts = { quote = true }, slots = {}, moment = { words = { j.text } } }
             if j.chant then
                 m.group = j.own and "chant.own" or "chant.other"
-                -- what the next voice answered it with
-                if u.t and Ex and Ex.ReplyOf then
-                    for _, c in ipairs(ctx.chats) do
-                        if c.t and c.t > u.t and c.t - u.t <= RECALL.talk.laughWithin and c.who ~= u.who then
-                            local ok, r = pcall(Ex.ReplyOf, { text = c.text })
-                            if ok and r then
-                                m.group, m.facts.answered, m.slots.replier = "chant.answered", true, First(c.who)
+                -- (1.3) a second voice took it up: the one who began it, and who echoed
+                local echo = (not j.own) and Rc.On and Rc.On() and Rc.EchoOf and Rc.EchoOf(ctx, u)
+                if echo then
+                    m.group, m.facts.answered, m.slots.replier = "chant.echoed", true, First(echo.who)
+                else
+                    -- what the next voice answered it with
+                    if u.t and Ex and Ex.ReplyOf then
+                        for _, c in ipairs(ctx.chats) do
+                            if c.t and c.t > u.t and c.t - u.t <= RECALL.talk.laughWithin and c.who ~= u.who then
+                                local ok, r = pcall(Ex.ReplyOf, { text = c.text })
+                                if ok and r then
+                                    m.group, m.facts.answered, m.slots.replier = "chant.answered", true, First(c.who)
+                                end
+                                break
                             end
-                            break
+                        end
+                    end
+                    -- (1.3) right before a lord's fight began
+                    if m.group ~= "chant.answered" and not j.own and Rc.On and Rc.On() and u.t then
+                        for _, e in ipairs(ctx.events) do
+                            if e.kind == "engage" and e.t and e.t >= u.t and e.t - u.t <= RECALL.talk.beforeWithin and e.foe and e.foe ~= "" then
+                                m.group, m.facts.before, m.facts.foe = "chant.before", true, true
+                                m.slots.foe = Rc.FoeWord(e.foe, story, ctx.events)
+                                m.moment.words[2] = e.foe
+                                break
+                            end
                         end
                     end
                 end
-            elseif j.own then m.group = "quote.own"
+            elseif j.own then
+                m.group = "quote.own"
+                -- (1.3) your own cry beside a fall, or your own words on the walk back
+                if j.panicFall then m.group, m.facts.panic = "quote.own.panic", true
+                elseif j.walk then m.group, m.facts.spirits = "quote.own.spirits", true end
+            elseif j.panicFall then
+                -- (1.3) a cry in capitals beside a fall; the foe only where the log ties it
+                m.group, m.facts.panic = "quote.panic", true
+                for i, e in ipairs(ctx.events) do
+                    if e == j.panicFall then
+                        local foe = Rc.FallFoe and Rc.FallFoe(ctx.events, i)
+                        if foe and foe ~= "" and not foe:find(",", 1, true) and not foe:find(" and ", 1, true) then
+                            m.facts.foe, m.slots.foe = true, Rc.FoeWord(foe, story, ctx.events)
+                            m.moment.words[2] = foe
+                        end
+                        break
+                    end
+                end
+            elseif j.walk then
+                -- (1.3) said on the walk back after a whole-party fall
+                m.facts.spirits = true
+                m.group = j.walk == "long" and "quote.spirits.long" or "quote.spirits"
+                if j.walk == "long" then m.facts.longWay = true end
             elseif ctx.known(u.who) then m.group = "quote.companion"
             else m.group = "quote.stranger" end
             out[#out + 1] = m
@@ -351,8 +405,11 @@ ns.RegisterRecallKind("wall", { read = function(story, run, ctx)
             for k = i + 1, #ctx.events do
                 if ctx.events[k].kind == "bosskill" and ctx.events[k].foe == e.foe then won = true break end
             end
-            out[#out + 1] = { tier = won and "gold" or "silver", id = "wipe|" .. e.foe, group = won and "wall.won" or "wall.lost",
+            local m = { tier = won and "gold" or "silver", id = "wipe|" .. e.foe, group = won and "wall.won" or "wall.lost",
                 facts = { foe = true, won = won or nil }, slots = { foe = e.foe, size = NumberWord(ctx.size or 0) }, moment = { words = { e.foe } } }
+            -- (1.3, RecallShape.lua) a lord who turned you back: how many tries, a clean win, talk on the way back
+            if won and Rc.On and Rc.On() and Rc.WallWon then Rc.WallWon(m, story, run, ctx) end
+            out[#out + 1] = m
         end
     end
     local R = ns.narrator
@@ -395,9 +452,13 @@ ns.RegisterRecallKind("fall", {
         if (ctx.size or 0) > 1 then return out end
         for _, e in ipairs(ctx.events) do
             if e.kind == "death" and e.foe and IsMe(ctx, e.who) then
-                out[#out + 1] = { tier = "silver", id = "fall|" .. e.foe, group = "fall.plain", facts = { foe = true },
+                local m = { tier = "silver", id = "fall|" .. e.foe, group = "fall.plain", facts = { foe = true },
                     slots = { foe = ns.NarratorWords and ns.NarratorWords().A(e.foe) or e.foe, level = story.levelStart },
                     level = tonumber(story.levelStart), moment = { words = { e.foe } } }
+                -- (1.3, RecallFalls.lua) what it struck you with, where the lord or his kind says
+                local hook = Rc.On and Rc.On() and Rc.Prop(e.foe, story, ctx.events)
+                if hook then m.group, m.facts.hook, m.slots.hook, m.slots.foe = "fall.hook", true, hook, Rc.FoeWord(e.foe, story, ctx.events) end
+                out[#out + 1] = m
             end
         end
         return out
@@ -461,12 +522,19 @@ local function Voice(name)
 end
 
 ns.RegisterRecallKind("world", { read = function(story, run, ctx)
-    local out, had = {}, {}
+    local out, had, spoke = {}, {}, {}
     local S = ns.narratorSpeech
+    -- a creature that speaks again and again is a bark of trash, not a voice
     for _, e in ipairs(ctx.events) do
-        -- (a great foe of the run, or a voice raised in a fight: never the
-        -- talk of a town)
-        if e.kind == "npc" and e.who and e.text and not had[e.who] and (IsBoss(story, e.who) or e.combat) then
+        if e.kind == "npc" and e.who then spoke[e.who] = (spoke[e.who] or 0) + 1 end
+    end
+    -- only a dungeon or a raid has a memorable voice; an open road never does
+    local inside = story.kind == "dungeon" or story.kind == "raid"
+    for _, e in ipairs(ctx.events) do
+        -- (a great foe of the run, or a lone named voice raised in a fight
+        -- inside a dungeon or raid: never the talk of a town, never a bark)
+        if e.kind == "npc" and e.who and e.text and not had[e.who]
+            and (IsBoss(story, e.who) or (inside and e.combat and spoke[e.who] == 1)) then
             local text = S and S.Clean(e.text) or e.text
             local words = select(2, text:gsub("[%w']+", ""))
             if words >= RECALL.talk.minWords and #text <= RECALL.talk.maxLetters then
@@ -484,8 +552,22 @@ end })
 -- ---------------------------------------------------------
 -- person: a reunion; the last book shared, or where they first met
 -- ---------------------------------------------------------
-ns.RegisterRecallKind("person", { read = function(story, run, ctx)
-    if not (ctx.person and ctx.personRole) then return {} end
-    return { { tier = "silver", id = "person|" .. ctx.personRole .. "|" .. tostring(ctx.person):lower(), who = ctx.person, person = ctx.person,
-        group = "person." .. ctx.personRole, facts = { person = true }, slots = { who = First(ctx.person) } } }
-end })
+-- (1.3: the last book may instead tell what happened to them there, on
+-- the seeded draw: Rc.CallbackOf, Rc.Callback in RecallFalls.lua)
+ns.RegisterRecallKind("person", {
+    read = function(story, run, ctx)
+        if not (ctx.person and ctx.personRole) then return {} end
+        local m = { tier = "silver", id = "person|" .. ctx.personRole .. "|" .. tostring(ctx.person):lower(), who = ctx.person, person = ctx.person,
+            group = "person." .. ctx.personRole, facts = { person = true }, slots = { who = First(ctx.person) } }
+        local cb = Rc.CallbackOf and Rc.CallbackOf(story, ctx)
+        if cb then
+            m.callback = cb
+            for k, v in pairs(cb.slots) do m.slots[k] = v end
+        end
+        return { m }
+    end,
+    live = function(m, story, seed)
+        if not Rc.Callback then return nil end
+        return Rc.Callback(m, seed)
+    end,
+})

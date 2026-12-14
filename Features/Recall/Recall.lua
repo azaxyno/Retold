@@ -270,6 +270,13 @@ function ns.RecallShow(trigger, opts)
     local now = time()
     local st = Rc.State()
     RollDay(st, now)
+    -- (opts.call: the player's own key. Free of the day's pace and of the
+    -- switches like a preview, counts for nothing, but every quiet reason holds
+    -- except their own open window, which UI_RecallGuards.lua lets by)
+    if opts.call then
+        local ok, why = ns.QuietMay("recall", "call")
+        if not ok then return nil, why end
+    end
     if not preview then
         if not ns.Get("recall") or ns.Dormant() then return nil, "off" end
         if trigger == "flight" and not ns.Get("recallFlight") then return nil, "off" end
@@ -278,16 +285,20 @@ function ns.RecallShow(trigger, opts)
         if not ok then return nil, why end
     end
     local shelf = Rc.Shelf(now, st)
-    -- (a tester command in an "a" build: no day's cap, no gap, and what it
-    -- shows is not counted toward the real pace; every other rule applies)
+    -- (a tester command in an "a" build: no day's cap, no gap, no closed day,
+    -- no resting book or memory, and nothing it shows is kept; the switch and
+    -- the quiet reasons still apply)
     local test = opts.test and ns.IsTestBuild and ns.IsTestBuild() and true or false
+    -- (a tester command or the player's own key with books on the shelf that
+    -- are only too young to be remembered yet: those books are read)
+    if #shelf == 0 and (test or opts.call) then shelf = Rc.Shelf(now, st, true) end
     if not preview and not test then
         local ok, why = Rc.PaceMay(st, now, #shelf)
         if not ok then return nil, why end
     end
     local example = false
     if #shelf == 0 then
-        if not preview then
+        if not preview and not test then
             -- cold start: a look ahead twice at most, 48 hours apart, then silence
             -- until a book is written (a reunion has no book to name: no look ahead)
             -- campfire only; not in the first hour after Retold first saw the character;
@@ -327,29 +338,44 @@ function ns.RecallShow(trigger, opts)
         Rc.previewSeen = {}
         m, story, pool, again = Rc.Draw(shelf, st, now, o)
     end
+    if not m and (test or opts.call) then
+        -- a tester command or the key always shows one when any book can give
+        -- one: the best memory of any book, rested or not (why the real draw
+        -- was dry is noted for the debug log)
+        local real = Rc.DryWhy and Rc.DryWhy(shelf, st, now, o) or "?"
+        ns.Debug("recall", trigger .. ": the real draw was dry (" .. real .. "); a test or key call takes the best memory of any book")
+        if ns.SelfCheckNote then ns.SelfCheckNote("memory dry reason", real) end
+        -- (walked = false: this call may read the whole shelf, it must find one)
+        local any = setmetatable({ preview = true, seed = seed .. ":any", walked = false }, { __index = o })
+        Rc.previewSeen = {}
+        m, story, pool, again = Rc.Draw(shelf, st, now, any)
+        if not m and o.short then
+            -- (nothing short enough for a flight: the full form is shown)
+            any.short = false
+            m, story, pool, again = Rc.Draw(shelf, st, now, any)
+        end
+        if m then Rc.previewSeen[m.key] = true end
+    end
     if not m then
         -- nothing left worth showing today: it stays silent, it never loops.
         -- Only a full draw may say so: a flight asks only for a short form, and
         -- a dry flight must not take the campfire's day away
-        if not preview and not opts.person and not opts.short then st.day.none = true end
+        if not preview and not test and not opts.person and not opts.short then st.day.none = true end
         return nil, "dry"
     end
     if preview then Rc.previewSeen[m.key] = true end
-    local shown = Rc.Word(m, story, trigger, (not preview) and st or nil, now, seed .. ":" .. m.key)
+    local keep = not preview and not test
+    local shown = Rc.Word(m, story, trigger, keep and st or nil, now, seed .. ":" .. m.key)
     if not shown then return nil, "no words" end
     shown.example = example or nil
     shown.again = again or nil      -- (a gold memory come back after its long rest)
     -- (1.1.0) the first real campfire or flight memory of the account
     -- carries one quiet line, once (UI_Recall.lua words it)
-    if not preview and not example and (trigger == "campfire" or trigger == "flight")
+    if keep and not example and (trigger == "campfire" or trigger == "flight")
         and ns.TakeMemoryHint and ns.TakeMemoryHint() then
         shown.firstReal = true
     end
-    if not preview then
-        local dayCount, lastAt = st.day.count, st.lastAt
-        Keep(st, m, story, shown, now, trigger, pool)
-        if test then st.day.count, st.lastAt = dayCount, lastAt end
-    end
+    if keep then Keep(st, m, story, shown, now, trigger, pool) end
     ns.Notify("recall", "show", shown)
     return shown
 end

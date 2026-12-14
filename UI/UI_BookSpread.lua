@@ -110,7 +110,7 @@ local function Row(i)
     b:SetScript("OnEnter", function(self)
         if self.off then return end
         self.wash:Show()
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
     b:SetScript("OnLeave", function(self) self.wash:Hide(); UI.HideTooltip() end)
     M.rows[i] = b

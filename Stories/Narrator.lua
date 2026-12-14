@@ -34,6 +34,13 @@ local Plan = ns.narratorPlan
 local Scenes = ns.narratorScenes
 
 local GOLD, MUTED = "ffd100", "9e9e9e"
+-- (1.3) THE CHRONICLER'S SWITCH, read here and nowhere else: OFF for
+-- players until it is reviewed. On, an instance run is told by the 1.3
+-- chronicler (plan.voice = 2, pen.voice = 2): the frame (NarratorFrame.lua)
+-- in the book and on Page 1, the fall and kill lookup (NarratorFalls.lua),
+-- the new Page 1 (NarratorScenesV2.lua). The open road keeps 1.2.0 with it
+-- on too. Off, every book is byte for byte the 1.2.0 book.
+ns.CHRONICLER = true
 local INTRO_AT = "\1"
 -- (1.1.0: every sentence of a paragraph is put down with a mark before
 -- it, so Page 1 of the short tale is made of the book's own whole
@@ -93,6 +100,12 @@ ns.narrator.Shape = Shape
 -- setup, the last one standing, a save). The author leads only when the
 -- moment was theirs, or when they went alone.
 -- =========================================================
+-- (12 Dec) how many of the party came in only in the middle of the run
+-- (in a friend's place): they are not counted among the ones who went in
+local function LateJoiners(events, P, names, you)
+    return Tale.LateJoiners(events, P.Full, names, you)
+end
+
 local function BackIntro(pen, read, world, solo, place, placeName)
     local W, P = pen.W, read.people
     local line = ns.PlaceWords and ns.PlaceWords(placeName)
@@ -103,7 +116,7 @@ local function BackIntro(pen, read, world, solo, place, placeName)
     if world and #P.list <= 3 then
         -- a small party on the road, each with a few words
         -- 1.0: with their few words the names are kept apart by
-        -- semicolons ("Elaini, a mage; Declan, a warrior; and Lynvex, a
+        -- semicolons ("Isolde, a mage; Declan, a warrior; and Lynvex, a
         -- warrior, spent ..."); a doubled comma came from the old join
         local each, any, lastLooks = {}, false, false
         for _, p in ipairs(P.list) do
@@ -119,7 +132,10 @@ local function BackIntro(pen, read, world, solo, place, placeName)
         end
         return pen.Line("back.introWorld", { party = list, place = where })
     end
-    return pen.Line(world and "back.introWorld" or "back.intro", { n = W.Cap(W.Number(#P.list)), party = W.Cap(W.Number(#P.list)) .. " friends", place = where })
+    local names = {}
+    for _, p in ipairs(P.list) do names[#names + 1] = p.name end
+    local n = #P.list - LateJoiners(read.events, P, names, P.you)
+    return pen.Line(world and "back.introWorld" or "back.intro", { n = W.Cap(W.Number(n)), party = W.Cap(W.Number(n)) .. " friends", place = where })
 end
 
 local TEASER_MIN, TEASER_MAX, TEASER_BAR = 5, 14, 6
@@ -213,8 +229,11 @@ function ns.BuildBook(adv)
     if type(adv) ~= "table" then return nil end
     local own = ns.BOOK_WRITERS[ns.StoryKindOf and ns.StoryKindOf(adv) or ""]
     if own then
-        local text, spans, report, scenes, plan = own(adv)
-        if text then return text, spans, report, scenes, plan end
+        -- 1.1.1: a writer of its own (a raid night, Alpha) that throws is
+        -- noted and the run is told below, so the night still gets a book
+        local ok, text, spans, report, scenes, plan = pcall(own, adv)
+        if ok and text then return text, spans, report, scenes, plan end
+        if not ok then ns.Debug("error", "book writer " .. tostring(ns.StoryKindOf(adv)) .. ": " .. tostring(text)) end
     end
     local read = M.Read(adv)
     local events, P, H = read.events, read.people, read.happened
@@ -222,6 +241,13 @@ function ns.BuildBook(adv)
     local code = ns.RunCode and ns.RunCode(adv)
     local seed = ns.BookSeed(adv)
     local pen = Talk.NewPen(read, seed)
+    -- (13 Dec, the failsafe audit: a lord met on the open road makes the run
+    -- read as a delve, read.world false, but it never went inside (a run
+    -- that walks into an instance stops being kind "world" there,
+    -- Recording/Events.lua): the chronicler's halls and floors are only
+    -- for a run the game called an instance)
+    local voice2 = ns.CHRONICLER and not read.world and true or false
+    if voice2 then pen.voice = 2 end
     -- 0.8.3: who the friends of the run are to you, and your history
     People.Prepare(read, pen)
     local world = read.world
@@ -245,7 +271,10 @@ function ns.BuildBook(adv)
     -- into Blackfathom Deeps, a drowned temple under the Ashenvale
     -- shore"); each of them is introduced at their first moment
     -- (People.Introduce, below). Alone, the author opens it.
-    local count = W.Cap(W.Number(#names))
+    -- (12 Dec) the ones who went in: someone who first came in the middle
+    -- of the run (in a friend's place) is not counted at the door
+    local late = LateJoiners(events, P, names, you)
+    local count = W.Cap(W.Number(#names - late))
     local where = pen.Place(placeName)
     local who1 = solo and pen.Name(you) or nil
     local when = W.lines["when." .. tostring(adv.dayPart or "")] or ""
@@ -274,6 +303,10 @@ function ns.BuildBook(adv)
         local air = Atmosphere.Line(pen, placeName, world, adv.dayPart)
         if air then opening = opening .. " " .. CUT .. MINOR .. air end
     end
+    -- (1.2: the lines introducing anyone the first chapter names where no
+    -- introduction fits stand before the roles line, so nobody is named
+    -- before they are introduced)
+    opening = opening .. INTRO_AT
     if not solo and not world then
         local tank, healer, tanks, healers = nil, nil, 0, 0
         for _, p in ipairs(P.list) do
@@ -284,8 +317,6 @@ function ns.BuildBook(adv)
         local key = (tank and healer and "open.roles") or (tank and "open.tank") or (healer and "open.healer") or nil
         if key then opening = opening .. " " .. CUT .. Tale.FILL .. pen.Line(key, { tank = tank and pen.Name(tank), healer = healer and pen.Name(healer) }) end
     end
-    -- (here go the lines about anyone the tale never brings forward)
-    opening = opening .. INTRO_AT
     if not solo and not note then
         local who = People.Intro(pen, read)
         if who then opening = opening .. " " .. CUT .. Tale.FILL .. who end
@@ -297,6 +328,22 @@ function ns.BuildBook(adv)
 
     -- 1.1.0: the story is planned before it is worded (NarratorPlan.lua)
     local plan = Plan.Build(read, seed)
+    -- (1.3) a road fall told by its kind of foe waits behind the chronicler's
+    -- switch too (NarratorRealizeFall.lua, F.ROAD_KINDS): read here, nowhere else
+    if world and ns.CHRONICLER then plan.roadKinds = true end
+    -- (1.3) the chronicler's frame, chosen once for the book and Page 1
+    if voice2 then
+        plan.voice = 2
+        ns.narratorFrame.Choose(read, plan, pen)
+        -- (pass 2b) the exchanges the book stages, chosen once (NarratorStage.lua)
+        ns.narratorStage.Book(read, plan, pen)
+    end
+    -- (12 Dec) an ordeal says at its door how long it would take (held on Page 1)
+    if plan.ordeal and W.Hours(plan.secs) then
+        local at = opening:find(INTRO_AT, 1, true)
+        local line = CUT .. Tale.Tag(pen.Line("open.ordeal", { hours = W.Hours(plan.secs) }), Tale.KEEP)
+        if at then opening = opening:sub(1, at - 1) .. " " .. line .. opening:sub(at) else opening = opening .. " " .. line end
+    end
     local blocks = Tale.Build(read, pen, plan)
     local gatherOpen
     if blocks.gather then
@@ -315,6 +362,18 @@ function ns.BuildBook(adv)
     local brief = told == 0 or (told < 3 and durSec < 300)
     if brief then
         for n = #blocks, 1, -1 do if blocks[n].kind == "meanwhile" then table.remove(blocks, n) end end
+    end
+    -- (1.3) on the open road: the road set out on, after the opening, and the
+    -- day's end where nobody parted ways (NarratorRealizeRoad.lua); FILL lines,
+    -- never in a note or a brief book
+    if world and not note and not brief then
+        local line = Tale.RoadOpen(pen, W, you, solo, opening)
+        if line then
+            local at = opening:find(INTRO_AT, 1, true)
+            line = CUT .. Tale.FILL .. W.Cap(line)
+            if at then opening = opening:sub(1, at - 1) .. " " .. line .. opening:sub(at) else opening = opening .. " " .. line end
+        end
+        Tale.RoadClose(pen, W, you, solo, blocks)
     end
     local chapters = Tale.Chapters(blocks, (brief or note) and 1 or (world and 4 or 5), world, plan)
 
@@ -377,13 +436,13 @@ function ns.BuildBook(adv)
         if type(n) == "string" and n ~= placeName and n ~= bare and #others < 3 then table.insert(others, n) end
     end
     local dur = ns.FormatDuration(ns.GetRunDuration(adv)):gsub(" 00s$", "")
-    table.insert(out, C(MUTED, placeName .. " | " .. dur .. (#others > 0 and (" | " .. table.concat(others, ", ")) or "")))
+    table.insert(out, C(MUTED, (placeName == "the road" and "The road" or placeName) .. " | " .. dur .. (#others > 0 and (" | " .. table.concat(others, ", ")) or "")))
     table.insert(out, C(MUTED, "Date: " .. tostring(adv.startDate or "-") .. (#names > 1 and (" | Party: " .. table.concat(names, ", ")) or "")))
     table.insert(out, C(MUTED, ns.BOOK_LABEL))
     -- the covers and the card (the Story Book takes these lines off the
     -- pages; the card shows on the title page)
     -- 1.0 (the author): friends and the strangers they found are told apart on
-    -- the covers ("Elaini, Mushram and three strangers")
+    -- the covers ("Isolde, Bramwell and three strangers")
     local friendsList, strangers = { First(you) }, 0
     for _, f in ipairs(pen.folk and pen.folk.list or {}) do
         if f.comp or f.runs + f.roads > 0 then friendsList[#friendsList + 1] = First(f.name) else strangers = strangers + 1 end
@@ -464,6 +523,7 @@ function ns.BuildBook(adv)
     -- 0.8.3: the moments of the run each paragraph tells (seconds from
     -- its start), so the map beside the book keeps pace with the pages
     local spans, paras = {}, {}
+    local stageLine = {}   -- (pass 2b) the paragraphs that are a staged line
     -- (1.1.0: and what Page 1 of the short tale is laid out from: each
     -- chapter's name and its paragraphs with their rank in the plan)
     local page, cur = {}, nil
@@ -473,7 +533,8 @@ function ns.BuildBook(adv)
         spans[#spans + 1] = { math.floor(t0), math.floor(math.max(t0, t1)) }
         cur.paras[#cur.paras + 1] = { at = #out, t0 = math.floor(t0), t1 = math.floor(math.max(t0, t1)),
             rank = b and b.rank or (b == false and 1) or 2, weight = b and b.weight or 0,
-            fill = b and b.fill or nil, soul = b and (b.soul or (b.gems and #b.gems > 0)) or nil }
+            fill = b and b.fill or nil, soul = b and (b.soul or (b.gems and #b.gems > 0)) or nil,
+            fire = b and b.fire or nil, kind = b and b.kind or nil }
     end
     local function Marked(list)
         local parts = {}
@@ -509,7 +570,8 @@ function ns.BuildBook(adv)
             for _, p in ipairs(road.paras) do Para(CUT .. MINOR .. p, 0, 0, false) end
             if road.line then lead = CUT .. Tale.FILL .. road.line .. " " .. lead end
         end
-        if i == 1 and brief then lead = lead .. " " .. CUT .. pen.Line("end.brief", { place = place }) end
+        -- (one traveller: no "They did not stay long")
+        if i == 1 and brief then lead = lead .. " " .. CUT .. pen.Line(solo and "end.briefSolo" or "end.brief", { place = place }) end
         for _, b in ipairs(ch.blocks) do
             -- (a picture, and a tenth step, stand apart from the opening)
             if lead and (b.shot or b.kind == "level") then Para(lead, 0, 0) lead = nil end
@@ -522,7 +584,21 @@ function ns.BuildBook(adv)
                 -- 0.8.3: a marked moment's paragraph wears a ribbon (yours)
                 -- or a ring (automatic) in the margin (no paragraph itself)
                 if b.mark then table.insert(out, "[mark:" .. b.mark .. "]") end
+                -- (1.3, pass 2b) a staged block: its lead closes the text before it,
+                -- then one paragraph a line, as typed (NarratorStage.lua)
+                local pieces = voice2 and ns.narratorStage.Split(text)
+                if pieces then
+                    for _, pc in ipairs(pieces) do
+                        if pc.line then
+                            Para(pc.text, t0, t0, { kind = "stageLine", rank = 1 })
+                            stageLine[#out] = true
+                        elseif pc.text:find("%S") then
+                            Para(pc.text, t0, tonumber(b.last) or t0, b)
+                        end
+                    end
+                else
                 Para(text, t0, tonumber(b.last) or t0, b)
+                end
             end
         end
         if lead then Para(lead, 0, 0) end
@@ -532,7 +608,12 @@ function ns.BuildBook(adv)
 
     -- 1.0 (A26): who everyone is, once, at their first moment; anyone the
     -- tale never brings forward gets a line of their own in the opening
-    local extra = People.Introduce(pen, out, paras)
+    local introParas = paras
+    if next(stageLine) then
+        introParas = {}
+        for _, i in ipairs(paras) do if not stageLine[i] then introParas[#introParas + 1] = i end end
+    end
+    local extra = People.Introduce(pen, out, introParas, select(2, LateJoiners(events, P, names, you)))
     local more = ""
     if note then extra = {} end
     for _, s in ipairs(extra) do more = more .. " " .. CUT .. Tale.FILL .. s end
@@ -544,15 +625,43 @@ function ns.BuildBook(adv)
         marked[i] = text
         out[i] = Tale.Unmark(text)
     end
+    -- (1.3) the frame in the book: the turn, the jab, the kicker (no opening hook: the audit of checkpoint 2)
+    -- (Page 1 is cut from `marked`, without them, and lays the same lines)
+    if voice2 then
+        local Fr, info, items = ns.narratorFrame, {}, {}
+        for _, c in ipairs(page) do
+            for _, p in ipairs(c.paras) do info[p.at] = p end
+        end
+        for k, i in ipairs(paras) do
+            items[k] = { text = marked[i], t0 = info[i] and info[i].t0, kind = info[i] and info[i].kind }
+        end
+        local book = Fr.Book(plan.frame, items, CUT)
+        for k, i in ipairs(paras) do out[i] = Tale.Unmark(ns.narratorScenesV2.TidyBook(book[k], P)) end
+    end
     -- 1.1.0: Page 1 of the short tale, from the same sentences (the
     -- book's last paragraph is its ending: Page 1 keeps it)
     for _, c in ipairs(page) do
         for _, p in ipairs(c.paras) do p.text = marked[p.at] end
     end
+    -- (pass 2b) Page 1 lays its own block from the book's (NarratorScenesV2.lua):
+    -- the book's lead lines and staged lines are not its sentences
+    if next(stageLine) then
+        for _, c in ipairs(page) do
+            local keep = {}
+            for _, p in ipairs(c.paras) do
+                if not stageLine[p.at] then
+                    p.text = ns.narratorStage.DropLeads(p.text, CUT)
+                    if Tale.Unmark(p.text):find("%S") then keep[#keep + 1] = p end
+                end
+            end
+            c.paras = keep
+        end
+    end
     local closing = page[#page] and page[#page].paras[#page[#page].paras]
     if closing then closing.rank = 3 end
     local used2 = {}
     for t in pairs(used) do used2[t] = true end
+    local look = Scenes.Look(pen, read, adv)
     local scenes = Scenes.Build(page, plan, function(isLast)
         local t = pen.Raw(isLast and (world and "chapter.endWorld" or "chapter.end") or (world and "chapter.onWorld" or "chapter.on"))
         if used2[t] then t = pen.Raw(world and "chapter.onWorld" or "chapter.on") end
@@ -570,9 +679,14 @@ function ns.BuildBook(adv)
             end
         end
         return best
-    end, Scenes.Look(pen, read, adv))
+    end, look)
     -- (and behind its quotes, what was really said: NarratorCards.lua)
     if ns.narratorCards then ns.narratorCards.Attach(scenes, pen, read) end
+    -- (1.3, behind the switch) a staged block's lines become its scene's card
+    if plan.voice == 2 and ns.narratorScenesV2 then ns.narratorScenesV2.Seal(scenes) end
+    -- (12 Dec) where a long scene breaks into paragraphs on Page 1; the
+    -- scene's text itself stays one piece
+    for _, sc in ipairs(scenes or {}) do sc.paras = Scenes.Paragraphs(sc.text, look and look.lords) end
 
     -- footer, as the story templates write it
     local deaths = #H.deaths
@@ -685,14 +799,17 @@ end
 -- Writes the built-in telling into the Story Book (replacing this run's
 -- story, if it has one). Returns ok, storyId.
 function ns.SaveBuiltBook(adv)
-    local text, spans, _, scenes = ns.BuildBook(adv)
+    local text, spans, _, scenes, plan = ns.BuildBook(adv)
     if not text then return false end
     local ok, id = ns.SetAdventureStory(adv.id, text)
     if ok then
         local st = ns.FindStory and ns.FindStory(id)
         -- 1.1.0: with the book go the scenes of its short tale's first
         -- page, written from the same plan (NarratorScenes.lua)
-        if st then st.quick, st.spans, st.taleScenes = true, PackSpans(spans), scenes end
+        if st then st.quick, st.spans, st.taleScenes = true, PackSpans(spans), scenes
+            -- 1.3: the mark of a book the chronicler wrote, instance or open road (none = before 1.3)
+            st.voice = type(plan) == "table" and (plan.voice == 2 or plan.roadKinds) and 2 or nil
+        end
         ns.Debug("run", "built-in book written for " .. tostring(adv.title))
     end
     return ok, id

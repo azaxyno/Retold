@@ -25,6 +25,8 @@ local STORY_META = { "code", "title", "zone", "instanceName", "kind", "startDate
     "pvpKills", "pvpDeaths", "skills", "milestones", "lastSeen",
     -- 0.6.3: the cover (who and what they wore), name fixes, version stamp
     "char", "gear", "fixes", "addonVersion", "clientBuild",
+    -- 1.2: the recorder's realm (two characters of one name on two realms)
+    "realm",
     -- 0.6.4: the story scene (dungeon art)
     "ejInstance",
     -- 0.7.0: your look on the run (for shared books)
@@ -175,6 +177,7 @@ function ns.SetAdventureStory(advId, rawStoryText)
     if ok and type(colored) == "string" then cleaned = colored; st.autoColored = ns.AUTOCOLOR_VERSION end
     st.story = cleaned
     st.quick = nil   -- 0.6.4: a story from an AI replaces a Quick Chronicle
+    st.voice, st.prevTell = nil, nil   -- (1.3: no chronicler mark on an AI telling; SaveBuiltBook sets it again)
     st.taleRead, st.taleTold = nil, nil   -- 1.0.1: its short tale is new again
     st.importedAt = time()
     st.importedWith = ns.VERSION

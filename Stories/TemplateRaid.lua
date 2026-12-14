@@ -42,7 +42,8 @@ THE RAID NIGHT (THESE RULES WIN OVER THE READING RULES ABOVE)
 7. GROWING STRONGER in a raid: a [LEVEL] line is a small moment, never a number, and only a milestone (every tenth) is told, solemn and brief, wrapped in its level mark; the rest is left out. A raid has no weather to invent. Never say "raid", "boss", "pull", "wipe", "lockout", "tier" or "set bonus" in the prose: say the hall, the lord, the stand, the long fall, the return, the gathered pieces.
 8. A "Returned:" or "Previously:" line means this night follows an earlier one: open on what changed in plain words (a lord that fell at last, a further hall, a friend who joined or left), never a retelling.
 9. Names: the Inner Circle only. <NAME_RULE>
-10. A quote keeps the player's exact words, swearing included: never soften or bleep it. End a chapter on a hook or a quiet image, never a summary. Retold adds its own last page.
+10. Name the inner circle when they fall, save a friend, or speak, while keeping the rest of the raid as a collective band, warband, or host. Tell a friend's fall in one sentence using the lord's own blow or element where the log shows it, never 'went down' or death-for-good.
+11. A quote keeps the player's exact words, swearing included: never soften or bleep it. End a chapter on a hook or a quiet image, never a summary. Retold adds its own last page.
 
 ]]
 
@@ -57,7 +58,7 @@ STRUCTURE
 
 - 3 or 4 chapters, one per act the plan names, in the log's order: the climb, the wall, the breakthrough or the return, the ending. Never one chapter per lord.
 - Start where the company gathered; the Inner Circle arrive as friends, the rest as one crowd.
-- Tell a lord by what it is ("the burning titan of the deep"), never by its name alone, the first time.
+- Name each lord as the log gives it, and describe what it is once if known. Never invent lore, and give a lord no gear the log does not show.
 - The ending follows the plan's shape: a lord falls and the spoils are shared, or the night ends on the wall with the way home, never a victory the log does not hold.
 ]]
 

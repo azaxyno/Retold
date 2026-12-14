@@ -67,6 +67,26 @@ local function Piece(i)
         local tr = self.trophy or {}
         local lines = { "A set made whole" .. (Day(tr.doneAt) and (", " .. Day(tr.doneAt)) or "") .. "." }
         if K.more > 0 then lines[#lines + 1] = "|cff8f9ba8And " .. K.more .. " more " .. (K.more == 1 and "set" or "sets") .. " made whole before.|r" end
+        -- (1.3) one more line: which set, won where (a fact, the place only when it came from one)
+        local caption
+        if ns.SetTrophyWords and tr.setName then
+            local place
+            local c = ns.CharState and ns.CharState()
+            local e = type(c) == "table" and type(c.setGrind) == "table" and c.setGrind[tr.setID] or nil
+            if type(e) == "table" and type(e.places) == "table" then
+                local only, many
+                for name in pairs(e.places) do
+                    if only then many = true else only = name end
+                end
+                if only and not many then place = only end
+            end
+            local ok, text = pcall(ns.SetTrophyWords, tr.setName, place, tr.setID)
+            if ok and type(text) == "string" and text ~= "" then
+                caption = text
+                table.insert(lines, 1, caption)
+            end
+        end
+        if caption and ns.SelfCheckSeen then ns.SelfCheckSeen("mantel trophy hover", tostring(tr.setName) .. " | " .. caption) end
         UI.Tooltip(self, tr.setName or "A matched harness", unpack(lines))
     end)
     b:SetScript("OnLeave", function(self)

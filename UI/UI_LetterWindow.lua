@@ -456,7 +456,7 @@ local function WaxButton(parent, w, h)
     function b:GetText() return self.label:GetText() end
     b:SetScript("OnEnter", function(self)
         for _, t in ipairs(self.parts) do t:SetVertexColor(1.12, 1.08, 1.05) end
-        if self.tipTitle and UI.Tooltip then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle and UI.Tooltip then UI.Tooltip(self, self.tipTitle) end
     end)
     b:SetScript("OnLeave", function(self)
         for _, t in ipairs(self.parts) do t:SetVertexColor(1, 1, 1) end
@@ -509,7 +509,7 @@ for i, t in ipairs(ns.COMPANION_TAGS) do
         for _, x in ipairs(LW.tagBtns) do LW.TagLook(x) end
     end)
     b:SetScript("OnEnter", function(self)
-        if UI.Tooltip then UI.Tooltip(self, "|cffffd100" .. t.label .. "|r", "A tag on their portrait once they are a companion. Optional; Accept keeps what is stamped.") end
+        if UI.Tooltip then UI.Tooltip(self, "|cffffd100" .. t.label .. "|r") end
     end)
     b:SetScript("OnLeave", function() if UI.HideTooltip then UI.HideTooltip() end end)
     LW.tagBtns[i] = b
@@ -639,7 +639,15 @@ LW.all.tipText = "Everyone waiting becomes a companion at once, with the tags th
 -- =========================================================
 local function Current() return LW.keys and LW.keys[LW.at] end
 
+-- (a test letter, /retold test letter in a test build, decides nothing)
+local function TestOnlyLetter()
+    if not ns.testLetterKeys then return false end
+    if UI.SetStatus then UI.SetStatus("A test letter: nothing is kept, and no companion changes.", "warn") end
+    return true
+end
+
 function LW.Accept()
+    if TestOnlyLetter() then return end
     local key = Current()
     if not key then return end
     local k = ns.HangPortrait(key, LW.TagList(key))
@@ -648,13 +656,14 @@ function LW.Accept()
 end
 
 function LW.Pass(forever)
+    if TestOnlyLetter() then return end
     local key = Current()
     if not key then return end
     ns.PassOver(key, forever)
     if UI.SetStatus then
         local first = key:match("^(%S+)") or key
         UI.SetStatus(first .. (forever and " will never be suggested again." or " is put aside for now.")
-            .. " Options > Who to remember brings them back.", "good")
+            .. " Options > Companions & People brings them back.", "good")
     end
     LW.Fill()
 end
@@ -666,11 +675,12 @@ function LW.PassMenu(anchor)
         { text = "Not this one", fn = function() LW.Pass() end,
           tip = "Put away for now. More evenings together, or a new meeting a month on, may bring a new letter." },
         { text = "Never suggest again", fn = function() LW.Pass(true) end,
-          tip = "They never write again. Options > Who to remember brings them back." },
+          tip = "They never write again. Options > Companions & People brings them back." },
     }, { width = 200, up = true })
 end
 
 function LW.AcceptAll()
+    if TestOnlyLetter() then return end
     local added = ns.HangAllLetters()
     if UI.SetStatus then
         UI.SetStatus(#added .. (#added == 1 and " new companion" or " new companions") .. " on your wall.", "good")
@@ -873,3 +883,5 @@ function UI.OpenLetters(key) return LW.Open(key) end
 ns.Listen("lettersChanged", function() if win:IsShown() then LW.Fill() end end)
 ns.Listen("metChanged", function() if win:IsShown() then LW.Fill() end end)
 UI.frame:HookScript("OnHide", function() win:Hide() end)
+-- (closing a test letter ends the test: the real letters come back)
+win:HookScript("OnHide", function() ns.testLetterKeys = nil end)

@@ -422,7 +422,7 @@ function ns.AutoColorStory(text, st)
             map[inner] = hex
         end
     end
-    -- A party member's first name followed by a surname ("Aloria Sunwhisper")
+    -- A party member's first name followed by a surname ("Vessa Ashgrove")
     for _, p in ipairs(st.participants or {}) do
         local first = ns.SplitFullName(p.name or "")
         local hex = first ~= "" and map[first]
@@ -651,6 +651,128 @@ function ns.BossLooks(st, name)
     -- 0.8.2: a boss nobody can show: its shadow stands in
     if not display and not npc and ns.Unknown then ns.Unknown("boss look", name) end
     return display, npc
+end
+
+-- =========================================================
+-- (1.3 polish) What can stand for a lord on a hover card, best first. Four
+-- tiers, each read inside pcall, so a missing API or another addon's update
+-- never throws:
+--   1 model:  a display or creature ID (Retold's own record, the fight's,
+--             the game's Encounter Journal, the built-in list: ns.BossLooks)
+--   2 icon:   the Encounter Journal's own portrait for the lord
+--             (EJ_GetCreatureInfo's iconImage); Retold keeps no boss icons
+--   3 addon:  a loaded journal or loot addon's entry for the lord (Forever
+--             Dungeon Journal, AtlasLoot): its icon, else its creature or
+--             display ID as a model; no hard dependency
+--   4 safe:   Retold's own ink shape of a lord (never an empty frame)
+-- Returns { { tier, kind = "model"|"icon", display, npc, icon, why } ... }
+-- always ending with tier 4, plus a list of why each missing tier was empty.
+-- =========================================================
+local function Try(fn, ...) local ok, a, b, c = pcall(fn, ...) if ok then return a, b, c end return nil end
+local function Lower(s) return type(s) == "string" and s:lower():gsub("^%s+", ""):gsub("%s+$", "") or nil end
+ns.BOSS_SAFE_ICON = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Book\\boss_ink.png"
+
+-- the lord's journal encounter id, from the fight, Retold's cache or the journal by name
+local function JournalEncounter(st, name)
+    local info = type(st) == "table" and type(st.bossInfo) == "table" and st.bossInfo[name] or nil
+    local cache = type(RetoldDB) == "table" and type(RetoldDB.bossLooks) == "table" and RetoldDB.bossLooks[name] or nil
+    local enc = (type(info) == "table" and tonumber(info.encounter)) or (type(cache) == "table" and tonumber(cache.encounter)) or nil
+    local list = ns.JournalBosses and Try(ns.JournalBosses) or nil
+    local e = type(list) == "table" and list[Lower(name) or ""] or nil
+    return type(e) == "table" and tonumber(e.encounter) or nil, enc
+end
+
+local function JournalIcon(st, name)
+    if type(EJ_GetCreatureInfo) ~= "function" then return nil, "the client has no EJ_GetCreatureInfo" end
+    local byName, byFight = JournalEncounter(st, name)
+    for _, enc in ipairs({ byName or false, byFight or false }) do
+        if enc then
+            -- returns id, name, description, displayInfo, iconImage, uiModelSceneID
+            local ok, _, _, _, _, icon = pcall(EJ_GetCreatureInfo, 1, enc)
+            icon = ok and (ns.SafeNum and ns.SafeNum(icon) or tonumber(icon)) or nil
+            if icon and icon > 0 then return icon end
+        end
+    end
+    return nil, (byName or byFight) and "the journal has no portrait for it" or "the journal does not list it"
+end
+
+-- Forever Dungeon Journal (its namespace table is global): { name, npcID, aliases, icon, displayID }
+local function FromFDJ(name)
+    local fdj = _G["ForeverDungeonJournal_NS"]
+    local db = type(fdj) == "table" and type(fdj.DB) == "table" and fdj.DB or nil
+    if not db then return nil end
+    local want = Lower(name)
+    for _, place in pairs(db) do
+        for _, b in ipairs(type(place) == "table" and type(place.bosses) == "table" and place.bosses or {}) do
+            local hit = type(b) == "table" and Lower(b.name) == want
+            for _, a in ipairs(not hit and type(b) == "table" and type(b.aliases) == "table" and b.aliases or {}) do
+                if Lower(a) == want then hit = true break end
+            end
+            if hit then
+                local icon = b.customIcon or b.portrait or b.iconBoss
+                return { icon = (type(icon) == "string" or type(icon) == "number") and icon or nil,
+                    display = tonumber(b.displayID), npc = tonumber(b.portraitNpcID) or tonumber(b.npcID), from = "Forever Dungeon Journal" }
+            end
+        end
+    end
+    return nil
+end
+
+-- AtlasLoot Classic: ItemDB.Storage[module][instance].items[i] = { name, npcID, DisplayIDs = { { id } } }
+local function FromAtlasLoot(name)
+    local al = _G["AtlasLoot"]
+    local storage = type(al) == "table" and type(al.ItemDB) == "table" and type(al.ItemDB.Storage) == "table" and al.ItemDB.Storage or nil
+    if not storage then return nil end
+    local want, seen = Lower(name), 0
+    for _, mod in pairs(storage) do
+        for _, inst in pairs(type(mod) == "table" and mod or {}) do
+            for _, b in ipairs(type(inst) == "table" and type(inst.items) == "table" and inst.items or {}) do
+                seen = seen + 1
+                if seen > 4000 then return nil end
+                if type(b) == "table" and Lower(b.name) == want then
+                    local d = type(b.DisplayIDs) == "table" and type(b.DisplayIDs[1]) == "table" and tonumber(b.DisplayIDs[1][1]) or nil
+                    local npc = tonumber(b.npcID) or (type(b.npcID) == "table" and tonumber(b.npcID[1])) or nil
+                    return { icon = (type(b.icon) == "string" or type(b.icon) == "number") and b.icon or nil, display = d, npc = npc, from = "AtlasLoot" }
+                end
+            end
+        end
+    end
+    return nil
+end
+
+function ns.BossVisuals(st, name)
+    local out, missed = {}, {}
+    if type(name) ~= "string" or name == "" then
+        out[1] = { tier = 4, kind = "icon", icon = ns.BOSS_SAFE_ICON, why = "no lord named" }
+        return out, { "no lord named" }
+    end
+    -- 1: a model from Retold's own record or the game's journal
+    local display, npc = Try(ns.BossLooks, st, name)
+    if display or npc then
+        out[#out + 1] = { tier = 1, kind = "model", display = display, npc = npc,
+            why = display and ("display " .. display) or ("creature " .. npc) }
+    else
+        missed[#missed + 1] = "tier 1: no display or creature id on record"
+    end
+    -- 2: the journal's own portrait
+    local icon, why = Try(JournalIcon, st, name)
+    if icon then out[#out + 1] = { tier = 2, kind = "icon", icon = icon, why = "journal portrait " .. tostring(icon) }
+    else missed[#missed + 1] = "tier 2: " .. tostring(why or "the journal call failed") end
+    -- 3: another loaded addon
+    local got = Try(FromFDJ, name) or Try(FromAtlasLoot, name)
+    if got then
+        if got.icon then out[#out + 1] = { tier = 3, kind = "icon", icon = got.icon, why = got.from .. " icon" } end
+        if got.display or got.npc then
+            out[#out + 1] = { tier = 3, kind = "model", display = got.display, npc = got.npc,
+                why = got.from .. (got.display and (" display " .. got.display) or (" creature " .. got.npc)) }
+        end
+        if not (got.icon or got.display or got.npc) then missed[#missed + 1] = "tier 3: " .. got.from .. " knows it but holds no picture" end
+    else
+        missed[#missed + 1] = "tier 3: no loaded journal addon knows it"
+    end
+    -- 4: Retold's own ink shape
+    out[#out + 1] = { tier = 4, kind = "icon", icon = ns.BOSS_SAFE_ICON, why = "Retold's ink shape" }
+    return out, missed
 end
 
 -- 0.6.4: the bosses a story tells of, in the order it first names them:

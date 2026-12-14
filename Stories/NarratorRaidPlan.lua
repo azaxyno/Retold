@@ -41,7 +41,7 @@ RP.WALL = 4                 -- tries lost on one lord that make it a wall
 RP.BREAK_SECS = 600         -- a rest this long cuts an act
 RP.SHORT_SECS = 3600        -- a visit shorter than this, or of three lords or fewer, is a short wing
 RP.SHORT_LORDS = 3
-RP.CLEAN_WIPES = 2          -- a clean clear lost at most this many tries in all
+RP.CLEAN_WIPES = 1          -- a clean clear lost at most this many tries in all
 RP.CALLOUTS = 5
 RP.ACTS_MAX = 4
 RP.ACT_STEP = 8             -- eight lords or more are told in four acts
@@ -53,6 +53,9 @@ RP.BUDGET = {
 -- the crowd's word, by the size of the raid (never a figure in prose)
 RP.CROWD = { { upTo = 10, word = "band" }, { upTo = 20, word = "warband" }, { upTo = 99, word = "host" } }
 -- how each shape ends (the tone, as a bank key)
+-- (a short visit that lost a try is never "walked cleanly": it takes the
+-- hard-fought title and ending, RP.HARD_ENDING)
+RP.HARD_ENDING = "end.hardvisit"
 RP.ENDING = { the_breakthrough = "end.breakthrough", the_long_night = "end.held", the_short_wing = "end.crisp",
     the_clean_clear = "end.smooth", the_single_foe = "end.single", the_steady_road = "end.steady" }
 
@@ -468,6 +471,14 @@ Build = function(raid, seed)
     plan.crowd = RP.Crowd(raid.size)
     plan.size = Num(raid.size, 10)
     plan.ending = RP.ENDING[plan.archetype]
+    -- a short visit that lost any try is hard-fought, not crisp: its title
+    -- and closing come from the hard banks (the shape stays a short wing)
+    local lost = 0
+    for _, b in ipairs(visited) do lost = lost + (b.wipes or 0) end
+    if plan.archetype == "the_short_wing" and lost > 0 then
+        plan.hard = true
+        plan.ending = RP.HARD_ENDING
+    end
     -- (one great foe felled for the first time after being driven back
     -- ends as a breakthrough does)
     if plan.archetype == "the_single_foe" and plan.newKill then plan.ending = RP.ENDING.the_breakthrough end

@@ -285,8 +285,8 @@ end
 
 function B.AskShareName(st)
     UI.AskLine({ title = "Share with a friend",
-        sub = "Their character name, first and last (Morai Galeclaw). They need Retold 0.7.0 or newer and get a popup to accept it.",
-        placeholder = "Morai Galeclaw", okText = "Send",
+        sub = "Their character name, first and last (Corwin Hale). They need Retold 0.7.0 or newer and get a popup to accept it.",
+        placeholder = "Corwin Hale", okText = "Send",
         complete = ns.ShareNameComplete,
         onAccept = function(text) B.SendShare(st, text) end })
 end
@@ -360,7 +360,7 @@ function B.WriteAgain(st)
     UI.ShowPrompt("|cffffd100Write \"" .. name .. "\" again with the built-in writer?|r\n|cffd7c4a3" ..
         "The built-in telling replaces the book as it is now" .. (st.quick and "." or ", also a telling from your AI.") .. "|r",
         "Write it again", function()
-            local ok, id = ns.SaveBuiltBook(run)
+            local ok, id = ns.RetellBook(run.id)
             if not ok then UI.SetStatus("That run has too little in it for a book.", "error") return end
             ns.Notify("storyAdded", id)
             ns.Notify("runChanged")

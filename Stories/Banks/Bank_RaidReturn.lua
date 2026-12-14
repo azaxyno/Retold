@@ -59,31 +59,31 @@ local enUS = {
     -- ---- what changed ----------------------------------------------
     -- a lord that stood when they left the last time fell tonight
     ["progress.wallFell"] = { need = { "progress", "wallFell", "lord" }, lines = {
-        "The last time, {lord} had sent them home. This time it would be otherwise.",
-        "{Lord} had held the way against them the last time. Not tonight.",
-        "They had left {lord} standing the last time. Tonight that would be settled.",
+        "The last time, {lord} had sent them home.",
+        "{Lord} had held the way against them the last time.",
+        "They had left {lord} standing the last time.",
     } },
     ["progress.wallFell.plain"] = { need = { "progress", "wallFell" }, lines = {
-        "The last time, the way had been barred to them and they had gone home. This time it would be otherwise.",
-        "What had stopped them the last time would not stop them tonight.",
-        "They had been turned away here the last time. Not tonight.",
+        "The last time, the way had been barred to them and they had gone home.",
+        "Something had stopped them the last time, short of the end.",
+        "They had been turned away here the last time.",
     } },
     -- further than the last time; {lord} is where the last night ended
     ["progress.further"] = { need = { "progress", "further", "lord" }, lines = {
-        "The last time, the road had ended with {lord}. Tonight it went on.",
-        "{Lord} had been the end of it the last time; tonight was only a step on the way.",
-        "They had gone no further than {lord} the last time. This night would take them past.",
+        "The last time, the road had ended with {lord}.",
+        "{Lord} had been the end of it the last time.",
+        "They had gone no further than {lord} the last time.",
     } },
     ["progress.further.plain"] = { need = { "progress", "further" }, lines = {
-        "This time they would go deeper than they had before.",
-        "The last time had ended sooner. Tonight the road went on.",
-        "They had not come this far the last time.",
+        "The last time, they had stopped short of the end.",
+        "There was more of the place left unseen from the last time.",
+        "The last road had left parts of the place untouched.",
     } },
     -- a lord fell tonight that did not fall the last time
     ["progress.newLord"] = { need = { "progress", "newLord", "lord" }, lines = {
-        "The last time, they had not faced {lord}. Tonight they did, and {lord} fell.",
-        "{Lord} had not been part of the last night's tale. Tonight it would be.",
-        "There had been no meeting with {lord} the last time. This night made up for it.",
+        "The last time, they had not faced {lord}.",
+        "{Lord} had not been part of the last night's tale.",
+        "There had been no meeting with {lord} the last time.",
     } },
     -- the same lord stood the last time and stands still
     ["progress.wallStands"] = { need = { "progress", "wallStands", "lord" }, lines = {
@@ -98,9 +98,9 @@ local enUS = {
     } },
     -- fewer lords fell than the last time
     ["progress.less"] = { need = { "progress", "less" }, lines = {
-        "The last time had taken them deeper; tonight asked less of them.",
-        "They would not go as far as they had the last time.",
-        "It was to be a shorter road than the last one.",
+        "The last time had taken them deep into these halls.",
+        "They had walked far into the place the last time.",
+        "The last road through here had been a long one.",
     } },
     -- the same lords as the last time
     ["progress.same"] = { need = { "progress", "same" }, lines = {

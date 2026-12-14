@@ -60,7 +60,7 @@ Wf.LOOK = {
     toastUp = 0.10,     -- the party's line: this far over the quill's top
     glow = { 1.00, 0.60, 0.25, size = 2.2, low = 0.25, high = 0.55, secs = 2.6 },
     flash = { 1.00, 0.78, 0.42, peak = 0.8, secs = 0.4 },
-    -- (Mor 9 Dec: the party's line stays about 2.9 s before the book opens)
+    -- (the author 9 Dec: the party's line stays about 2.9 s before the book opens)
     toastIn = 0.3, toastHold = 2.6, sweep = 0.65, sweepBook = 0.28, ringOut = 0.25,
     -- the two-page tale: the book closes, the ink sweeps, the tale rises in
     -- over the dimmed study and its caption follows; later it glides back
@@ -385,7 +385,7 @@ local function LayoutTaleCap(W)
 end
 -- The tale inside the study window, like the book: the caption across the
 -- window's foot, the desk centred in the room above it, made smaller to
--- fit (Mor 9 Dec: it opened too large and too low, over the action bar)
+-- fit (the author 9 Dec: it opened too large and too low, over the action bar)
 local function PlaceTale()
     local tf = TLd and TLd.frame
     if not tf then return end
@@ -508,7 +508,7 @@ end
 -- (a timer still for this step?)
 local function Still(mine) return Wf.active and Wf.step == mine end
 
--- (Mor 9 Dec: in the welcome the tale is only read: a clear sheet over
+-- (the author 9 Dec: in the welcome the tale is only read: a clear sheet over
 -- the whole desk catches every click, hover and wheel, so no name, map or
 -- tab leads off the way; the caption below it is the way on)
 local taleLock

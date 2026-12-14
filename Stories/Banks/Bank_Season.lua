@@ -5,7 +5,7 @@
 -- picks and fills these through ns.BankSay). Data only, one table per
 -- language.
 -- The slots: {place} {Place} the dungeon ({Place} opens a sentence),
--- {crew} the friends by first name with the recorder ("Aloria, Kessa
+-- {crew} the friends by first name with the recorder ("Maren, Kessa
 -- and Bran"), or "the old crew" when there are many, {Crew} the same at
 -- the head of a sentence, {who} a friend's first name, {item} a find,
 -- {n} {N} how many visits so far, in words, {times} how often a wipe
@@ -107,7 +107,13 @@ local enUS = {
         "Its lords fell as they had fallen before, and nobody lost their footing.",
         "It went as it had gone before: quick, sure and quiet.",
         "Nothing in {place} held them long that day.",
-    } },
+        "{Crew} walked {place} from end to end without a single misstep.",
+        "Every hall of {place} gave way cleanly before {crew}.",
+        "{Crew} kept a brisk pace through {place}, and everyone stayed on their feet.",
+        "No fight in {place} slowed {crew} down, and not one of them fell.",
+        "It was a quiet night's work as {crew} cleared {place} from door to door.",
+        "By daylight, familiar ground made for steady work as {crew} cleared {place} cleanly.",
+    }, claims = { [6] = "crowd", [7] = "crowd", [8] = "night", [9] = "day" } },
     ["entry.short"] = { need = { "short" }, lines = {
         "They did not go all the way down that time.",
         "A short visit; the deepest halls were left alone.",

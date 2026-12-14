@@ -364,7 +364,8 @@ local function SkinButton(btn, kind)
     end
     if btn.SetBackdrop then btn:SetBackdrop(nil) end
     -- a line of a menu has no plate, in every state
-    local bare = (btn.accentStyle == "line" or btn.accentStyle == "rail" or style == "rail" or style == "line")
+    -- (1.1.1: a framed button of Options draws its own parchment frame, UI_OptionsKit.lua)
+    local bare = (btn.accentStyle == "line" or btn.accentStyle == "rail" or style == "rail" or style == "line" or btn.framed)
     local tone = B.tone[style] or B.tone.plain
     for _, t in ipairs({ pl.left, pl.mid, pl.right }) do
         t:SetShown(not bare)
@@ -456,6 +457,7 @@ function UI.Skin(frame, kind, custom)
         UI.paperRoots[#UI.paperRoots + 1] = frame
         if frame.HookScript then
             frame:HookScript("OnShow", function(self)
+                if UI.paperSweeper then UI.paperSweeper:Show() end
                 UI.InkSweep(self)
                 if C_Timer and C_Timer.After then C_Timer.After(0, function() UI.InkSweep(self) end) end
             end)
@@ -656,15 +658,22 @@ end
 -- Lines and rows made later (a list that fills) are inked within a moment:
 -- one quiet pass over the shown paper windows every 0.4 s
 do
+    -- (1.1.1: it sleeps while no paper window shows; one showing wakes it)
     local sweeper = CreateFrame("Frame")
+    sweeper:Hide()
     local acc = 0
-    sweeper:SetScript("OnUpdate", function(_, elapsed)
+    sweeper:SetScript("OnUpdate", function(self, elapsed)
         acc = acc + (elapsed or 0)
         if acc < 0.4 then return end
         acc = 0
+        local any = false
         for _, f in ipairs(UI.paperRoots) do
-            if f.IsVisible and f:IsVisible() then UI.InkSweep(f) end
+            if f.IsVisible and f:IsVisible() then
+                any = true
+                UI.InkSweep(f)
+            end
         end
+        if not any then self:Hide() end
     end)
     UI.paperSweeper = sweeper
 end

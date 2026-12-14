@@ -43,6 +43,33 @@ function ns.RaidLearnedName(instanceID, encId)
     return type(b) == "table" and type(b.name) == "string" and b.name or nil
 end
 
+-- Whether a name the game gave a lord looks like an internal key and not
+-- a name: empty, with an underscore, made of or ending in digits with no
+-- space, or a lowercase tag glued to a number or capital ("npc12", "bossRagnar")
+function ns.LooksInternalName(name)
+    if type(name) ~= "string" then return true end
+    local n = name:match("^%s*(.-)%s*$")
+    if n == "" then return true end
+    if n:find("_", 1, true) then return true end
+    if not n:find("%s") then
+        if n:match("^%d+$") or n:match("%d$") then return true end
+        if n:match("^npc%u") or n:match("^npc%d") or n:match("^boss%u") or n:match("^boss%d") then return true end
+    end
+    return false
+end
+
+-- The name a lord is shown by (1.1.1): the game's own name, unless it looks
+-- internal; then the journal's name for the same fight, else a name an
+-- earlier night learned, else nil (the writer says "a lord of the place").
+function ns.LordName(run, encId, rawName)
+    local raw = ns.SafeStr(rawName)
+    if raw and not ns.LooksInternalName(raw) then return raw end
+    local function Good(n) return type(n) == "string" and not ns.LooksInternalName(n) and n or nil end
+    local j = ns.RaidJournalName and Good(ns.RaidJournalName(run, encId))
+    local instanceID = type(run) == "table" and run.instanceID or nil
+    return j or Good(ns.RaidLearnedName and ns.RaidLearnedName(instanceID, encId)) or nil
+end
+
 local function Place(run)
     local id = tonumber(run.instanceID)
     local db = id and Store()
@@ -84,7 +111,7 @@ local function Learn(what, encId, name)
     if not (run and run.isRaid and not run.legacyRaid and not run.paused) then return end
     local place = Place(run)
     if not place then return end
-    local b = Lord(place, encId, name)
+    local b = Lord(place, encId, ns.LordName(run, encId, name))
     if not b then return end
     if what == "start" then b.n = (tonumber(b.n) or 0) + 1 end
     if what == "kill" then b.kills = (tonumber(b.kills) or 0) + 1 end

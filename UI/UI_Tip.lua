@@ -235,6 +235,15 @@ local function GameTip(owner, anchor, title, ...)
 end
 
 function UI.Tooltip(owner, title, ...)
+    -- 1.1.1: proof for the logout: every tooltip shown, once per title, with how many lines it carries
+    if ns.Debug then
+        Tip.seen = Tip.seen or {}
+        local key = ns.StripColors and ns.StripColors(tostring(title or "")) or tostring(title or "")
+        if not Tip.seen[key] then
+            Tip.seen[key] = true
+            ns.Debug("ui", string.format("tooltip shown: %s, %d extra lines", key, select("#", ...)))
+        end
+    end
     local anchor = owner.tipOwner or owner
     if not InWindow(anchor) then return GameTip(owner, anchor, title, ...) end
     if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
@@ -282,6 +291,28 @@ function UI.Tooltip(owner, title, ...)
     if Tip.said ~= note and Tip.shown <= 3 then
         Tip.said = note
         ns.Debug("ui", "paper tooltip: " .. note)
+    end
+    -- 1.1.1: where it really stood against what it points at, once per
+    -- pointed-at thing, so a tooltip over its own label shows in the log
+    local key = tostring(owner.def and owner.def.label or head) .. "|" .. tostring(math.floor((anchor:GetLeft() or 0) + 0.5))
+    Tip.seen = Tip.seen or {}
+    if not Tip.seen[key] and ns.Debug then
+        Tip.seen[key] = true
+        local function R(fr)
+            local ok, v = pcall(function()
+                return string.format("%d,%d-%d,%d", math.floor((fr:GetLeft() or 0) + 0.5), math.floor((fr:GetBottom() or 0) + 0.5),
+                    math.floor((fr:GetRight() or 0) + 0.5), math.floor((fr:GetTop() or 0) + 0.5))
+            end)
+            return ok and v or "?"
+        end
+        local overlap = "?"
+        pcall(function()
+            overlap = (f:GetLeft() < anchor:GetRight() and f:GetRight() > anchor:GetLeft()
+                and f:GetBottom() < anchor:GetTop() and f:GetTop() > anchor:GetBottom()) and "COVERS" or "clear"
+        end)
+        ns.Debug("ui", string.format("paper tooltip over %s: title %s, side %s, tip %s, pointed-at %s, %s",
+            tostring(type(owner.def and owner.def.label) == "string" and owner.def.label or head ~= "" and head or "(tag)"),
+            head ~= "" and "shown" or "none", tostring(side), R(f), R(anchor), overlap))
     end
     if ns.SelfCheckSeen then ns.SelfCheckSeen("paper tooltip", "shown") end
 end

@@ -82,7 +82,7 @@ local function Slider(box, key, y)
     local now = UI.Label(box, "", "GameFontHighlightSmall")
     now:SetPoint("LEFT", s, "RIGHT", 10, 0)
     s.findLabel, s.findTip = look.label, look.tip
-    s:SetScript("OnEnter", function(self) UI.Tooltip(self, "|cffffd100" .. look.label .. "|r", look.tip) end)
+    s:SetScript("OnEnter", function(self) UI.Tooltip(self, "|cffffd100" .. look.label .. "|r") end)
     s:SetScript("OnLeave", UI.HideTooltip)
     local function Show()
         local v = tonumber(ns.Get(key)) or d.default
@@ -234,30 +234,30 @@ function FK.HideSheet()
 end
 
 -- =========================================================
--- Options > Reading by the fire: whether it opens when you're away, the
--- four controls, and See it (the view, with the sheet over it)
+-- Options > Chronicles & Recalls > Reading by the fire (1.1.1: a section
+-- of that tab): whether it opens when you're away, the four controls, and
+-- See it (the view, with the sheet over it)
 -- =========================================================
 do
     local O = UI.options
-    local p = O.NewPage("FIRE", "Reading by the fire")
-    local rows, y = O.SettingRows(p, -24, {
+    local sec = O.Section("BOOKS", 40, "FIRE", "Reading by the fire")
+    sec:Rows({
         { key = "awayReading", label = "Read by the fire when you're away",
           tip = "Off (default). On: when you have been away for two minutes, the study opens by itself by the fire while your latest book's words drift across the room a few sentences at a time, chapter by chapter, and then go on to your older books. Any key or a click closes it; a click on the book opens that story. It never opens in combat, in a dungeon, raid or battleground, on a flight, in a queue or while dead, and it steps aside for ElvUI's away screen; another addon's away screen is put away while it shows. It only shows your own saved stories; nothing is recorded or sent." },
         { key = "readerShown", label = "Your character in the armchair (Experimental)",
           tip = "On by default for a Skyborne, off for every other race. Experimental: sits your character in the armchair with your book, in simple home clothes. This is a first version and may still look off for some races. Off: the armchair stays empty and the words drift across the room." },
     })
-    local intro = O.Note(p, "|cffd8dee9How it looks while you read by the fire. Untouched, it stays as it first was.|r", 0, y - 8)
-    local box = FK.Build(p)
-    box:SetPoint("TOPLEFT", 0, y - 34)
-    local see = UI.CreateSleekButton(p, 220, 24, "See it as you change it", "gold")
-    see:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -12)
-    see.tipTitle = "|cffffd100See it as you change it|r"
-    see.tipText = "Shows reading by the fire with these controls over it, so every change shows at once. A key or a click beside the page brings you back here. Nothing is switched on."
-    see.findLabel, see.findTip = "See it as you change it", see.tipText
-    see:SetScript("OnClick", function() FK.Float() end)
-    O.refresh.FIRE = function()
-        rows()
-        intro:SetWidth(math.max(250, math.floor(p:GetWidth() or 0)))
+    sec:Text("How it looks while you read by the fire. Untouched, it stays as it first was.")
+    local box = FK.Build(sec.frame)
+    sec:Custom(box, function(holder, y, w)
         box:Refresh()
-    end
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -y)
+        return box:GetHeight() or 140
+    end)
+    local see = O.kit.Button(sec.frame, "See it as you change it",
+        "Shows reading by the fire with these controls over it, so every change shows at once. A key or a click beside the page brings you back here. Nothing is switched on.",
+        function() FK.Float() end)
+    see.findLabel, see.findTip = "See it as you change it", see.tipText
+    sec:Buttons({ see })
 end

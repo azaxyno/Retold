@@ -92,7 +92,7 @@ end
 
 -- the companion as the run saw them (adv.metCompanions), filled in from
 -- what is saved now; nil when they are not a companion
-local FIELDS = { "relationship", "tone", "note", "history", "epithet", "tags", "pinned", "kind", "firstMet", "firstMetPlace" }
+local FIELDS = { "relationship", "tone", "note", "history", "epithet", "tags", "pinned", "kind", "firstMet", "firstMetPlace", "traits" }
 local function Companion(adv, full)
     local snap = type(adv.metCompanions) == "table" and adv.metCompanions[full] or nil
     local key = ns.CompanionByName and ns.CompanionByName(full)
@@ -264,7 +264,7 @@ function Pe.Read(read)
     for _, p in ipairs(P.list) do
         local full = p.name
         -- (your own other characters are not your friends)
-        local alt = type(RetoldDB) == "table" and type(RetoldDB.chars) == "table" and RetoldDB.chars[full]
+        local alt = ns.IsMyCharacter and ns.IsMyCharacter(full)
         if full ~= P.you and not alt then
             local f = { name = full, first = First(full), p = p, habits = {}, facts = {} }
             local c = Companion(adv, full)
@@ -274,6 +274,7 @@ function Pe.Read(read)
                 f.traits, f.score, f.tone = Traits(c)
                 f.epithet = Printable(c.epithet)
                 f.tag, f.pinned = Tag(c.tags), c.pinned == true
+                f.arch = type(c.traits) == "table" and c.traits or nil
                 f.firstMet, f.firstMetPlace = c.firstMet, c.firstMetPlace
             else
                 f.traits, f.score = {}, {}
@@ -428,7 +429,14 @@ function Pe.Intro(pen, read)
         if not f.letIn then
             -- (1.0: what their introduction already says is not said again)
             local said = f.apposKind
-            if said == "rel" then
+            -- (1.3, behind the page switch for now: what the introduction's
+            -- tag already said, "of Aloria's own guild", is not said again
+            -- by the line after it, "was from her guild")
+            local saidTag = pen.voice == 2 and said == "known" and f.knownAnchor
+                and tostring(f.knownAnchor.group or ""):match("^tag%.(%a+)") or nil
+            if saidTag and (saidTag == f.lens or saidTag == f.tag) then
+                -- their introduction already names the tie
+            elseif said == "rel" then
                 -- their introduction names what they are to the author
             elseif f.lens and W.lines["who.lens." .. f.lens] then Can(f, "who.lens." .. f.lens, 2, nil, true)
             elseif f.rel then
@@ -437,8 +445,11 @@ function Pe.Intro(pen, read)
             end
             -- 1.1.0: what the two are to each other (the player's tag, as the
             -- run saw it); a pinned companion weighs more
-            if f.tag and said ~= "rel" and not f.lens then Can(f, "who.tier." .. f.tag, f.pinned and 3 or 2, nil, true) end
-            if f.comp and f.sharedBefore and not pen.calledBack then
+            if f.tag and said ~= "rel" and not f.lens and saidTag ~= f.tag then Can(f, "who.tier." .. f.tag, f.pinned and 3 or 2, nil, true) end
+            -- (pass 2c, the chronicler: a companion the opening already introduced,
+            -- "Morai, Aloria's childhood friend, ...", is not also "beside Aloria once again")
+            if f.comp and f.sharedBefore and not pen.calledBack and not (said == "known" and f.knownKey == "last")
+                and not (pen.voice == 2 and said) then
                 Can(f, f.lastPlace and "who.callback.last" or "who.callback", f.pinned and 2 or 1, { last = f.lastPlace and W.Place(f.lastPlace) or nil }, true)
             end
             if f.title and said ~= "title" then Can(f, "who.title", 2) end
@@ -540,7 +551,7 @@ end
 
 -- ---------------------------------------------------------
 -- Pe.Beat(pen, who, moment): a sentence after a moment that fits who
--- someone is, in the owner's eyes ("Aloria bit back a smile: they had
+-- someone is, in the owner's eyes ("Vessa bit back a smile: they had
 -- grown up together, and it was just like him."), or one from your
 -- history ("He had asked the way in Blackfathom Deeps too."). At most
 -- BEAT_MAX a book, one a person; never about the owner. nil when none.
@@ -550,7 +561,33 @@ end
 -- hated letting the others down", "every turn looked the same", is
 -- never written)
 local POV = { firstfall = true, mana = true }
-function Pe.Beat(pen, who, moment)
+-- (1.3, 13 Dec) Pe.Pov(pen, who, moment): whether the beat after this moment
+-- will be told from their own side, decided now (its one roll spent now and
+-- kept for Pe.Beat), so the line before it can be worded to fit: a fall the
+-- others "finished without" someone is never followed by them watching it.
+local function PovKey(pen, who, moment) return tostring(pen.P.Full(who)) .. ":" .. tostring(moment) end
+function Pe.Pov(pen, who, moment, noPov)
+    local folk = pen.folk
+    if noPov or not folk or not moment or (pen.beats or 0) >= BEAT_MAX then return false end
+    local f = folk.by[pen.P.Full(who)]
+    if not f or pen.beaten[f.name] then return false end
+    local key = PovKey(pen, who, moment)
+    pen.povPlan = pen.povPlan or {}
+    if pen.povPlan[key] ~= nil then return pen.povPlan[key] end
+    local trait = Fit(f, moment)
+    if trait and f.apposKind == "trait" and trait == f.traits[1] then trait = nil end
+    local will = (not trait and not f.habits[moment] and POV[moment] and (pen.povs or 0) < POV_MAX and pen.Roll(2) == 1 and moment ~= "mana") and true or false
+    pen.povPlan[key] = will
+    return will
+end
+local function PovRoll(pen, who, moment)
+    local key = PovKey(pen, who, moment)
+    local plan = pen.povPlan and pen.povPlan[key]
+    if plan ~= nil then pen.povPlan[key] = nil return plan end
+    return pen.Roll(2) == 1
+end
+-- (13 Dec, 396: noPov, the fallen watching the others fight on, is told only where a fight line follows the fall)
+function Pe.Beat(pen, who, moment, noPov)
     local folk = pen.folk
     if not folk or not moment or (pen.beats or 0) >= BEAT_MAX then return nil end
     local f = folk.by[pen.P.Full(who)]
@@ -564,7 +601,9 @@ function Pe.Beat(pen, who, moment)
     -- or a habit the author knows); a friend's moment that the author
     -- has nothing to say about is, now and then, felt from the friend's
     -- own side (one in two, two a book)
-    if not trait and not f.habits[moment] and POV[moment] and (pen.povs or 0) < POV_MAX and pen.Roll(2) == 1 then
+    -- (1.2: never "had nothing left to give" beside the line that said
+    -- so: a beat follows the person's own line, and the line is told)
+    if not trait and not f.habits[moment] and POV[moment] and not noPov and (pen.povs or 0) < POV_MAX and PovRoll(pen, who, moment) and moment ~= "mana" then
         local t = Slots(pen, f)
         s = pen.Line("pov." .. moment, t)
         if s then
@@ -663,15 +702,74 @@ end
 
 -- a familiar face in the words of the history: where they met, the
 -- roads shared, or that the owner keeps them among the companions
+local ARCH = { reckless = true, stoic = true, jester = true, protective = true, cautious = true, fierce = true, eccentric = true }
+-- 1.2: which fact a familiar face is introduced by. Every fact the
+-- person has is a candidate (where they first met, where they last
+-- walked together, the owner's tag, their nature from the saved
+-- traits, the roads shared); the run's own seed picks, so two books
+-- of one person differ and a rebuild is the same. Per book: the
+-- anchor of the last introduction and its place are passed over while
+-- another is free, and a wording used lately is stepped past.
+local function Anchors(f)
+    local list = {}
+    local shared = (f.runs or 0) + (f.roads or 0)
+    if f.metZone then list[#list + 1] = { group = "met", kind = "met", place = f.metZone } end
+    if f.lastPlace then list[#list + 1] = { group = "last", kind = "last", place = f.lastPlace } end
+    if f.tag then list[#list + 1] = { group = "tag." .. f.tag, kind = "tag" } end
+    for i, t in ipairs(type(f.arch) == "table" and f.arch or {}) do
+        if i > 2 then break end
+        if ARCH[t] then list[#list + 1] = { group = "trait." .. t, kind = "trait" } end
+    end
+    local base = (shared >= Pe.FAMILIAR and "many") or (shared >= 1 and "before") or "comp"
+    list[#list + 1] = { group = base, kind = "history", base = base }
+    return list
+end
+
 local function Known(pen, f)
+    -- (the book's own roll still turns once a call, as it always did, so
+    -- the rest of an old book keeps the wordings its seed gave it)
+    pen.Roll(1)
+    if f.knownText then return f.knownText, "known" end
     local W = pen.W
     local t = Slots(pen, f)
     t.owner = First(pen.P.you)
-    local shared = (f.runs or 0) + (f.roads or 0)
-    local key = (f.metZone and "met") or (shared >= Pe.FAMILIAR and "many") or (shared >= 1 and "before") or "comp"
-    t.place = f.metZone and W.Place(f.metZone) or nil
-    f.knownKey = key
-    return pen.Raw("appos.known." .. key, t), "known"
+    local state = pen.introState
+    if not state then state = { ring = {} } pen.introState = state end
+    local all = Anchors(f)
+    local free = {}
+    for _, a in ipairs(all) do
+        local samePlace = a.place and state.place and Zone(a.place) == state.place
+        if a.kind ~= state.kind and not samePlace then free[#free + 1] = a end
+    end
+    if #free == 0 then
+        for _, a in ipairs(all) do
+            if not (a.place and state.place and Zone(a.place) == state.place) then free[#free + 1] = a end
+        end
+    end
+    if #free == 0 then free = all end
+    local seed = tostring(pen.seed0 or 0) .. ":" .. tostring(f.name)
+    local pick = free[(ns.BankHash(seed) % #free) + 1]
+    local place = pick.place and W.Place(pick.place) or (f.metZone and W.Place(f.metZone)) or nil
+    t.place = place
+    local facts = { [pick.group:gsub("%.", "")] = true }
+    local text, at = ns.BankSay("intros", "appos." .. pick.group, facts, t, seed .. ":a", state.ring)
+    if not text then
+        -- (no bank wording: the older lines)
+        local key = (f.metZone and "met") or pick.base or "comp"
+        t.place = f.metZone and W.Place(f.metZone) or nil
+        f.knownKey = key
+        f.knownText = pen.Raw("appos.known." .. key, t)
+        return f.knownText, "known"
+    end
+    state.ring[#state.ring + 1] = ns.BankFrameKey("intros", "appos." .. pick.group, at)
+    state.kind, state.place = pick.kind, pick.place and Zone(pick.place) or nil
+    f.knownAnchor = pick
+    -- what the book now says of the history (the opening's own lines
+    -- skip what is already told)
+    f.knownKey = pick.kind == "met" and "met" or (pick.kind == "last" and "last") or pick.base or "other"
+    f.knownPlace = place
+    f.knownText = text
+    return text, "known"
 end
 
 function Pe.Appositive(pen, full, cast)
@@ -696,14 +794,18 @@ function Pe.Appositive(pen, full, cast)
 end
 
 -- where an introduction reads well: the name opens a sentence and a
--- verb follows it ("Oshan laughed."), never inside a list or after "of"
+-- verb follows it ("Brenna laughed."), never inside a list or after "of"
 local function GoodSpot(text, a, b)
     -- (the opening's place for introduction lines is no word)
-    -- (1.1.0: nor are the marks the sentences of a paragraph carry)
-    local before, after = text:sub(1, a - 1):gsub("[\1-\4]", ""), text:sub(b + 1)
+    -- (1.1.0: nor are the marks the sentences of a paragraph carry; 1.2:
+    -- any of them, the Page 1 tags too)
+    local before, after = text:sub(1, a - 1):gsub("%c", ""), text:sub(b + 1)
     -- (1.0: or at the end of a sentence, "Then came Booms Baby.")
     if after:find("^[%.!]") and before:find("%a%s+$") and not before:find("[%.!%?:;]%s+$") then return "end" end
     if not after:find("^ %l") or after:find("^ and ") or after:find("^ or ") then return false end
+    -- (1.2: or after "with" in the line that names who led and who healed:
+    -- "with Marisol, a human paladin, keeping them alive")
+    if before:find("%f[%a]with%s+$") then return true end
     -- (1.0: also right after a tag that opens the paragraph, "[level: ...] ")
     return before == "" or before:find("[%.!%?:;]%s+$") ~= nil or before:find("[%.!%?]\"%s+$") ~= nil
         or before:find("^%[[^%]]*%]%s+$") ~= nil
@@ -717,58 +819,147 @@ local function FindName(text, toks, from)
     end
     return best, bestEnd, bestTok
 end
+-- (1.2) a first name inside a mark's own words ("[level: ... = Tobren and
+-- Isolde cheered them on.]"): the book prints them, so it is a mention
+local function FindInMark(text, first)
+    local at = 1
+    while true do
+        local a, b = text:find("%[level:[^%]]*%]", at)
+        if not a then return nil end
+        local eq = text:find("=", a, true)
+        if eq and eq < b then
+            local p = text:sub(eq, b):find("%f[%w']" .. first:gsub("%p", "%%%0") .. "%f[^%w']")
+            if p then return a end
+        end
+        at = b + 1
+    end
+end
+-- the sentence a position stands in: where it begins (its CUT mark) and
+-- ends, in a paragraph put down by Narrator.lua
+local function SentenceAt(text, pos)
+    local from = 1
+    local k = 1
+    while true do
+        local c = text:find("\4", k, true)
+        if not c or c > pos then break end
+        from, k = c, c + 1
+    end
+    local to = text:find("\4", pos, true)
+    return from, (to and to - 1 or #text)
+end
 
--- Pe.Introduce(pen, out, paras): puts each person's few words at their
--- first good spot in the book's paragraphs (out[i] for i in paras, in
--- order). Returns the sentences for the opening about anyone who has no
--- such spot ("Toa Ra, a troll priest, was with them too.").
-function Pe.Introduce(pen, out, paras)
+-- Pe.Introduce(pen, out, paras, late): puts each person's few words at their
+-- first mention in the book's paragraphs (out[i] for i in paras, in
+-- order). 1.2 (readability phase 3, the author's ruling W2): the
+-- introduction is the person's FIRST appearance, never after it: inside
+-- that sentence where the name opens it (or follows "with" in the roles
+-- line), else a sentence of its own just before it; never inside a fall
+-- (Tale.NOINTRO) and never on a find (the history a familiar face is
+-- introduced by does not hang on a loot line). For anyone who went in
+-- with them from the start (all but late: { [full] = true }, the ones who
+-- came in later in a friend's place) that sentence of its own stands in
+-- the opening instead (returned: "Toa Ra, a troll priest, was with them
+-- too."), as do the lines about anyone the
+-- tale never names. The name is the first name (the whole one where two
+-- share it), as pen.Name writes it.
+function Pe.Introduce(pen, out, paras, late)
+    late = type(late) == "table" and late or {}
     local P = pen.P
-    local extra, unseen = {}, {}
-    for _, p in ipairs(P.list) do
+    local Tale = ns.narratorTale
+    local CUT, FILL = Tale and Tale.CUT or "\4", Tale and Tale.FILL or "\7"
+    local NOINTRO = Tale and Tale.NOINTRO or "\22"
+    local extra, unseen, cast = {}, {}, {}
+    -- where the opening's lines go, and where the second chapter begins
+    local atPara, atPos, ch2
+    for _, i in ipairs(paras) do
+        local p = out[i]:find("\1", 1, true)
+        if p and not atPara then atPara, atPos = i, p end
+    end
+    local heads = 0
+    for j = 1, #out do
+        if tostring(out[j]):find("^|c%x%x%x%x%x%x%x%xChapter %d+:") then
+            heads = heads + 1
+            if heads == 2 then ch2 = j break end
+        end
+    end
+    -- the player's own character first: the others' few words may name them
+    local order = {}
+    for _, p in ipairs(P.list) do if p.name == P.you then order[#order + 1] = p end end
+    for _, p in ipairs(P.list) do if p.name ~= P.you then order[#order + 1] = p end end
+    for _, p in ipairs(order) do
         local full = p.name
         local appos = Pe.Appositive(pen, full)
         if appos then
             local hex = pen.ClassInk and pen.ClassInk(full)
             local done, named = false, false
+            local f = pen.folk and pen.folk.by[P.Full(full)]
+            local known = f and f.apposKind == "known"
+            local name = pen.Name(full)
             if hex then
                 local fullTok, firstTok = pen.Ink(hex, full), pen.Ink(hex, First(full))
                 local toks = { fullTok }
                 if firstTok ~= fullTok then toks[2] = firstTok end
-                local fullSeen = false
                 for _, i in ipairs(paras) do
-                    local text, at = out[i], 1
-                    while true do
-                        local a, b, tok = FindName(text, toks, at)
-                        if not a then break end
+                    local text = out[i]
+                    local a, b, tok = FindName(text, toks, 1)
+                    local m = FindInMark(text, First(full))
+                    if m and (not a or m < a) then a, b, tok = m, nil, nil end
+                    if a then
                         named = true
-                        local spot = GoodSpot(text, a, b)
-                        if spot then
-                            local shown = (tok == fullTok or not fullSeen) and fullTok or firstTok
-                            out[i] = text:sub(1, a - 1) .. shown .. ", " .. appos .. (spot == "end" and "" or ",") .. text:sub(b + 1)
+                        local s0, s1 = SentenceAt(text, a)
+                        local sen = text:sub(s0, s1)
+                        local spot = tok and GoodSpot(text, a, b)
+                        if spot and not sen:find(NOINTRO, 1, true) and not sen:find("[item:", 1, true)
+                            and not (known and spot == "end") then
+                            out[i] = text:sub(1, a - 1) .. tok .. ", " .. appos .. (spot == "end" and "" or ",") .. text:sub(b + 1)
                             done = true
-                            break
+                        else
+                            -- a sentence of its own, right before this one
+                            -- (in the first chapter, the opening's, when
+                            -- the opening comes first)
+                            -- (1.2: one who went in with them from the start is
+                            -- introduced in the opening, before any of it;
+                            -- one who came in later, where they come in)
+                            local inOpening = atPara and (i > atPara or (i == atPara and a > atPos))
+                                and (not late[P.Full(full)] or not ch2 or i < ch2)
+                            if not inOpening then
+                                local line = Pe.IntroLine(pen, full, name, appos, f)
+                                -- (never between a sentence and the one leaning on it:
+                                -- before the first of them)
+                                while s0 > 1 and (text:match("^\4([%c]*)", s0) or ""):find("\2", 1, true) do
+                                    local p0 = SentenceAt(text, s0 - 1)
+                                    if p0 >= s0 then break end
+                                    s0 = p0
+                                end
+                                -- (Page 1 tells no introduction of its own: an empty
+                                -- short telling, so its sentences stand as before)
+                                out[i] = text:sub(1, s0 - 1) .. CUT .. FILL .. line .. "\20 \20 " .. text:sub(s0)
+                                done = true
+                            end
                         end
-                        if tok == fullTok then fullSeen = true end
-                        at = b + 1
+                        break
                     end
-                    if done then break end
                 end
             end
             if not done then
-                local name = pen.Ink(hex, full)
-                local f = pen.folk and pen.folk.by[P.Full(full)]
-                if named and f and f.apposKind == "known" then
-                    -- (a familiar face is never "X was a <race> <class>")
-                    extra[#extra + 1] = pen.Line("intro.known." .. (f.knownKey or "comp"),
-                        { name = name, owner = First(P.you), place = f.metZone and pen.W.Place(f.metZone) or nil })
-                elseif named then extra[#extra + 1] = pen.Line("intro.was", { name = name, who = appos })
+                -- (the ones the first chapter names only in passing are told
+                -- together in the opening: "With them were ...")
+                if named and (known or full == P.you) then extra[#extra + 1] = Pe.IntroLine(pen, full, name, appos, f)
+                elseif named then cast[#cast + 1] = { name = name, who = appos }
                 else unseen[#unseen + 1] = { name = name, who = appos } end
                 Note(pen, "intro line: " .. First(full))
             else
                 Note(pen, "introduced: " .. First(full))
             end
         end
+    end
+    if #cast == 1 then
+        extra[#extra + 1] = pen.Line("intro.withThem", cast[1])
+    elseif #cast > 1 then
+        local each = {}
+        for _, u in ipairs(cast) do each[#each + 1] = u.name .. ", " .. u.who end
+        local list = #each == 2 and (each[1] .. ", and " .. each[2]) or (table.concat(each, "; ", 1, #each - 1) .. "; and " .. each[#each])
+        extra[#extra + 1] = pen.Line("intro.withThemAll", { list = list })
     end
     -- the ones the tale never names: one line each, or one cast line
     if #unseen == 1 then
@@ -780,6 +971,28 @@ function Pe.Introduce(pen, out, paras)
         table.insert(extra, 1, pen.Line(#unseen == #P.list and "intro.cast" or "intro.withThemAll", { list = list }))
     end
     return extra
+end
+
+-- (1.2) the sentence of its own that introduces someone: a familiar face
+-- by what the two have been through, anyone else by what they are
+function Pe.IntroLine(pen, full, name, appos, f)
+    local P = pen.P
+    if f and f.apposKind == "known" then
+        -- (a familiar face is never "X was a <race> <class>")
+        local slots = { name = name, owner = First(P.you), place = f.knownPlace or (f.metZone and pen.W.Place(f.metZone)) or nil }
+        local anchor = f.knownAnchor
+        local state = pen.introState
+        local line
+        if anchor and state then
+            local g = "intro." .. anchor.group
+            local at
+            line, at = ns.BankSay("intros", g, { [anchor.group:gsub("%.", "")] = true }, slots,
+                tostring(pen.seed0 or 0) .. ":" .. full .. ":i", state.ring)
+            if line then state.ring[#state.ring + 1] = ns.BankFrameKey("intros", g, at) end
+        end
+        return line or pen.Line("intro.known." .. (f.knownKey == "other" and "comp" or f.knownKey or "comp"), slots)
+    end
+    return pen.Line("intro.was", { name = name, who = appos })
 end
 
 -- ---------------------------------------------------------

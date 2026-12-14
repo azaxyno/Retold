@@ -48,7 +48,7 @@ local function Stamp(secs)
     return string.format("%02d:%02d:%02d", math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60)
 end
 
--- "[21:14:05] [Party | In Combat] Mushram Beach: Told you." -> seconds,
+-- "[21:14:05] [Party | In Combat] Bramwell Hollis: Told you." -> seconds,
 -- the chat kind, who and the words (nil for any other line)
 local function ChatLine(line)
     local plain = ns.StripColors(tostring(line or ""))
@@ -59,7 +59,7 @@ local function ChatLine(line)
     local who, text = rest:match("^(.-): (.+)$")
     if not who then return Secs(stamp), nil end
     if base == "Emote" then
-        -- "Oshan Wildwalker: Oshan Wildwalker laughs." keeps the deed
+        -- "Perrin Stormrider: Perrin Stormrider laughs." keeps the deed
         if text:sub(1, #who) == who then text = text:sub(#who + 1):gsub("^%s+", "") end
     end
     return Secs(stamp), { who = who, text = text:sub(1, 200), ch = base }

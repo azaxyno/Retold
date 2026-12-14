@@ -108,6 +108,11 @@ local enUS = {
         "With that find {who} held every piece of {set} at last.",
         "Nothing was missing any more: {who} had all of {set}." } },
 
+    -- ---- the caption of a finished set on the mantel (the hover) ----
+    ["trophy"] = { need = { "trophy" }, lines = {
+        "A full harness of {set}, won in {place}.",
+        "A full harness of {set}, made whole." }, claims = { [1] = "place" } },
+
     -- ---- how long the grind was (said after the line above) ----
     ["span.days"] = { need = { "span:days" }, lines = {
         "It had been missing only a few days.",

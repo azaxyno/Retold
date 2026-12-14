@@ -5,7 +5,10 @@
 -- the lines of that exchange from the log, in the order they were said.
 --  * Cards.Note(pen, words, kind, u, ex): the writer notes, while it
 --    tells, which words of a sentence stand for which line (u) or which
---    exchange (ex). kind: "chant", "quote" or "words" (hard words).
+--    exchange (ex). kind: "chant", "quote", "words" (hard words) or
+--    "told" (1.2: Tier 1, a routine line the narrator tells in its own fixed
+--    words, NarratorTier1.lua: the sentence is the card's link, the typed
+--    lines are in the card or the sentence leaves Page 1).
 --  * Cards.Attach(scenes, pen, read): once Page 1 is laid out, a scene
 --    keeps the notes whose words it still holds:
 --        scene.talk = { { w, kind, lines = { { who, text } } } }
@@ -116,7 +119,7 @@ end
 -- the quote opens, so a bare "why" never opens from the narrator's own
 local function Holds(sc, note)
     local text = tostring(sc.text or "")
-    if note.kind == "words" then return text:find(note.w, 1, true) ~= nil end
+    if note.kind == "words" or note.kind == "told" then return text:find(note.w, 1, true) ~= nil end
     return text:find('"' .. note.w, 1, true) ~= nil
 end
 
@@ -218,5 +221,107 @@ function Cards.Attach(scenes, pen, read)
             end
         end
     end
+    -- (1.2, Tier 1) a routine line the narrator told in its own words: its typed
+    -- lines must be in a card of its own scene. A card of its own while the caps
+    -- allow; else the lines join the card nearest in time; if that is impossible
+    -- the sentence leaves Page 1 (the book keeps it). Never a told sentence
+    -- without its lines (Lint.Invariants).
+    local told, left = 0, 0
+    for _, note in ipairs(pen.talk) do
+        if note.kind == "told" and note.u then
+            local u = note.u
+            local sc
+            -- (the scene whose sentence is this speaker's: two people may have the same words)
+            local first = tostring(pen.P and pen.P.Full and pen.P.Full(u.who) or u.who or ""):match("^(%S+)") or ""
+            local function Spoken(c)
+                local text = tostring(c.text or "")
+                local a = text:find(note.w, 1, true)
+                while a do
+                    if first == "" or text:sub(math.max(1, a - #first - 40), a - 1):find(first, 1, true) then return true end
+                    a = text:find(note.w, a + 1, true)
+                end
+                return false
+            end
+            for _, c in ipairs(scenes) do if Holds(c, note) and Spoken(c) then sc = c break end end
+            if not sc then for _, c in ipairs(scenes) do if Holds(c, note) then sc = c break end end end
+            if sc then
+                local mine = OwnLines(u, pen.P)
+                local ex = ExchangeOf(read, u)
+                local function Has(tk)
+                    local have = {}
+                    for _, l in ipairs(tk.lines or {}) do have[l.text] = true end
+                    for _, l in ipairs(mine) do if not have[l.text] then return false end end
+                    return true
+                end
+                local ok = #mine > 0
+                if ok then
+                    local own = false
+                    for _, tk in ipairs(sc.talk or {}) do if tk.w == note.w and Has(tk) then own = true end end
+                    if not own then
+                        if #(sc.talk or {}) < Cards.PER_SCENE and total < Cards.PER_TALE then
+                            local lines = ex and Cards.Lines(ex, u, pen.P) or nil
+                            local hold = lines
+                            if hold then
+                                local seen = {}
+                                for _, l in ipairs(hold) do seen[l.text] = true end
+                                for _, l in ipairs(mine) do if not seen[l.text] then hold = nil break end end
+                            end
+                            Add(sc, note.w, "told", hold or mine, u.t, ex or {})
+                        else
+                            local into, gap
+                            local t = tonumber(u.t)
+                            for _, tk in ipairs(sc.talk or {}) do
+                                local d = when[tk] and t and math.abs(t - when[tk]) or 0
+                                if not gap or d < gap then into, gap = tk, d end
+                            end
+                            local have = {}
+                            if into then for _, l in ipairs(into.lines) do have[l.text] = true end end
+                            local add = {}
+                            for _, l in ipairs(mine) do if not have[l.text] then add[#add + 1] = l end end
+                            if into and #into.lines + #add <= Cards.LINES + Cards.CUT_MORE then
+                                local merged = {}
+                                local first, second = into.lines, add
+                                if t and when[into] and t < when[into] then first, second = add, into.lines end
+                                for _, l in ipairs(first) do merged[#merged + 1] = l end
+                                for _, l in ipairs(second) do merged[#merged + 1] = l end
+                                into.lines = merged
+                            else
+                                ok = false
+                            end
+                        end
+                    end
+                end
+                if ok then
+                    sc.tier1 = sc.tier1 or {}
+                    local raw = {}
+                    for _, part in ipairs(u.parts or { u.text }) do
+                        local c = S.Clean(part)
+                        if c and c ~= "" then raw[#raw + 1] = c end
+                    end
+                    sc.tier1[#sc.tier1 + 1] = { w = note.w, raw = raw }
+                    told = told + 1
+                else
+                    -- the sentence leaves Page 1
+                    local text = tostring(sc.text or "")
+                    local a, b = text:find(note.w, 1, true)
+                    if a then
+                        local from, to = 1, #text
+                        for i = a - 1, 1, -1 do
+                            local ch = text:sub(i, i)
+                            if ch == "\n" or (ch == " " and text:sub(i - 1, i - 1):find("[%.!%?\"]")) then from = i + 1 break end
+                        end
+                        for i = b + 1, #text do
+                            local ch = text:sub(i, i)
+                            if ch == "\n" then to = i - 1 break end
+                            if ch:find("[%.!%?]") and (i == #text or text:sub(i + 1, i + 1):find("[%s\"]")) then to = i break end
+                        end
+                        sc.text = (text:sub(1, from - 1) .. text:sub(to + 1)):gsub("  +", " "):gsub("^ +", ""):gsub(" +$", "")
+                        left = left + 1
+                    end
+                end
+            end
+        end
+    end
+    Cards.lastTold, Cards.lastLeft = told, left
     return total
 end

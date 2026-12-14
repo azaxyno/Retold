@@ -2,24 +2,50 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- OPTIONS section (behind the gear): pages listed down the left.
--- 0.6.1: six pages built from ns.SETTINGS (Core.lua). Every row reads and
--- writes through ns.Get / ns.Set; the page code never edits saved data.
+-- OPTIONS section (behind the brass key): a book open at two pages. The
+-- left page is the contents (the search box, then the eight tabs), the
+-- right page holds the open tab's settings in one scrolling column.
+--
+-- 1.1.1 (options overhaul): eight tabs, each made of sections. A section
+-- has a red heading with a rule under it and a list of blocks laid one
+-- under the other, left-aligned: setting rows (a check box, or a label
+-- with a < value > selector at a fixed place), number steppers, check
+-- grids, framed buttons and short notes. The controls are made in
+-- UI_OptionsKit.lua; the pages declare their sections in their own files
+-- (General, Recording, Map, Notifications, Chronicles & Recalls,
+-- Companions & People, Clipboard & Export, Privacy & About).
+--
+--   O.Section(tab, order, key, head, opts)   a section of a tab; returns sec
+--   sec:Rows(defs, opts) / sec:Number(...) / sec:Grid(...) / sec:Buttons(list)
+--   sec:Text(text, opts) / sec:Custom(region, lay, shown)
+--   O.LayTab(tab)        lays a tab out (its values read again)
+--   UI.ShowOptionsPage(key)   a tab key, or a section key (the tab opens
+--                        there), or an old page key from earlier versions
+-- Every row reads and writes through ns.Get / ns.Set; the page code never
+-- edits saved data.
 -- =========================================================
 local view = UI.NewSection("OPTIONS", "Options", "Settings are saved for your whole account.")
 -- the brass key beside the window
 UI.room.AddSpot("key", { label = "Options", tip = "Settings, privacy and what's new",
     onClick = function() UI.ShowSection("OPTIONS") end })
-local O = { pages = {}, navButtons = {}, refresh = {} }
+local O = { pages = {}, sections = {}, navButtons = {}, refresh = {}, tabs = {} }
 UI.options = O
 
--- 0.8.1 fix part 5: Options is a book open at two pages. The left page
--- is its contents (each page's name in ink, a quill at the one open), the
--- right page holds that page's settings; the fold between them is the
--- book's own page shade. The left page is the narrower one, so every
--- page of settings keeps its room.
+-- the spread's numbers, and the look of the settings column
 local SPREAD = { share = 0.24, min = 150, max = 210, gap = 26, rowH = 26, top = 58,
     quill = "Interface\\AddOns\\Retold\\Media\\Book\\icon-quill.png" }
+O.LOOK = {
+    titleH = 30,        -- the tab's name over its column
+    headH = 22,         -- a section's heading and its rule
+    rule = { 0.30, 0.16, 0.05, 0.35 },
+    secGap = 18,        -- between two sections
+    gap = 8,            -- between two blocks of a section
+    rowH = 26,          -- one setting row
+    scrollW = 26,       -- the scroll bar's room on the right
+    ctrlX = { share = 0.50, min = 210, max = 300 },   -- where selectors start
+    ctrlW = 190,        -- a selector's width
+}
+
 O.nav = CreateFrame("Frame", nil, view)
 O.nav:SetWidth(SPREAD.min)
 O.nav:SetPoint("TOPLEFT", 0, 0)
@@ -36,8 +62,7 @@ O.area = CreateFrame("Frame", nil, view)
 O.area:SetPoint("TOPLEFT", O.nav, "TOPRIGHT", SPREAD.gap, -4)
 O.area:SetPoint("BOTTOMRIGHT", 0, 0)
 
--- the two pages' light: the book's page shade, dark at the fold (on the
--- leaf's whole page, under the ribbon)
+-- the two pages' light: the book's page shade, dark at the fold
 O.shadeL = view:CreateTexture(nil, "BACKGROUND")
 O.shadeR = view:CreateTexture(nil, "BACKGROUND")
 for _, t in ipairs({ O.shadeL, O.shadeR }) do
@@ -46,54 +71,57 @@ for _, t in ipairs({ O.shadeL, O.shadeR }) do
 end
 O.shadeL:SetTexCoord(1, 0, 0, 1)
 
--- rpCopy = true: the page only exists while RP Copy is on
+-- The eight tabs (1.1.1). No tab is ever hidden: a part that serves only
+-- RP Copy hides inside its tab while RP Copy is off.
 local PAGE_ORDER = {
     { key = "GENERAL", label = "General" },
     { key = "RECORDING", label = "Recording" },
     { key = "MAP", label = "Map" },
     { key = "NOTES", label = "Notifications" },
-    { key = "COMPANIONS", label = "Companions" },
-    { key = "PEOPLE", label = "Who to remember" },
-    { key = "AI", label = "Stories" },
-    { key = "TALE", label = "Short tales" },
-    { key = "EFFECTS", label = "Effects" },
-    { key = "FIRE", label = "Reading by the fire" },
-    -- (1.0.1, the author 5 Dec: everything for your own AI in one place, near the end)
-    { key = "AICOPY", label = "AI & Copy" },
-    { key = "SLICES", label = "Copy tabs", rpCopy = true },
-    { key = "PRIVACY", label = "Privacy" },
-    { key = "ABOUT", label = "About" },
+    { key = "BOOKS", label = "Chronicles & Recalls" },
+    { key = "PEOPLE", label = "Companions & People" },
+    { key = "COPY", label = "Clipboard & Export" },
+    { key = "PRIVACY", label = "Privacy & About" },
 }
--- Old page keys (saved as the last page you opened) land on their new page
+-- Keys of earlier versions (saved as the last page you opened, or asked for
+-- by other windows) land on their tab, at their section where it has one
 local OLD_PAGES = { KEYS = "GENERAL", ADVENTURES = "RECORDING", FULLLOG = "RECORDING", SUMMARY = "RECORDING",
-    STORIES = "AI", DEBUG = "PRIVACY", ARCHIE = "NOTES" }
+    STORIES = "BOOKS", DEBUG = "PRIVACY", ARCHIE = "NOTES" }
 
-local function NewPage(key, heading)
+local function TabOf(key)
+    key = OLD_PAGES[key] or key
+    for _, item in ipairs(PAGE_ORDER) do
+        if item.key == key then return key end
+    end
+    local sec = O.sections[key]
+    if sec then return sec.tab, sec end
+    return "GENERAL"
+end
+
+local function PageShown() return true end
+
+-- ---------------------------------------------------------
+-- A tab: its name, then a scrolling column of sections
+-- ---------------------------------------------------------
+local function NewTab(item)
     local p = CreateFrame("Frame", nil, O.area)
     p:SetAllPoints(O.area)
     p:Hide()
-    local h = UI.Label(p, UI.HeadText(heading), "GameFontNormalLarge")
-    h:SetPoint("TOPLEFT", 0, 0)
-    p.heading = h
-    p.pageKey = key
-    O.pages[key] = p
+    p.pageKey = item.key
+    p.heading = UI.Label(p, UI.HeadText(item.label), "GameFontNormalLarge")
+    p.heading:SetPoint("TOPLEFT", 0, 0)
+    local scroll = CreateFrame("ScrollFrame", "RetoldOptScroll_" .. item.key, p, "UIPanelScrollFrameTemplate")
+    scroll.scrollBarHideable = true
+    scroll:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -O.LOOK.titleH)
+    scroll:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -(O.LOOK.scrollW - 4), 0)
+    scroll:EnableMouseWheel(true)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetSize(300, 100)
+    scroll:SetScrollChild(child)
+    p.scroll, p.child = scroll, child
+    O.pages[item.key] = p
+    O.tabs[item.key] = { key = item.key, label = item.label, frame = p, sections = {} }
     return p
-end
-
-local function Note(parent, text, x, y, width)
-    local fs = UI.Label(parent, text, "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", x, y)
-    if width then
-        fs:SetWidth(width)
-    else
-        fs:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
-    end
-    fs:SetJustifyV("TOP")
-    return fs
-end
-
-local function PageShown(item)
-    return not item.rpCopy or ns.RpCopyOn()
 end
 
 -- the page shade of the two pages, from the leaf's page edges to the fold
@@ -115,9 +143,6 @@ local function PlaceShade()
 end
 
 local function LayoutNav()
-    local i = 0
-    -- 0.8.1 fix part 5: the contents page is a share of the spread, and
-    -- at least as wide as its longest name (with the quill's room)
     local need = 0
     for _, item in ipairs(PAGE_ORDER) do
         local b = O.navButtons[item.key]
@@ -127,64 +152,209 @@ local function LayoutNav()
     local w = math.max(SPREAD.min, math.min(SPREAD.max, math.floor(vw * SPREAD.share)))
     w = math.max(w, math.min(need, SPREAD.max))
     O.nav:SetWidth(w)
-    for _, item in ipairs(PAGE_ORDER) do
+    for i, item in ipairs(PAGE_ORDER) do
         local b = O.navButtons[item.key]
-        if PageShown(item) then
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", 0, -SPREAD.top - i * SPREAD.rowH)
-            b:SetWidth(w - 6)
-            b:Show()
-            i = i + 1
-        else
-            b:Hide()
-        end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 0, -SPREAD.top - (i - 1) * SPREAD.rowH)
+        b:SetWidth(w - 6)
+        b:Show()
     end
     PlaceShade()
 end
 
-local function PageKey(key)
-    key = OLD_PAGES[key] or key
-    for _, item in ipairs(PAGE_ORDER) do
-        if item.key == key then return PageShown(item) and key or "GENERAL" end
+-- ---------------------------------------------------------
+-- Sections and their blocks
+-- ---------------------------------------------------------
+local Sec = {}
+Sec.__index = Sec
+O.Sec = Sec   -- (its blocks: UI_OptionsKit.lua)
+
+-- tab: a key of PAGE_ORDER; order: where it stands in the tab; key: its
+-- own key (UI.ShowOptionsPage(key) opens the tab there); head: its heading
+-- (nil: none); opts.shown: a function, the section hides while it says no
+function O.Section(tab, order, key, head, opts)
+    local T = O.tabs[tab]
+    if not T then return nil end
+    local holder = CreateFrame("Frame", nil, T.frame.child)
+    holder:SetSize(300, 10)
+    holder.secKey = key
+    local sec = setmetatable({ tab = tab, order = order, key = key, head = head, frame = holder,
+        blocks = {}, opts = opts or {} }, Sec)
+    if head then
+        sec.headFs = UI.Label(T.frame.child, UI.HeadText(head), "GameFontNormal")
+        sec.rule = T.frame.child:CreateTexture(nil, "ARTWORK")
+        sec.rule:SetTexture(UI.SOLID_TEX or "Interface\\Buttons\\WHITE8X8")
+        local c = O.LOOK.rule
+        sec.rule:SetVertexColor(c[1], c[2], c[3], c[4])
+        sec.rule:SetHeight(1)
     end
-    return "GENERAL"
+    table.insert(T.sections, sec)
+    table.sort(T.sections, function(a, b) return a.order < b.order end)
+    O.sections[key] = sec
+    return sec
 end
 
+-- A block: lay(holder, y, w) places it with its top y px under the
+-- section's top and returns its height; shown(): false hides it;
+-- regions: what it shows (hidden with it)
+function Sec:Add(block)
+    table.insert(self.blocks, block)
+    return block
+end
+
+local function SetHidden(regions, hidden)
+    for _, r in ipairs(regions or {}) do
+        r.optHidden = hidden or nil
+        if hidden then r:Hide() else r:Show() end
+    end
+end
+
+local function Lay(sec, y0, w)
+    local holder = sec.frame
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", holder:GetParent(), "TOPLEFT", 0, -y0)
+    holder:SetWidth(w)
+    local y, first = 0, true
+    for _, b in ipairs(sec.blocks) do
+        local on = not b.shown or b.shown() ~= false
+        SetHidden(b.regions, not on)
+        if on then
+            if not first then y = y + (b.gapAbove or O.LOOK.gap) end
+            first = false
+            local ok, h = pcall(b.lay, holder, y, w)
+            if not ok then
+                ns.Debug("error", "Retold options: " .. tostring(sec.key) .. ": " .. tostring(h))
+                h = 0
+            end
+            y = y + math.max(0, math.floor((tonumber(h) or 0) + 0.5))
+        end
+    end
+    holder:SetHeight(math.max(1, y))
+    return y
+end
+
+-- Lays a tab out: every section's values read again, top to bottom
+function O.LayTab(tabKey)
+    local T = O.tabs[tabKey]
+    if not T then return end
+    local p = T.frame
+    local w = math.floor((p:GetWidth() or 0) - O.LOOK.scrollW)
+    if w < 240 then w = 420 end
+    p.child:SetWidth(w)
+    O.ctrlX = math.max(O.LOOK.ctrlX.min, math.min(O.LOOK.ctrlX.max, math.floor(w * O.LOOK.ctrlX.share)))
+    local y = 0
+    local any = false
+    for _, sec in ipairs(T.sections) do
+        local on = not sec.opts.shown or sec.opts.shown() ~= false
+        local hidden = not on
+        sec.frame.optHidden = hidden or nil
+        sec.frame:SetShown(on)
+        if sec.headFs then sec.headFs:SetShown(on) sec.rule:SetShown(on) end
+        if on then
+            if any then y = y + O.LOOK.secGap end
+            any = true
+            if sec.refresh then pcall(sec.refresh) end
+            if sec.headFs then
+                sec.headFs:ClearAllPoints()
+                sec.headFs:SetPoint("TOPLEFT", p.child, "TOPLEFT", 0, -y)
+                sec.rule:ClearAllPoints()
+                sec.rule:SetPoint("TOPLEFT", p.child, "TOPLEFT", 0, -(y + 17))
+                sec.rule:SetWidth(w)
+                y = y + O.LOOK.headH + 4
+            end
+            sec.top = y
+            y = y + Lay(sec, y, w)
+        end
+    end
+    p.child:SetHeight(math.max(10, y + 12))
+    T.height, T.width = y, w
+    if p.scroll.UpdateScrollChildRect then p.scroll:UpdateScrollChildRect() end
+    return y
+end
+
+-- Scrolls the open tab so a section's top (or a found row) is in view
+function O.ScrollTo(tabKey, y)
+    local T = O.tabs[tabKey]
+    if not T or not y then return end
+    local p = T.frame
+    local view = p.scroll:GetHeight() or 0
+    local most = math.max(0, (T.height or 0) - view + 12)
+    local to = math.max(0, math.min(most, y - 8))
+    local bar = p.scroll.ScrollBar or (p.scroll.GetName and p.scroll:GetName() and _G[p.scroll:GetName() .. "ScrollBar"])
+    if bar and bar.SetValue then pcall(bar.SetValue, bar, to) end
+    if p.scroll.SetVerticalScroll then pcall(p.scroll.SetVerticalScroll, p.scroll, to) end
+end
+
+-- where a widget of a tab stands, from the top of its column
+function O.OffsetOf(tabKey, widget)
+    local T = O.tabs[tabKey]
+    if not T or not widget then return nil end
+    local ok, y = pcall(function()
+        local top, ctop = widget:GetTop(), T.frame.child:GetTop()
+        if type(top) == "number" and type(ctop) == "number" then return ctop - top end
+    end)
+    if ok and y then return y end
+    -- (no place on screen yet: the section's own top)
+    local f = widget
+    for _ = 1, 8 do
+        if not f then break end
+        if f.secKey and O.sections[f.secKey] then return O.sections[f.secKey].top end
+        f = f.GetParent and f:GetParent()
+    end
+    return nil
+end
+
+-- ---------------------------------------------------------
+-- Showing a tab
+-- ---------------------------------------------------------
 function UI.RefreshOptionsPage()
     UI.EnsureOptions()
-    local fn = O.refresh[PageKey(RetoldDB.optionsPage)]
-    if fn then fn() end
+    local key = TabOf(RetoldDB.optionsPage)
+    O.LayTab(key)
+    local fn = O.refresh[key]
+    if fn then pcall(fn) end
 end
 
 function UI.ShowOptionsPage(key)
     UI.EnsureOptions()
-    key = PageKey(key)
-    RetoldDB.optionsPage = key
+    local tab, sec = TabOf(key)
+    RetoldDB.optionsPage = tab
     -- (a page shown ends a search's list: UI_OptionsSearch.lua)
     if O.find and O.find.results then O.find.results:Hide() end
     LayoutNav()
     for k, p in pairs(O.pages) do
-        if k == key then p:Show() else p:Hide() end
+        if k == tab then p:Show() else p:Hide() end
     end
     for k, b in pairs(O.navButtons) do
-        if k == key then b:LockHighlight() else b:UnlockHighlight() end
+        if k == tab then b:LockHighlight() else b:UnlockHighlight() end
     end
     -- the quill points at the open page
-    local cur = O.navButtons[key]
+    local cur = O.navButtons[tab]
     O.marker:ClearAllPoints()
     O.marker:SetPoint("LEFT", cur, "LEFT", 0, 0)
     O.marker:Show()
-    if O.lastShown ~= key then
-        O.lastShown = key
-        ns.Debug("ui", "options spread: " .. key .. " open (" .. tostring(O.spreadNote) .. ")")
-        if ns.SelfCheckSeen then ns.SelfCheckSeen("options page", key) end
-    end
+    if sec and sec.key and O.openFor and O.openFor[sec.key] then O.openFor[sec.key]() end
     UI.RefreshOptionsPage()
+    O.ScrollTo(tab, sec and sec.top or 0)
+    -- (again once the column has its size: a section asked for by name)
+    if sec and C_Timer and C_Timer.After then
+        C_Timer.After(0.05, function() if O.pages[tab]:IsVisible() then O.ScrollTo(tab, sec.top) end end)
+    end
+    if O.lastShown ~= tab then
+        O.lastShown = tab
+        ns.Debug("ui", "options spread: " .. tab .. " open (" .. tostring(O.spreadNote) .. ")")
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("options page", tab) end
+        if O.LogLooks and C_Timer and C_Timer.After then
+            C_Timer.After(0.5, function() if O.pages[tab]:IsVisible() then O.LogLooks(tab) end end)
+        end
+    end
 end
 
 function UI.OpenOptionsPage(key)
     UI.EnsureOptions()
-    RetoldDB.optionsPage = PageKey(key)
+    local tab, sec = TabOf(key)
+    RetoldDB.optionsPage = tab
+    O.pendingSection = sec and sec.key or nil
     if UI.frame:IsShown() then
         UI.ShowSection("OPTIONS")
     else
@@ -193,6 +363,7 @@ function UI.OpenOptionsPage(key)
 end
 
 for _, item in ipairs(PAGE_ORDER) do
+    NewTab(item)
     -- an entry of the contents: a line of ink, no brass
     local b = UI.CreateSleekButton(O.nav, SPREAD.min, 22, item.label, "line")
     b.label:ClearAllPoints()
@@ -206,123 +377,97 @@ end
 LayoutNav()
 UI.AddReflow(function() if view:IsVisible() then LayoutNav() end end)
 
--- ---------------------------------------------------------
--- Rows bound to ns.SETTINGS keys
--- ---------------------------------------------------------
--- One row per setting: an ON/OFF button, a button that steps through the
--- choices, or a number box. defs: { key, label, tip, names = {choice = text}, after }
-local function SettingRows(p, y, defs)
-    local rows, buttons = {}, {}
-    for i, d in ipairs(defs) do
-        local s = ns.SETTING[d.key]
-        local b = UI.CreateSleekButton(p, 250, 20, "")
-        b:SetPoint("TOPLEFT", 0, y - (i - 1) * 24)
-        b.tipTitle, b.tipText = "|cffffd100" .. d.label .. "|r", d.tip
-        b.findLabel, b.findTip = d.label, d.tip
-        b:SetScript("OnClick", function()
-            if s.choices then
-                local idx = 1
-                for ci, c in ipairs(s.choices) do if c == ns.Get(d.key) then idx = ci end end
-                ns.Set(d.key, s.choices[(idx % #s.choices) + 1])
-            else
-                ns.Toggle(d.key)
-            end
-            if d.after then pcall(d.after) end
-            UI.RefreshOptionsPage()
-        end)
-        rows[i] = { btn = b, def = d, setting = s }
-        buttons[i] = b
-    end
-    return function()
-        for _, r in ipairs(rows) do
-            local v = ns.Get(r.def.key)
-            if r.setting.choices then
-                r.btn:SetText("|cffd8dee9" .. r.def.label .. ":|r |cffffd100" .. (r.def.names[v] or tostring(v)) .. "|r")
-            else
-                UI.SetToggleLook(r.btn, v and true or false, r.def.label .. ": ON", r.def.label .. ": OFF")
-            end
-            -- 0.6.3: at least 250 wide, wider when the label needs it
-            if not r.fixedW then
-                local maxW = math.max(250, math.floor(p:GetWidth() or 0))
-                r.btn:SetWidth(math.min(maxW, math.max(250, UI.ButtonWidth(r.btn))))
-            end
-        end
-    end, y - #defs * 24, buttons, rows
-end
-
--- A number box for a number setting (its min and max come from ns.SETTINGS)
-local function NumberRow(p, x, y, label, key, tip, boxW)
-    local s = ns.SETTING[key]
-    local lbl = UI.Label(p, label, "GameFontHighlightSmall")
-    lbl:SetPoint("TOPLEFT", x, y - 4)
-    local eb = CreateFrame("EditBox", "RetoldOptNum_" .. key, p, "InputBoxTemplate")
-    eb:SetSize(boxW or 44, 20)
-    eb:SetPoint("TOPLEFT", x + 180, y)
-    eb:SetAutoFocus(false)
-    eb:SetNumeric(true)
-    eb:SetMaxLetters(7)
-    -- (1.0, O1: the label's own plain type, never the chat box's outline)
-    if eb.SetFontObject then pcall(eb.SetFontObject, eb, "GameFontHighlightSmall") end
-    eb.findLabel, eb.findTip = label, tip
-    local function Commit(self)
-        self:SetText(tostring(ns.Set(key, self:GetText()) or ns.Get(key)))
-        self:ClearFocus()
-    end
-    eb:SetScript("OnEnterPressed", Commit)
-    eb:SetScript("OnEditFocusLost", Commit)
-    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    eb:SetScript("OnEnter", function(self)
-        UI.Tooltip(self, "|cffffd100" .. label .. "|r", (tip or "") .. string.format(" From %d to %d. Default %d.", s.min, s.max, s.default))
-    end)
-    eb:SetScript("OnLeave", UI.HideTooltip)
-    return function() eb:SetText(tostring(ns.Get(key))) end, eb, lbl
-end
-
--- A grid of check boxes bound to a table of booleans (missing = on)
-local function CheckGrid(p, y, defs, store, prefix, colW)
-    local checks = {}
-    local half = math.ceil(#defs / 2)
-    for i, d in ipairs(defs) do
-        local cb = CreateFrame("CheckButton", prefix .. d.key, p, "UICheckButtonTemplate")
-        cb:SetSize(18, 18)
-        local col = (i <= half) and 0 or 1
-        local row = (i <= half) and (i - 1) or (i - half - 1)
-        cb:SetPoint("TOPLEFT", col * (colW or 180), y - row * 18)
-        local lbl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
-        lbl:SetText(d.label)
-        cb.label = lbl
-        cb.findLabel, cb.findTip = d.label, d.tip
-        if d.tip then
-            cb:SetScript("OnEnter", function(self) UI.Tooltip(self, "|cffffd100" .. d.label .. "|r", d.tip) end)
-            cb:SetScript("OnLeave", UI.HideTooltip)
-        end
-        cb:SetScript("OnClick", function(self)
-            local t = store()
-            t[d.key] = self:GetChecked() and true or false
-        end)
-        checks[d.key] = cb
-    end
-    return function()
-        local t = store()
-        for key, cb in pairs(checks) do cb:SetChecked(t[key] ~= false) end
-    end, y - half * 18, checks
-end
-UI.OptionsCheckGrid = CheckGrid
--- (0.8.2: the pages are built in files of their own, which find these on
--- O: UI_OptionsCopy.lua, UI_OptionsRecording.lua, UI_OptionsMap.lua, UI_OptionsPeople.lua,
--- UI_OptionsArchie.lua and UI_OptionsPrivacy.lua)
-O.NewPage, O.Note, O.SettingRows, O.NumberRow, O.CheckGrid, O.LayoutNav = NewPage, Note, SettingRows, NumberRow, CheckGrid, LayoutNav
--- (Search in Options, UI_OptionsSearch.lua, reads the contents from these)
-O.PAGE_ORDER, O.PageShown = PAGE_ORDER, PageShown
+O.LayoutNav, O.PAGE_ORDER, O.PageShown, O.TabOf = LayoutNav, PAGE_ORDER, PageShown, TabOf
 
 UI.SetSectionOnShow("OPTIONS", function()
     UI.EnsureOptions()
-    UI.ShowOptionsPage(RetoldDB.optionsPage)
+    local sec = O.pendingSection
+    O.pendingSection = nil
+    UI.ShowOptionsPage(sec or RetoldDB.optionsPage)
     -- (the fold is placed again once the window has its size)
-    if C_Timer and C_Timer.After then C_Timer.After(0, function() if view:IsVisible() then LayoutNav() end end) end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            if view:IsVisible() then
+                LayoutNav()
+                UI.RefreshOptionsPage()
+            end
+        end)
+    end
 end)
 
 UI.AddReflow(function()
     if view:IsShown() then UI.RefreshOptionsPage() end
 end)
+
+-- ---------------------------------------------------------
+-- 1.1.1: what a tab really draws, for the self-check (only the game can
+-- show it): the count of each kind of control, the column's height
+-- against the view, and every line of text that runs past its own width
+-- or past the page's right edge (clipped). Once a session per tab, half
+-- a second after it opens.
+-- ---------------------------------------------------------
+O.looked = {}
+local function Kinds(f, out, depth)
+    if depth > 10 or not f or (f.IsShown and not f:IsShown()) then return end
+    if f.optKind then out[f.optKind] = (out[f.optKind] or 0) + 1 end
+    if f.GetRegions then
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.GetObjectType and r:GetObjectType() == "FontString" and r:IsShown() and (r:GetText() or "") ~= "" then
+                out.text = (out.text or 0) + 1
+                local ok, over = pcall(function()
+                    local sw = (r.GetUnboundedStringWidth and r:GetUnboundedStringWidth()) or r:GetStringWidth() or 0
+                    local fw = r:GetWidth() or 0
+                    local right, edge = r:GetRight(), O.area:GetRight()
+                    local wraps = r.CanWordWrap and r:CanWordWrap()
+                    if (not wraps and fw > 0 and sw > fw + 2) then return "cut" end
+                    if type(right) == "number" and type(edge) == "number" and right > edge + 2 then return "past" end
+                end)
+                if ok and over then
+                    out.clipped = (out.clipped or 0) + 1
+                    if #out.cutList < 3 then
+                        local t = ns.StripColors and ns.StripColors(r:GetText()) or r:GetText()
+                        out.cutList[#out.cutList + 1] = over .. ":" .. tostring(t):sub(1, 24)
+                    end
+                end
+            end
+        end
+    end
+    if f.GetChildren then
+        for _, c in ipairs({ f:GetChildren() }) do Kinds(c, out, depth + 1) end
+    end
+end
+
+function O.LogLooks(tab)
+    local T = O.tabs[tab]
+    if not T or O.looked[tab] then return end
+    O.looked[tab] = true
+    local out = { cutList = {} }
+    pcall(Kinds, T.frame, out, 0)
+    local viewH = math.floor((T.frame.scroll:GetHeight() or 0) + 0.5)
+    local line = string.format("%d sections, check %d, choice %d, number %d, button %d, grid %d, text %d, column %dx%d in %d view, clipped %d%s",
+        #T.sections, out.check or 0, out.choice or 0, out.number or 0, out.button or 0, out.grid or 0, out.text or 0,
+        math.floor(T.width or 0), math.floor(T.height or 0), viewH, out.clipped or 0,
+        (#out.cutList > 0) and (" (" .. table.concat(out.cutList, "; ") .. ")") or "")
+    ns.Debug("ui", "options tab " .. tab .. ": " .. line)
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("options tab " .. tab, line) end
+    if tab == "COPY" and O.CopyFoldNote then pcall(O.CopyFoldNote, "tab opened") end
+    -- the window's foot line ("Settings are saved for your whole account.")
+    local fs, leaf = UI.statusText, UI.leaf
+    if fs and leaf and not O.looked.foot then
+        O.looked.foot = true
+        local ok, note = pcall(function()
+            local b, lb = fs:GetBottom(), leaf:GetBottom()
+            local r, lr = fs:GetRight(), leaf:GetRight()
+            local sc = T.frame.scroll
+            local sb = sc and sc.GetBottom and sc:GetBottom()
+            local ft = fs.GetTop and fs:GetTop()
+            return string.format("%d px over the leaf's foot, %d px inside its right edge, %d lines, text top %d px under the scroll's bottom (negative = overlap)",
+                math.floor((b or 0) - (lb or 0) + 0.5), math.floor((lr or 0) - (r or 0) + 0.5),
+                fs.GetNumLines and fs:GetNumLines() or 0, math.floor(((sb or 0) - (ft or 0)) + 0.5))
+        end)
+        if ok and note then
+            ns.Debug("ui", "options foot line: " .. note)
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("options foot line", note) end
+        end
+    end
+end

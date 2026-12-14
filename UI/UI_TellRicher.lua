@@ -140,9 +140,7 @@ local skillLbl = UI.Label(f, "|cff7a624aMy AI already has the Retold skill (shor
 skill:SetPoint("TOPLEFT", f.size, "BOTTOMLEFT", -4, -2)
 skillLbl:SetPoint("LEFT", skill, "RIGHT", 1, 0)
 skill:SetScript("OnEnter", function(self)
-    UI.Tooltip(self, "|cffffd100My AI already has the Retold skill|r",
-        "Ticked: the adventure alone, for an AI you gave the Retold storyteller skill.",
-        "Not ticked: the story rules come in front of it, so any AI chat writes the story from one paste.")
+    UI.Tooltip(self, "|cffffd100My AI already has the Retold skill|r")
 end)
 skill:SetScript("OnLeave", UI.HideTooltip)
 skill:SetScript("OnClick", function(self)

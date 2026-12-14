@@ -96,6 +96,24 @@ function ns.SetCalled(setName, itemId, place, seed)
     return what and (the .. ", " .. what) or the
 end
 
+-- (1.3) the caption of a finished set on the mantel: "A full harness of the
+-- Lawbringer Armor, won in Molten Core." The place is told only when it is
+-- known and the set came from one place (place = nil otherwise).
+function ns.SetTrophyWords(setName, place, seed)
+    local the = The(setName)
+    if not the then return nil end
+    local lines = ns.BankLines(BANK, "trophy", { trophy = true })
+    if type(lines) ~= "table" then return nil end
+    local hasPlace = type(place) == "string" and place ~= ""
+    if not hasPlace then lines = ns.BankUnclaimed(BANK, "trophy", lines, "place") end
+    local line = lines[(ns.BankHash(tostring(seed or "") .. "|" .. the) % #lines) + 1]
+    return (line:gsub("{(%w+)}", function(k)
+        if k == "set" then return the end
+        if k == "place" then return hasPlace and place or "" end
+        return ""
+    end))
+end
+
 local function First(name) return (tostring(name or ""):match("^(%S+)")) end
 
 function ns.SetWholeWords(fact, seed)
@@ -112,19 +130,33 @@ function ns.SetWholeWords(fact, seed)
     end
     if not out[1] then return nil end
     -- how long the grind was: the recorder's own only (a friend's wait is not known)
-    if fact.mine then out[#out + 1] = ns.SetGrindSpanWords(fact, seed) end
+    -- (a "last piece" line is never followed by a span line that opens "That piece")
+    if fact.mine then out[#out + 1] = ns.SetGrindSpanWords(fact, seed, tostring(out[1]):find("last piece", 1, true) ~= nil) end
     return table.concat(out, " ")
 end
 
 -- only how long it took and how often they went back ("That piece had been
 -- missing for weeks. It had taken going back more than once."), or nil
 -- when the wait is not known (a set already whole when first seen)
-function ns.SetGrindSpanWords(fact, seed)
+function ns.SetGrindSpanWords(fact, seed, noThatPiece)
     if type(fact) ~= "table" or not tonumber(fact.secs) then return nil end
     seed = tostring(seed or "") .. "|" .. tostring(fact.setName)
     local out = {}
     local span = ns.SetSpanKey(fact.secs)
-    out[#out + 1] = Say("span." .. span, { ["span:" .. span] = true }, {}, seed)
+    local spanFacts = { ["span:" .. span] = true }
+    if noThatPiece then
+        local lines = ns.BankLines(BANK, "span." .. span, spanFacts)
+        local keep = {}
+        for _, l in ipairs(lines or {}) do
+            if l:sub(1, 10) ~= "That piece" then keep[#keep + 1] = l end
+        end
+        if #keep > 0 then
+            local at = (ns.BankHash(seed) % #keep) + 1
+            out[#out + 1] = keep[at]
+        end
+    else
+        out[#out + 1] = Say("span." .. span, spanFacts, {}, seed)
+    end
     local tries = ns.SetTriesKey(fact.tries)
     if tries then out[#out + 1] = Say("tries." .. tries, { ["tries:" .. tries] = true }, {}, seed) end
     return #out > 0 and table.concat(out, " ") or nil

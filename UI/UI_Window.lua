@@ -275,7 +275,10 @@ local function ShowStatus(text)
     fs:SetShadowOffset(onRoom and 1 or 0, onRoom and -1 or 0)
     fs:SetShadowColor(0, 0, 0, onRoom and 1 or 0)
     if onRoom and text and text ~= "" then UI.statusBar.shade:Show() else UI.statusBar.shade:Hide() end
+    -- (a page with a foot of its own makes room for the line: UI.statusWatch)
+    for _, fn in ipairs(UI.statusWatch) do pcall(fn) end
 end
+UI.statusWatch = {}
 
 function UI.SetStatus(msg, kind)
     local color = (kind == "error" and "ff6b6b") or (kind == "good" and "5cb85c") or "d8dee9"
@@ -633,7 +636,7 @@ do
     end)
     grip:SetScript("OnClick", function() UI.ResetWindow() end)
     grip:SetScript("OnEnter", function(self)
-        UI.Tooltip(self, "|cffffd100Resize|r", "Drag to resize. Right-click to reset size and position.")
+        UI.Tooltip(self, "|cffffd100Resize|r")
     end)
     grip:SetScript("OnLeave", UI.HideTooltip)
 end

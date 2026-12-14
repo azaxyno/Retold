@@ -172,7 +172,13 @@ do
 
     local function Tick()
         local run = ns.GetActiveAdventure()
-        if not run or run.paused then
+        if not run then
+            -- (1.1.1: with no run the poller sleeps; a run wakes it)
+            groupInCombat = false
+            poller:Hide()
+            return
+        end
+        if run.paused then
             groupInCombat = false
             return
         end
@@ -203,6 +209,15 @@ do
             print("|cffffd100Retold|r |cffff6b6bcombat poller error:|r " .. tostring(err) .. " |cff9aa5b4(/retold debug for a report)|r")
         end
     end)
+
+    -- 1.1.1: it runs only while a run is live (it hides itself when
+    -- none is); a run that starts, goes on or comes back wakes it
+    poller:Hide()
+    local function Wake() poller:Show() end
+    ns.OnRun("started", Wake)
+    ns.OnRun("resumed", Wake)
+    ns.OnRun("restore", function(_, goesOn) if goesOn then Wake() end end)
+    function ns.CombatPollerOn() return poller:IsShown() and true or false end
 
     -- Threat events just make the next poll happen right away
     function ns.PollCombatSoon()
@@ -259,15 +274,26 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     ns.RecordAdventureCombatState(false)
 end)
 
+-- a raid lord's name as the game gave it, unless it looks internal (Recording/RaidLearned.lua)
+local function LordShown(encounterID, encounterName)
+    local raw = ns.SafeStr(encounterName)
+    local run = ns.GetActiveAdventure and ns.GetActiveAdventure()
+    if raw and run and run.isRaid and ns.LordName then
+        local ok, name = pcall(ns.LordName, run, ns.SafeNum(encounterID), raw)
+        if ok and name then return name end
+    end
+    return raw
+end
+
 ns.On("ENCOUNTER_START", function(_, encounterID, encounterName)
-    local bName = ns.SafeStr(encounterName)
+    local bName = LordShown(encounterID, encounterName)
     if bName then
         ns.RecordAdventureBossEngage(bName, nil, encounterID)
     end
 end)
 
-ns.On("ENCOUNTER_END", function(_, _, encounterName, _, _, success)
-    local bName = ns.SafeStr(encounterName)
+ns.On("ENCOUNTER_END", function(_, encounterID, encounterName, _, _, success)
+    local bName = LordShown(encounterID, encounterName)
     if bName and success == 1 then
         local recorded = ns.RecordAdventureBossKill(bName)
         if recorded then

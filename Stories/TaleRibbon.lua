@@ -20,7 +20,7 @@ local _, ns = ...
 local Tale = ns.tale
 local First, BossName = Tale.First, Tale.BossName
 
--- (Mor, 9 Dec: a dungeon of six lords filled all seven places with
+-- (the author, 9 Dec: a dungeon of six lords filled all seven places with
 -- crowns and the wipe and the growing between them were lost; the ribbon
 -- now holds eleven, and the arc keeps one beat of every kind it had)
 Tale.RIBBON_MAX = 11
@@ -71,7 +71,8 @@ function Tale.Ribbon(st, scenes, spoils, ev)
     local best = type(spoils) == "table" and spoils[1] or nil
     if ev then
         local R = ns.narrator
-        local hard = R and R.Hardest and R.Bosses and R.Hardest((R.Bosses(ev))) or nil
+        -- (pass 2d) the same hardest lord as Page 1 and Page 2 (R.HardestLord)
+        local hard = R and R.HardestLord and R.Bosses and R.HardestLord((R.Bosses(ev))) or nil
         local hardKilled = false
         local lastFall, found
         for idx, e in ipairs(ev) do

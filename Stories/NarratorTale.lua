@@ -50,7 +50,58 @@ Tale.FALL_TOO = 300
 -- another voice only added (NarratorRealize.lua Glue); Page 1 may let
 -- that part go by itself.
 Tale.ECHO = "\14"
-function Tale.Unmark(s) return (tostring(s or ""):gsub("[\2\3\4\7\14]", "")) end
+-- (12 Dec, item 170/171) tags at the end of a sentence, for Page 1 only:
+-- Tale.KEEP holds it as long as anything is held (a lord that must be
+-- named, a wipe wall); Tale.KEEPFALL holds a friend's fall to a lord;
+-- "\17n\17" marks it as the sentence a later one refers back to, and
+-- "\18n\18" (anywhere earlier on the page) or "\19n\19" (in the same
+-- scene) as one that refers back to it: "fell again", "the same way".
+Tale.KEEP, Tale.KEEPFALL, Tale.KEEPLEFT = "\15", "\16", "\21"
+-- (12 Dec) Tale.KEEPLEFT: the lord still on its feet when they left; it lets go after every other held line
+-- (1.2) Tale.NOINTRO: a sentence nobody is introduced in (a fall of the
+-- party: People.Introduce puts the few words before it instead)
+Tale.NOINTRO = "\22"
+-- ("\20words\20": the sentence as Page 1 tells it when it is told shorter
+-- there than in the book: a whole party's fall, counted past two names)
+function Tale.Tag(s, keep, anchor, need, here, alt)
+    if not s or s == "" then return s end
+    return s .. (keep or "") .. (anchor and ("\17" .. anchor .. "\17") or "")
+        .. (need and ((here and "\19" or "\18") .. need .. (here and "\19" or "\18")) or "")
+        .. (alt and alt ~= "" and ("\20" .. alt .. "\20") or "")
+end
+-- the sentence without its tags, and what they say
+function Tale.ReadTags(s)
+    s = tostring(s or "")
+    local alt = s:match("\20(.-)\20")
+    s = s:gsub("\20.-\20", "")
+    local keep = (s:find("\15", 1, true) and "keep") or (s:find("\16", 1, true) and "fall") or (s:find("\21", 1, true) and "left") or nil
+    local anchor = tonumber(s:match("\17(%d+)\17"))
+    local need, here = tonumber(s:match("\18(%d+)\18")), nil
+    if not need then need = tonumber(s:match("\19(%d+)\19")) here = need ~= nil end
+    s = s:gsub("[\17\18\19]%d+[\17\18\19]", ""):gsub("[\15\16\21\22]", "")
+    return s, keep, anchor, need, here, alt
+end
+function Tale.Unmark(s) return (tostring(s or ""):gsub("\20.-\20", ""):gsub("[\17\18\19]%d+[\17\18\19]", ""):gsub("[\2\3\4\7\14\15\16\21\22\26]", "")) end
+
+-- (12 Dec) how many of the party came in only in the middle of the run,
+-- in a friend's place: not counted among the ones who went in (Page 1's
+-- opening and Page 2's count, Narrator.lua and TaleBuild.lua). Full turns
+-- a name of the log into the party's own full name.
+function Tale.LateJoiners(events, Full, names, you)
+    -- (only one who came in a friend's place: someone had left before them;
+    -- friends met on the way are the party the opening counts)
+    local first, late, left = {}, 0, false
+    for _, e in ipairs(events or {}) do
+        local who = e.kind == "party" and e.who and Full(e.who)
+        if who and first[who] == nil then first[who] = e.joined and e.t > 120 and left end
+        if who and not e.joined and e.t > 120 then left = true end
+    end
+    local who = {}
+    for _, n in ipairs(names) do if first[n] and n ~= you then late = late + 1 who[n] = true end end
+    if #names - late < 2 then late, who = 0, {} end
+    -- (1.2: and who they are, by full name)
+    return late, who
+end
 
 -- 1.0: a quest's thing inside a sentence: "the sea turtle remains",
 -- "crawler legs" (a name of someone's own keeps its capitals:
@@ -189,7 +240,22 @@ local function NewWalk(read, pen, plan)
     end
     -- (mark: Tale.FOLLOWS or Tale.MINOR, for the page that tells it short)
     function w.Put(s, mark)
-        if s and s ~= "" then w.cur.s[#w.cur.s + 1] = (mark or "") .. W.Cap(s) end
+        if s and s ~= "" then pen.qRun = 0 w.cur.s[#w.cur.s + 1] = (mark or "") .. W.Cap(s) end
+    end
+    -- (12 Dec) tags on the sentence just put, for Page 1 (Tale.Tag)
+    w.anchors = 0
+    function w.Tag(keep, anchor, need, here, alt)
+        local cur = w.cur
+        if cur and #cur.s > 0 then cur.s[#cur.s] = Tale.Tag(cur.s[#cur.s], keep, anchor, need, here, alt) end
+    end
+    -- (1.2) the sentence just put introduces nobody (Tale.NOINTRO)
+    function w.NoIntro()
+        local cur = w.cur
+        if cur and #cur.s > 0 then cur.s[#cur.s] = cur.s[#cur.s] .. Tale.NOINTRO end
+    end
+    function w.NewAnchor()
+        w.anchors = w.anchors + 1
+        return w.anchors
     end
     function w.Open(kind, t)
         w.Close()
@@ -267,6 +333,7 @@ local function NewWalk(read, pen, plan)
     end
     function w.StretchLead(upTo)
         local n, foes = w.Stretch(upTo, true)
+        w.stretchSaid = { n = n, foes = foes }
         if n < 1 then return "" end
         if n == 1 then return pen.Raw("stretch.leadOne") or "" end
         return pen.Raw(foes and "stretch.lead" or "stretch.leadPlain", { fights = W.Fights(n), foes = foes }) or ""
@@ -387,7 +454,10 @@ local function Gather(w)
                 picks[#picks + 1] = e
             end
         end
-        for _, e in pairs(by) do picks[#picks + 1] = e end
+        for _, k in ipairs(H.kills) do
+            local e = by[k]
+            if e then picks[#picks + 1] = e by[k] = nil end
+        end
         table.sort(picks, function(a, b)
             if Worth(a) ~= Worth(b) then return Worth(a) > Worth(b) end
             return a.t < b.t
@@ -418,6 +488,46 @@ local function Gather(w)
             end
         end
     end
+    -- (12 Dec) one of the party left in the middle of the run, and maybe
+    -- another came in: told where it happened (the start and the very end
+    -- are the gathering's and the parting's)
+    -- (only inside a dungeon, before its last lord fell: on the road friends
+    -- come and go all day, and after the last lord it is the parting)
+    if not w.world then
+        local endT = tonumber(read.duration) or (events[#events] and events[#events].t) or 0
+        local lastKill
+        for _, e in ipairs(events) do
+            if e.kind == "bosskill" then lastKill = math.max(lastKill or 0, tonumber(e.t) or 0) end
+        end
+        if lastKill then endT = math.min(endT, lastKill + 120) end
+        local lastLeave
+        local gathered = not w.solo and Tale.Gathered and Tale.Gathered(read) or nil
+        for _, e in ipairs(events) do
+            local who = e.kind == "party" and e.who and P.Full(e.who)
+            if who and P.by[who] and who ~= w.you and e.t > 120 and endT - e.t > 120 and (not gathered or e.t > gathered.t) then
+                if not e.joined then
+                    lastLeave = { t = e.t, who = who }
+                    Add(e.t, "swap", lastLeave)
+                elseif lastLeave and lastLeave.who == who then
+                    -- (gone and back again: a lost connection, no leaving)
+                    lastLeave.back = true
+                elseif lastLeave and not lastLeave.by and e.t - lastLeave.t <= 900 then
+                    lastLeave.by = who
+                else
+                    Add(e.t, "swap", { t = e.t, joined = who })
+                end
+            end
+        end
+    end
+    -- (12 Dec) a foe of the road with a name of its own, brought down
+    if read.world then
+        local named = w.W.named or {}
+        for _, e in ipairs(events) do
+            if e.kind == "kill" and e.foe and named[e.foe] then Add(e.t, "namedkill", e) end
+        end
+    end
+    -- (12 Dec) a fire shared on the open road opens a scene of its own
+    if read.world and read.fire and not w.solo then Add(read.fire.t, "fire", read.fire) end
     for _, s in ipairs(Road.Strangers(read)) do Add(s.t, "stranger", s) end
     for _, f in ipairs(Road.Fights(read)) do Add(f.t, "roadfight", f) end
     -- 1.1.0: an exchange of emotes and the shouts it drew, one beat
@@ -445,8 +555,12 @@ local function Gather(w)
         for _, m in ipairs(plan.beats or {}) do Add(m.ref.t, "exchange", m) end
         -- (phase 4: other talk, one plain sentence each)
         for _, ex in ipairs(plan.asides or {}) do Add(ex.t, "aside", ex) end
+        -- (1.3, pass 2b) the book's staged blocks (NarratorStage.lua; the chronicler only)
+        for _, blk in ipairs(plan.stage and plan.stage.blocks or {}) do Add(blk.t, "stage", blk) end
         -- (1.1.0: what one voice kept doing, and the player's way back after a wipe)
-        for _, th in ipairs(plan.voices or {}) do Add(th.t, "voice", th) end
+        -- (1.2: told at the thread's first line, beside the orders it sums up; a thread
+        -- with an answer in character keeps its last line, where the answer needs it)
+        for _, th in ipairs(plan.voices or {}) do Add((not th.answered and tonumber(th.from)) or th.t, "voice", th) end
         if plan.wayBack then Add(plan.wayBack.t, "wayback", plan.wayBack) end
         -- (what a friend did while away, at the time they came back: NarratorMeanwhile.lua)
         for _, sp in ipairs(plan.meanwhile or {}) do Add(sp.to, "meanwhile", sp) end
@@ -513,6 +627,20 @@ end
 
 -- a sentence alone is no paragraph: it joins the one after it (or before
 -- it) when that is close, and a deed alone waits for the look back
+-- (1.2, phase 4B) one step in growing a paragraph at most, and none in a paragraph that
+-- already holds two finds: such a join does not happen, the lone sentence keeps its place
+local function Steps(b)
+    local n = 0
+    for _, s in ipairs(b.s) do if s:find("%[level:[^=%]]-=%s*%S") then n = n + 1 end end
+    return n
+end
+local function StepClash(a, b)
+    local sa, sb = Steps(a), Steps(b)
+    if sa + sb >= 2 then return true end
+    if sa > 0 and (b.finds or 0) >= 2 then return true end
+    if sb > 0 and (a.finds or 0) >= 2 then return true end
+    return false
+end
 local function JoinAlone(blocks)
     local JOIN = { talk = true, boss = true, errand = true, misc = true }
     local kept = {}
@@ -529,7 +657,7 @@ local function JoinAlone(blocks)
                 or (b.kind == "boss" and #b.s == 1 and #nx.s <= 2 and ((not b.yell and not nx.yell) or nx.foe == b.foe)))
         -- (1.1.0: what came right after a boss fell belongs to that boss,
         -- not to the next one: "... fell. Its head went along with ...")
-        local afterKill = alone and pv and pv.kind == "boss" and pv.killed and (b.kind == "errand" or b.kind == "misc")
+        local afterKill = alone and pv and not StepClash(pv, b) and pv.kind == "boss" and pv.killed and (b.kind == "errand" or b.kind == "misc")
             and b.t - pv.last >= 0 and b.t - pv.last <= 60
         if afterKill then
             pv.s[#pv.s + 1] = b.s[1]
@@ -541,7 +669,7 @@ local function JoinAlone(blocks)
                 nx.us = nx.us or {}
                 for _, u in ipairs(b.us) do table.insert(nx.us, 1, u) end
             end
-        elseif alone and nx and JOIN[nx.kind] and nx.t - b.last <= reach then
+        elseif alone and nx and JOIN[nx.kind] and nx.t - b.last <= reach and not StepClash(nx, b) then
             table.insert(nx.s, 1, b.s[1])
             nx.t = b.t
             if b.us then
@@ -549,9 +677,11 @@ local function JoinAlone(blocks)
                 for _, u in ipairs(b.us) do table.insert(nx.us, 1, u) end
             end
             nx.loot = nx.loot or b.loot
-        elseif alone and pv and JOIN[pv.kind] and b.t - pv.last <= reach then
+            nx.finds = (nx.finds or 0) + (b.finds or 0)
+        elseif alone and pv and JOIN[pv.kind] and b.t - pv.last <= reach and not StepClash(pv, b) then
             pv.s[#pv.s + 1] = b.s[1]
             pv.last = b.last
+            pv.finds = (pv.finds or 0) + (b.finds or 0)
         elseif alone and b.kind == "talk" and b.us and b.us[1].kind == "emote" then
             b.us[1].told = nil
         else
@@ -652,12 +782,26 @@ local function Ending(w)
         if unfinished then
             -- (phase 6: a foe just told as still standing is not said to stand again)
             local said = plan.unbeaten and w.st.resetTold == plan.unbeaten
+            -- (12 Dec) an ordeal left unfinished says what it was given
+            local hours = plan and plan.ordeal and W.Hours(plan.secs)
+            if hours then
+                local many = #H.wipes >= 2
+                w.Put(pen.Raw(many and "end.ordealLeft" or "end.ordealLeftLong", { hours = hours, times = W.Times(#H.wipes) }))
+                w.Tag(Tale.KEEP)
+            end
             w.Put((plan.unbeaten and not said) and pen.Raw("end.unbeaten", { foe = pen.Boss(plan.unbeaten) }) or pen.Raw("end.unfinished", { place = place }))
+            -- (12 Dec) an ordeal's lord still on its feet is held on Page 1
+            if plan and plan.ordeal and plan.unbeaten and not said then w.Tag(Tale.KEEPLEFT) elseif plan and plan.ordeal then w.Tag(Tale.KEEP) end
         else
             local hard = #H.wipes > 0 or (plan and plan.archetype == "gritty_comeback")
             -- (nobody is said to have come through unharmed when a friend fell while away)
             local key = (hard and "end.hardWon") or (#H.deaths > 0 and "end.delveCost") or ((H.apartFalls or 0) == 0 and "end.delveClean") or nil
-            if key then w.Put(pen.Raw(key)) end
+            -- (12 Dec) an ordeal ends on how long it took and how often they were thrown back
+            local hours = plan and plan.ordeal and W.Hours(plan.secs)
+            if hours then
+                w.Put(pen.Raw(#H.wipes >= 2 and "end.ordeal" or "end.ordealLong", { hours = hours, times = W.Times(#H.wipes) }))
+                w.Tag(Tale.KEEP)
+            elseif key then w.Put(pen.Raw(key)) end
         end
         if comp and gone < 2 then w.Put(pen.Raw("end.together", { comp = pen.Name(comp), you = pen.Name(you), place = place }), Tale.MINOR)
         elseif not unfinished then w.Put(pen.Raw("end.quiet", { place = place }), Tale.MINOR) end

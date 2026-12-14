@@ -206,10 +206,7 @@ if S.spot then
             self.tex:SetVertexColor(1, 0.98, 0.80)
             self.glow:Show()
             if SetCursor then pcall(SetCursor, "POINT_CURSOR") end
-            local list = S.List()
-            local pos = string.format(" (%d of %d)", S.at or 1, math.max(1, #list))
-            UI.Tooltip(self, "|cffffd100" .. (step < 0 and "Previous tale" or "Next tale") .. "|r",
-                (step < 0 and "Switch to the newer tale" or "Switch to the older tale") .. pos)
+            UI.Tooltip(self, "|cffffd100" .. (step < 0 and "Previous tale" or "Next tale") .. "|r")
         end)
         b:SetScript("OnLeave", function(self)
             self.tex:SetVertexColor(1, 0.90, 0.64)

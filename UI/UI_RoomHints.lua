@@ -306,3 +306,219 @@ do
     end)
     R.hintTick = tick
 end
+
+-- =========================================================
+-- 1.1.1: the names that float by the room's things (Journal, Record,
+-- Companions, Import, Options) show on hover only. They stay out while
+-- the thing was never used (a first visit finds them all) or while
+-- Options > Effects > Always show room labels is on. A hidden name is
+-- still there (shown, at alpha 0) but takes no mouse; the light the thing
+-- catches under the mouse comes with it, and the letters' count and the
+-- quill's ink at work show whatever the names do. Numbers: theme `labels`.
+--
+--   R.LabelTag(name, tg)        a thing's tag joins (UI_Room's AddSpot)
+--   R.TagHover(tg, on, secs)    the mouse came onto or left its thing
+--   R.SyncTag(tg, secs)         fade it to where it should be now
+--   R.LabelState(tg)            "always", "new", "hover" or "hidden"
+-- =========================================================
+R.labelTags = {}
+local LB = T.labels or { fadeIn = 0.18, fadeOut = 0.35 }
+
+-- (1.1.1, options overhaul: the Options key keeps its name always, so the
+-- way to the settings is never hidden)
+R.ALWAYS_LABELED = { key = true }
+
+function R.LabelState(tg)
+    if not tg then return "hidden" end
+    if ns.Get and ns.Get("roomLabels") then return "always" end
+    if R.ALWAYS_LABELED[tg.labelName or ""] then return "always" end
+    if ns.HintWanted and ns.HintWanted(Key(tg.labelName)) then return "new" end
+    if tg.hover then return "hover" end
+    return "hidden"
+end
+
+local function FadeStep(self, elapsed)
+    local f = self.fade
+    f.t = f.t + elapsed
+    local k = (f.secs > 0) and math.min(1, f.t / f.secs) or 1
+    k = k * k * (3 - 2 * k)
+    local a = f.from + (f.to - f.from) * k
+    self.labelAlpha = a
+    self:SetAlpha(a)
+    -- (the light over the name goes with it: no glow where no name shows)
+    if self.catchTag then self.catchTag:SetAlpha(a) end
+    if k >= 1 then self:SetScript("OnUpdate", nil) end
+end
+
+function R.SyncTag(tg, secs)
+    if not tg or not tg.labelName then return end
+    local state = R.LabelState(tg)
+    local on = state ~= "hidden"
+    local to = (on and 1 or 0) * (tg.dim or 1)
+    if secs == nil then secs = on and LB.fadeIn or LB.fadeOut end
+    -- a hidden name takes no clicks (it is still the thing's while it shows)
+    if tg.EnableMouse then tg:EnableMouse(on) end
+    local from = tg.labelAlpha or (tg.GetAlpha and tg:GetAlpha()) or 0
+    tg.labelState = state
+    tg.fade = { from = from, to = to, t = 0, secs = (tg:IsVisible() and secs) or 0 }
+    tg:SetScript("OnUpdate", FadeStep)
+    FadeStep(tg, 0)
+    if state ~= tg.loggedState then
+        tg.loggedState = state
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("room label " .. tg.labelName, state) end
+    end
+    return state
+end
+
+-- 1.1.1: a leave that never came (the mouse slipped off onto another frame,
+-- a window opened over the room, the room hid) must not leave a name or its
+-- glow shown: while any name is on for hover, a watcher asks a few times a
+-- second whether the mouse is still on its thing, and lets go if not
+R.hoverTags = R.hoverTags or {}
+local watch = CreateFrame("Frame")
+local sinceLook = 0
+local function MouseOnThing(tg)
+    local b = tg.spot
+    if not (tg:IsVisible() or (b and b:IsVisible())) then return false end
+    if b and b.IsMouseOver and b:IsMouseOver() then return true end
+    if tg.IsMouseOver and tg:IsMouseOver() then return true end
+    if b and b.extraOver and b.extraOver() then return true end
+    return false
+end
+watch:SetScript("OnUpdate", function(self, elapsed)
+    sinceLook = sinceLook + elapsed
+    if sinceLook < 0.12 then return end
+    sinceLook = 0
+    local any = false
+    for tg in pairs(R.hoverTags) do
+        if tg.hover and not MouseOnThing(tg) then
+            R.hoverTags[tg] = nil
+            tg.hover = nil
+            ns.Debug("ui", "room label " .. tostring(tg.labelName) .. ": hide (watcher, the leave never came)")
+            R.SyncTag(tg)
+            local b = tg.spot
+            if b then
+                if UI.tip and UI.tip.owner == b then UI.HideTooltip() end
+                if b.catch then b.catch:Rest(T.catch.fadeOut) end
+                if tg.restTint then R.Tint(tg.picture, tg.restTint[1], tg.restTint[2], tg.restTint[3]) end
+                if R.Hovered then R.Hovered(nil) end
+            end
+        elseif tg.hover then any = true end
+    end
+    if not any then self:Hide() end
+end)
+watch:Hide()
+R.hoverWatch = watch
+
+function R.TagHover(tg, on, secs)
+    if not tg then return end
+    tg.hover = on and true or nil
+    if ns.Debug and tg.labelName then ns.Debug("ui", "room label " .. tostring(tg.labelName) .. ": " .. (on and "show" or "hide") .. " (hover)") end
+    if on then R.hoverTags[tg] = true; sinceLook = 0; watch:Show() else R.hoverTags[tg] = nil end
+    R.SyncTag(tg, secs)
+end
+
+function R.LabelTag(name, tg)
+    tg.labelName = name
+    R.labelTags[name] = tg
+    tg.labelAlpha = 0
+    tg:SetAlpha(0)
+    R.SyncTag(tg, 0)
+    -- (a name that shows at rest comes in gently each time the room opens)
+    tg:HookScript("OnShow", function(self)
+        if R.LabelState(self) ~= "hidden" then
+            self.labelAlpha = 0
+            self:SetAlpha(0)
+        end
+        R.SyncTag(self, LB.fadeIn * 2)
+    end)
+end
+
+function R.SyncLabels(secs)
+    for _, tg in pairs(R.labelTags) do R.SyncTag(tg, secs) end
+end
+
+ns.Listen("setting", function(key) if key == "roomLabels" then R.SyncLabels() end end)
+-- (the thing was used: its name retires to hover once the mouse leaves it)
+ns.Listen("hintDone", function(key)
+    local name = type(key) == "string" and key:match("^room:(.+)$")
+    local tg = name and R.labelTags[name]
+    if tg then R.SyncTag(tg) end
+end)
+
+
+-- =========================================================
+-- 1.1.1: what the game really shows, for the self-check (the stray
+-- rectangle by the bookcase and the names on hover can only be proved in
+-- the game): a moment after the study opens, the bookcase's front layer
+-- (picture, place and size on screen, its shade), the candle by the
+-- bookcase and the window's light on the floor (place, size, how strong),
+-- and each name: its state, how strong it shows, whether it takes the
+-- mouse, its place and size. Hover changes note "room label <name>".
+-- =========================================================
+local function Box(f)
+    if not f then return "none" end
+    local ok, s = pcall(function()
+        local l, t, w, h = f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight()
+        local rl, rt = R.frame:GetLeft(), R.frame:GetTop()
+        return string.format("%d,%d %dx%d", math.floor((l or 0) - (rl or 0) + 0.5), math.floor((rt or 0) - (t or 0) + 0.5),
+            math.floor((w or 0) + 0.5), math.floor((h or 0) + 0.5))
+    end)
+    return ok and s or "?"
+end
+
+function R.LogLooks()
+    local out = {}
+    local S = UI.shelf
+    local pair = S and S.frontPair
+    if pair and pair.day then
+        local file = tostring(pair.day.GetTexture and pair.day:GetTexture() or "?"):match("([^\\/]+)$") or "?"
+        local r = pair.day.GetVertexColor and select(1, pair.day:GetVertexColor()) or 1
+        local line = string.format("%s at %s, shade %.2f, night %.2f, shown %s", file, Box(pair.day),
+            tonumber(r) or 1, tonumber(pair.night:GetAlpha()) or 0, tostring(pair.day:IsVisible() and true or false))
+        out[#out + 1] = "bookcase front " .. line
+        if ns.SelfCheckNote then ns.SelfCheckNote("room bookcase front", line) end
+    end
+    local M = UI.roomMotion
+    if M and M.candles then
+        -- (the candle on the wall right of the bookcase: its foot is the
+        -- wick nearest the bookcase's right side)
+        local best, bi
+        for i, at in ipairs(T.candles.at) do
+            local d = math.abs(at[1] - 0.34)
+            if not best or d < best then best, bi = d, i end
+        end
+        local c = bi and M.candles[bi]
+        if c then
+            local line = string.format("candle %d at %s, strength %.2f, shown %s", bi, Box(c), tonumber(c:GetAlpha()) or 0,
+                tostring(c:IsVisible() and true or false))
+            out[#out + 1] = line
+            if ns.SelfCheckNote then ns.SelfCheckNote("room candle by bookcase", line) end
+        end
+        local w = M.light and M.light.window
+        if w then
+            local line = string.format("window light at %s, strength %.2f", Box(w), tonumber(w:GetAlpha()) or 0)
+            out[#out + 1] = line
+            if ns.SelfCheckNote then ns.SelfCheckNote("room window light", line) end
+        end
+    end
+    local names = {}
+    for name in pairs(R.labelTags) do names[#names + 1] = name end
+    table.sort(names)
+    local tags = {}
+    for _, name in ipairs(names) do
+        local tg = R.labelTags[name]
+        local mouse = tg.IsMouseEnabled and tg:IsMouseEnabled()
+        tags[#tags + 1] = string.format("%s %s %.2f%s%s at %s", name, R.LabelState(tg), tonumber(tg:GetAlpha()) or 0,
+            mouse and " mouse" or "", tg:IsVisible() and "" or " (not shown)", Box(tg))
+    end
+    local line = table.concat(tags, "; ")
+    out[#out + 1] = "labels " .. line .. (ns.Get("roomLabels") and " [always on]" or "")
+    if ns.SelfCheckNote then ns.SelfCheckNote("room labels", line) end
+    for _, l in ipairs(out) do ns.Debug("ui", "room looks: " .. l) end
+    return out
+end
+
+UI.frame:HookScript("OnShow", function()
+    if C_Timer and C_Timer.After then C_Timer.After(1.5, function() if UI.frame:IsShown() then pcall(R.LogLooks) end end) end
+end)

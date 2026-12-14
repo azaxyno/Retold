@@ -130,6 +130,18 @@ for i, def in ipairs(TABS) do
 end
 ns.WatchFrame(bar, "companion tabs")
 
+-- 1.2: the separate "From other addons" bookmark at the end of the row. It is
+-- not a filter: the wall keeps its own tab while the right page shows
+-- Ready to Pull (UI_CompanionImport.lua). Shown only when an addon it
+-- can read is on, or somebody waits.
+do
+    local ib = NewTab({ key = "IMPORT", word = "From other addons" })
+    ib:SetScript("OnClick", function() if P.import then P.import.Open() end end)
+    ib.line:SetVertexColor(0.54, 0.16, 0.10, 0.85)
+    P.importTab = ib
+    ns.WatchFrame(ib, "import tab")
+end
+
 function P.SetTab(key)
     if ns.state.companionTab == key then return end
     ns.state.companionTab = key
@@ -144,6 +156,21 @@ function P.SyncTabs(_, total)
     P.tabCounts = counts
     local W = bar:GetWidth() or 0
     if W < 120 then W = (wall:GetWidth() or 480) - 8 end
+    -- the import bookmark stands apart at the end of the row
+    local ib, importW, importOn = P.importTab, 0, false
+    if ib then
+        importOn = P.import and P.import.Available() or false
+        if importOn then
+            local waiting = ns.ImportStagedCount and ns.ImportStagedCount() or 0
+            local activeI = P.mode == "IMPORT"
+            ib.fs:SetText("|cff" .. (activeI and GOLD or MUTED) .. "From other addons|r" .. (waiting > 0 and ("  |cff" .. (activeI and GOLD or "b5503a") .. waiting .. "|r") or ""))
+            importW = math.ceil((ib.fs:GetStringWidth() or 70) + 14)
+            ib.line:SetShown(activeI)
+            ib.waiting = waiting
+        end
+        ib:SetShown(importOn)
+        W = W - (importOn and (importW + 14) or 0)
+    end
     local x, gap = 0, 2
     local widths, sum = {}, 0
     for i, def in ipairs(TABS) do
@@ -165,6 +192,16 @@ function P.SyncTabs(_, total)
         b.line:SetShown(def.key == cur)
         x = x + w + gap
         b.tipTitle = nil
+    end
+    if ib and importOn then
+        ib:ClearAllPoints()
+        ib:SetSize(importW, 22)
+        ib:SetPoint("TOPLEFT", x + 12, 0)
+        if P.importTabNote ~= (importW .. "/" .. (ib.waiting or 0)) then
+            P.importTabNote = importW .. "/" .. (ib.waiting or 0)
+            ns.Debug("ui", string.format("import tab: shown, %d waiting, %d px wide, at x %d of a %d px row", ib.waiting or 0, importW, x + 12, math.floor(bar:GetWidth() or 0)))
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("import tab", "shown with " .. (ib.waiting or 0) .. " waiting") end
+        end
     end
     -- the search line and the sort do nothing on the road tab
     local road = cur == "ROAD"

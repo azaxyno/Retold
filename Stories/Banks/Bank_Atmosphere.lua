@@ -112,6 +112,67 @@ local enUS = {
         "The ground was more water than land.", "The road ran on banks between pools and reeds." } },
     ["place.stranglethorn vale"] = { need = { "place:stranglethorn vale", "outdoors" }, lines = {
         "The jungle stood thick on both sides of the road.", "It was green, close and loud with beasts." } },
+    -- (1.3 road) the lands of the forties and fifties, by day and by night
+    ["place.tanaris"] = { need = { "place:tanaris", "outdoors" }, lines = {
+        "Pale sand and bleached bones stretched out across the desert wastes.",
+        "Heat shimmered off the dunes as the road wound between scattered ruins." } },
+    ["place.tanaris.night"] = { need = { "place:tanaris", "outdoors", "night" }, lines = {
+        "The dunes went cold as soon as darkness fell, and the dark sat heavy over the wastes.",
+        "Only the faint glow of distant campfires broke the blackness across the sand." } },
+    ["place.un'goro crater"] = { need = { "place:un'goro crater", "outdoors" }, lines = {
+        "Steam rose from warm pools beneath giant ferns and towering cliffs.",
+        "The basin was thick with jungle growth and the heavy tread of massive beasts." } },
+    ["place.un'goro crater.night"] = { need = { "place:un'goro crater", "outdoors", "night" }, lines = {
+        "Thick shadows settled between the giant ferns while distant beast cries echoed off the crater walls.",
+        "Warm vapor hung low in the dark over the tangled trails." } },
+    ["place.feralas"] = { need = { "place:feralas", "outdoors" }, lines = {
+        "Ancient trees crowded the overgrown road in deep green shade.",
+        "Moss-draped ruins stood half-swallowed by the wilds on either side." } },
+    ["place.feralas.night"] = { need = { "place:feralas", "outdoors", "night" }, lines = {
+        "Night closed thick beneath the high canopy, leaving only narrow paths between the roots.",
+        "The old ruins stood silent in the dark under towering boughs." } },
+    ["place.winterspring"] = { need = { "place:winterspring", "outdoors" }, lines = {
+        "Packed ice and frost covered the high passes in crisp, biting cold.",
+        "White peaks rose above silent pine valleys and frozen lakes." } },
+    ["place.winterspring.night"] = { need = { "place:winterspring", "outdoors", "night" }, lines = {
+        "The frozen valley lay silent in the dark, every breath hanging white in the cold air.",
+        "Shadows stretched long across the packed snow between the dark pines." } },
+    ["place.hillsbrad foothills"] = { need = { "place:hillsbrad foothills", "outdoors" }, lines = {
+        "Green hills rolled down toward the coast past old farms and contested walls.",
+        "The road wound through open pastureland between rival outposts." } },
+    ["place.hillsbrad foothills.night"] = { need = { "place:hillsbrad foothills", "outdoors", "night" }, lines = {
+        "Darkness settled over the rolling hills, with only scattered watchfires marking the road.",
+        "The fields and farmsteads lay quiet under the night chill." } },
+    ["place.arathi highlands"] = { need = { "place:arathi highlands", "outdoors" }, lines = {
+        "Wide, rocky plains stretched between ancient stone circles and old walls.",
+        "The road cut straight across open ground with little cover to spare." } },
+    ["place.arathi highlands.night"] = { need = { "place:arathi highlands", "outdoors", "night" }, lines = {
+        "The open highlands went dark and still, the old stone ruins barely visible beside the road.",
+        "Shadow swallowed the wide plain from ridge to ridge." } },
+    ["place.western plaguelands"] = { need = { "place:western plaguelands", "outdoors" }, lines = {
+        "Dead trees and ruined farmsteads stood quiet under a pale, ash-gray sky.",
+        "The road passed empty fields and crumbling towers scarred by blight." } },
+    ["place.western plaguelands.night"] = { need = { "place:western plaguelands", "outdoors", "night" }, lines = {
+        "A chill silence hung over the blighted fields once darkness fell.",
+        "Ruined walls and skeletal trees loomed beside the empty road." } },
+    ["place.eastern plaguelands"] = { need = { "place:eastern plaguelands", "outdoors" }, lines = {
+        "Scarred earth and twisted fungal towers marked a land long given over to blight.",
+        "Every mile of the road passed ruins left behind by the Scourge." } },
+    ["place.eastern plaguelands.night"] = { need = { "place:eastern plaguelands", "outdoors", "night" }, lines = {
+        "Darkness turned the ruined towers into jagged shadows across the plagued road.",
+        "Nothing stirred in the dead hush that settled over the blighted wastes." } },
+    ["place.burning steppes"] = { need = { "place:burning steppes", "outdoors" }, lines = {
+        "Black rock and glowing cracks cut across the ash-choked plain beneath the mountain.",
+        "Heat rose from the scorched ground along every stretch of the road." } },
+    ["place.burning steppes.night"] = { need = { "place:burning steppes", "outdoors", "night" }, lines = {
+        "Rivers of ember and molten rock lit the dark beneath the jagged crags.",
+        "Red light flickered off the black stone as night fell over the steppes." } },
+    ["place.swamp of sorrows"] = { need = { "place:swamp of sorrows", "outdoors" }, lines = {
+        "Dark water and tangled roots crowded every step of the sunken trail.",
+        "The road clung to narrow strips of solid ground through the mire." } },
+    ["place.swamp of sorrows.night"] = { need = { "place:swamp of sorrows", "outdoors", "night" }, lines = {
+        "Black mire and heavy shadows closed in around the narrow path after dusk.",
+        "Still water reflected the dark shapes of twisted swamp trees." } },
 
     -- before a run of routine bosses: the place goes on
     ["bridge.inside"] = { need = { "inside", "montage" }, lines = {
@@ -122,6 +183,30 @@ local enUS = {
         "The drowned halls went on, pool after pool.", "Beyond lay more wet stone and more of the old temple." } },
     ["bridge.shadowfang keep"] = { need = { "place:shadowfang keep", "inside", "montage" }, lines = {
         "The keep went on, hall after hall and stair after stair.", "There were more halls beyond, and more stairs." } },
+
+    -- (1.3, the new first page, instance runs) what a room looks like: told once, when the
+    -- recorded sub-zone of the night puts the party in it. Looks only: nothing the party did
+    -- or felt, no creature, no ability, no weather (Atmosphere.ROOMS maps the sub-zone names)
+    ["room.blackfathom deeps.pool"] = { need = { "place:blackfathom deeps", "inside", "room:pool" }, lines = {
+        "The pool lay dark and still, and the stone around it was slick.",
+        "A wide pool took up most of the hall, and the old walls stood green around it.",
+        "The water of the pool was dark, and its edge was slick underfoot." } },
+    ["room.blackfathom deeps.shrine"] = { need = { "place:blackfathom deeps", "inside", "room:shrine" }, lines = {
+        "The shrine was small and old, and the water had been in it a long time.",
+        "Worn carvings climbed the walls of the shrine, green with age.",
+        "The old shrine stood half drowned, its stone worn soft." } },
+    ["room.blackfathom deeps.ruins"] = { need = { "place:blackfathom deeps", "inside", "room:ruins" }, lines = {
+        "Broken stone lay about the ruins, and what still stood was green with damp.",
+        "The ruins were all broken arches and wet stone.",
+        "Fallen masonry lay in heaps, and the walls leaned in." } },
+    ["room.blackfathom deeps.sanctum"] = { need = { "place:blackfathom deeps", "inside", "room:sanctum" }, lines = {
+        "Candles burned in the sanctum, and their light shook on the wet walls.",
+        "The sanctum was lit by candles, and by little else.",
+        "Candlelight lay yellow on the stone, and the rest was dark." } },
+    ["room.blackfathom deeps.lair"] = { need = { "place:blackfathom deeps", "inside", "room:lair" }, lines = {
+        "The lair was one vast cavern, and the dark in it was deep.",
+        "The lair floor was wet rock, and the roof was lost in the dark.",
+        "The lair opened out wide and black, and the water in it lay very still." } },
 }
 
 local Atmosphere = { enUS = enUS }
@@ -136,6 +221,13 @@ Atmosphere.STATIC = {
 }
 Atmosphere.WEATHER = { "rain", "storm", "thunder", "lightning", "wind", "gale", "breeze", "fog", "mist", "snow", "hail", "sleet",
     "drizzle", "downpour", "cloud", "overcast", "sunny", "sunshine", "moon", "star" }
+
+-- sub-zone (lower case, no leading "the") to the look of the room it is, per place; the sub-zone
+-- is the one the run itself recorded ([PLACE] Entered ...), never one written in by hand
+Atmosphere.ROOMS = { ["blackfathom deeps"] = {
+    ["pool of ask'ar"] = "pool", ["forgotten pool"] = "pool", ["drowned sacellum"] = "shrine",
+    ["moonshrine ruins"] = "ruins", ["moonshrine sanctum"] = "sanctum", ["aku'mai's lair"] = "lair" } }
+Atmosphere.ROOM_FIRST = { "lair", "sanctum", "pool", "shrine", "ruins" }   -- which looks a page takes first
 
 Atmosphere.MOST = 2     -- such sentences in one book, at most
 
@@ -189,4 +281,18 @@ function Atmosphere.Bridge(pen, place)
     local s = pen.Bank("atmosphere", "bridge." .. f.key, f) or pen.Bank("atmosphere", "bridge.inside", f)
     if s then pen.aired.bridge, pen.aired.n = true, pen.aired.n + 1 end
     return s
+end
+
+-- The look of a room by the sub-zone the run recorded: { key, line } or nil (a place or a
+-- sub-zone with no room of its own tells nothing)
+function Atmosphere.RoomKey(place, sub)
+    local f = Atmosphere.Facts(place, false)
+    local rooms = Atmosphere.ROOMS[f.key]
+    local k = tostring(sub or ""):lower():gsub("^the%s+", "")
+    return rooms and rooms[k] or nil
+end
+function Atmosphere.Room(pen, place, room)
+    local f = Atmosphere.Facts(place, false)
+    f["room:" .. tostring(room)] = true
+    return pen.Bank("atmosphere", "room." .. f.key .. "." .. tostring(room), f)
 end

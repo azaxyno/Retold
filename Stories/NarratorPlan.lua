@@ -54,6 +54,7 @@ Plan.FELL_AGAIN = 900       -- seconds: the same one down again this soon is one
 Plan.SPOT_MIN = 40          -- a lighter moment is never a spotlight
 Plan.JOIN_REACH = 150       -- seconds: a moment this close to a spotlight is part of it
 Plan.FULL_KILLS = 4         -- a dungeon with this many lords down gets the long Page 1
+Plan.WAYBACK_LONG = 240     -- seconds from a fall to being in again: from this long the way back is told as long
 Plan.RUNBACK_CAP = 480      -- seconds: talk after a wipe counts as the run back until the next fight, this long at most
 Plan.AFTERMATH = 120        -- seconds after a boss fell that still belong to its act
 -- (phase 4) talk told in one plain sentence: how much each kind is worth
@@ -75,9 +76,32 @@ Plan.BUDGET = {
 Plan.SHARE = { 0.45, 0.55 }
 -- (1.1.0) a long, talkative dungeon (an hour and a half or more, many
 -- lines said) may fill more of Page 1, never more scenes
-Plan.LONG_TALK = { secs = 5400, lines = 80, lo = 260, hi = 340, share = 0.6 }
+Plan.LONG_TALK = { secs = 5400, lines = 80, lo = 260, hi = 340, share = 0.8 }
+-- (1.2, 12 Dec) a full dungeon's Page 1 was held to 55% of a book, and books are
+-- now shorter: it gets the room the road has, 250 words or four fifths of its
+-- book, whichever is less (the long talkative dungeon's four fifths too, up to
+-- its 340). Filled only with beats, never with filler: Page 1 holds what the
+-- plan's scenes have, the floor and the cut stay as they were.
+Plan.FULL_ROOM = 250
+Plan.FULL_SHARE = 0.8
 Plan.ERRANDS_TOLD = 3       -- on the open road, errands after this many go first from Page 1 (when there are more)
 Plan.LONG_ROAD = { words = 350, hi = 200 }   -- an open-world book this long may have a Page 1 this long
+Plan.ROAD_FLOOR = 100       -- (12 Dec, ruling 164) a full day on the road keeps this much of Page 1 (a note keeps its own 75-95)
+Plan.ROAD_ROOM = 130        -- (12 Dec, ruling 164) ... and may run to this before it is trimmed (about 100-150)
+-- (12 Dec, item 172) only a day with company, or one alone with this many
+-- moments that weigh (Plan.SPOT_MIN), keeps the raised floor; a quiet day
+-- alone keeps its old 75-95 and is not padded with routine lines
+Plan.ROAD_BEATS = 3
+Plan.ROAD_SOLO = { floor = 75, room = 95 }
+-- (12 Dec) The ordeal: a dungeon run that was a slog, told heavier at its
+-- door and its end. Wipes this many, or this many seconds inside with
+-- heavy falls (wipes or falls this many). DWALL: lost tries on one lord
+-- that are folded into one sentence that names their count.
+Plan.ORDEAL = { wipes = 4, secs = 7200, hardWipes = 2, hardFalls = 10 }
+Plan.DWALL = 3
+-- (12 Dec) an ordeal's Page 1 may run this long: the hours at the door, a
+-- wall and its kill, the last lord and the end are all held
+Plan.ORDEAL_ROOM = 150
 function Plan.TalkyBudget(full, world, duration, said)
     local LT = Plan.LONG_TALK
     if full and not world and (tonumber(duration) or 0) >= LT.secs and (tonumber(said) or 0) >= LT.lines then return LT.lo, LT.hi end
@@ -98,8 +122,26 @@ function Plan.Page1(plan, bookWords)
     -- (lo..hi is where a book of full length lands; a shorter book keeps
     -- its share down to the floor, so the page never is the book again)
     b.max = math.max(b.floor or b.lo, math.min(hi, max))
+    if plan.ordeal and not plan.world then b.max = math.max(b.max, math.min(Plan.ORDEAL_ROOM, bookWords)) end
+    if plan.full and not plan.world then
+        b.max = math.max(b.max, math.min(Plan.FULL_ROOM, math.floor(bookWords * Plan.FULL_SHARE)))
+    end
+    -- (12 Dec: the road's floor is kept with beats, never with the day's
+    -- bookkeeping: what is only told in passing still goes down to the
+    -- old length first, b.fillTo / b.fillMin, NarratorScenes.lua)
+    local fillTo = b.max
+    -- (never the whole book again: the room is four fifths of it at most)
+    -- (12 Dec, item 172: a quiet day alone has its own 75-95; what there is
+    -- of it, up to that, is its Page 1, as it was before the raised floor)
+    local floor, room, share = Plan.ROAD_FLOOR, Plan.ROAD_ROOM, 0.8
+    if plan.world and not plan.roadFull then floor, room, share = Plan.ROAD_SOLO.floor, Plan.ROAD_SOLO.room, 1 end
+    if plan.world then b.max = math.max(b.max, floor, math.min(room, math.floor(bookWords * share))) end
     -- (a book shorter than the page's least length is all there is)
     b.min = math.min(math.floor(bookWords * Plan.SHARE[1] + 0.5), math.floor(b.max * 0.8), bookWords)
+    if plan.roadFull and b.max > fillTo then
+        b.fillTo, b.fillMin = fillTo, math.min(math.floor(bookWords * Plan.SHARE[1] + 0.5), math.floor(fillTo * 0.8), bookWords)
+    end
+    if plan.world then b.min = math.min(math.max(b.min, floor), bookWords) end
     return b
 end
 
@@ -243,11 +285,17 @@ end
 -- places the recorder logged between the fall and the way in again, when
 -- there were two or more. { place = the last of them, t = when they were
 -- in again, places = all, in order }; nil when the log holds no such way.
+-- (1.2, readability phase 3) and what the log holds of it, for the
+-- wording: `grp` the fall it follows, `secs` from that fall to being in
+-- again, `long` when that is Plan.WAYBACK_LONG or more, `all` when the
+-- fall took every member of the party and nobody was raised before they
+-- were in again (then the way was theirs: they woke in `first`, the
+-- first outer place logged, and walked back by `place`, the last).
 function Plan.WayBack(read, plan)
     local here = Norm(read.place)
-    local from
+    local from, grp
     for _, m in ipairs(plan.moments or {}) do
-        if m.why == "wipe" and (not from or m.from < from) then from = m.from end
+        if m.why == "wipe" and (not from or m.from < from) then from, grp = m.from, m.ref end
     end
     if not from then
         for _, e in ipairs(read.events or {}) do
@@ -259,7 +307,19 @@ function Plan.WayBack(read, plan)
     for _, e in ipairs(read.events or {}) do
         if e.kind == "place" and e.t >= from and e.place then
             if Norm(e.place) == here then
-                if #places >= 2 then return { place = places[#places], t = e.t, places = places } end
+                if #places >= 2 then
+                    local wb = { place = places[#places], t = e.t, places = places, first = places[1], from = from, grp = grp }
+                    wb.secs = e.t - from
+                    wb.long = wb.secs >= Plan.WAYBACK_LONG or nil
+                    local all = type(grp) == "table" and grp.wipe and type(grp.standing) == "table" and #grp.standing == 0
+                    if all then
+                        for _, r in ipairs(read.events or {}) do
+                            if r.kind == "rez" and (tonumber(r.t) or 0) > from and (tonumber(r.t) or 0) < e.t then all = false break end
+                        end
+                    end
+                    wb.all = all or nil
+                    return wb
+                end
                 if #places > 0 then return nil end
             elseif not seen[Norm(e.place)] then
                 seen[Norm(e.place)] = true
@@ -605,7 +665,7 @@ local function Legs(read)
                 for _, f in ipairs(foes) do heads = heads + (f.n or 1) end
                 if e.dur >= Plan.LONG_ROADFIGHT and heads >= 2 and e.outcome ~= "left" and (not longest or e.dur > longest.dur)
                     and not Fell(from, e.t) then
-                    longest = { dur = e.dur, foes = foes, leg = cur, t = e.t }
+                    longest = { dur = e.dur, foes = foes, leg = cur, t = e.t, won = e.outcome == "won" }
                 end
             end
         elseif e.kind == "loot" and e.questItem and e.item and cur.t then
@@ -630,10 +690,39 @@ local function Legs(read)
             for _, c in ipairs(leg.ccOrder) do
                 if leg.ccN[c.key] >= 3 and (not leg.cc or leg.ccN[c.key] > leg.cc.n) then leg.cc = { who = c.who, what = c.what, n = leg.ccN[c.key] } end
             end
-            if longest and longest.leg == leg then leg.longest = longest.foes end
+            if longest and longest.leg == leg then leg.longest, leg.longestWon = longest.foes, longest.won or nil end
             out[#out + 1] = leg
         end
     end
+    -- (1.3) the recorder's moves are told once a day, in the leg of the
+    -- longest fight, else of the most fights (the first of those)
+    local pick = {}
+    for _, leg in ipairs(out) do
+        if #leg.moves > 0 then
+            local day = math.floor(leg.t / 86400)
+            local cur = pick[day]
+            if not cur or (leg.longest and not cur.longest) or ((leg.longest ~= nil) == (cur.longest ~= nil) and leg.fights > cur.fights) then pick[day] = leg end
+        end
+    end
+    for _, leg in pairs(pick) do leg.movesBest = true end
+    return out
+end
+
+-- (12 Dec) The lords Page 1 must name: the last one brought down, and
+-- every one that threw them back (Scenes.Look holds them; the linter
+-- checks them, plan.mustName)
+function Plan.MustName(events)
+    local out, seen, last = {}, {}, nil
+    for _, b in ipairs(ns.narrator.Bosses(events or {})) do
+        if (b.failed or 0) > 0 and not seen[b.foe] then seen[b.foe] = true out[#out + 1] = b.foe end
+    end
+    -- (the last kill is the last lord only when nothing was met after it:
+    -- a run given up ends on the lord that still stood, named above)
+    for _, e in ipairs(events or {}) do
+        if e.kind == "bosskill" and e.foe then last = e.foe
+        elseif e.kind == "engage" or e.kind == "reset" or e.kind == "wipe" then last = nil end
+    end
+    if last and not seen[last] then out[#out + 1] = last end
     return out
 end
 
@@ -661,10 +750,30 @@ function Plan.Build(read, seed)
 
     -- (the errands are read once, here; the walk tells them)
     plan.errands, plan.quests = ns.narratorErrands.Read(read.events, read.people)
+    -- (1.3) on the open road, a day of many errands tells three and sums up the rest
+    if read.world then plan.errandPick = ns.narratorErrands.Pick(plan.errands, Plan.ERRANDS_TOLD) end
 
     local finished = plan.archetype ~= "unfinished_delve"
     if not read.world and finished then plan.climaxKill, plan.lastLord = Climax(read, kills) end
     plan.moments = Moments(read, plan)
+    -- (12 Dec) the ordeal, and the lords that were a wall
+    if not read.world then
+        local O, wipes = Plan.ORDEAL, #(H.wipes or {})
+        local secs = tonumber(read.duration) or 0
+        plan.ordeal = wipes >= O.wipes or (secs >= O.secs and (wipes >= O.hardWipes or #(H.deaths or {}) >= O.hardFalls)) or nil
+        plan.secs, plan.wipeCount = secs, wipes
+        plan.mustName = Plan.MustName(read.events)
+        plan.walls = {}
+        for _, b in ipairs(ns.narrator.Bosses(read.events)) do
+            if (b.failed or 0) >= Plan.DWALL then plan.walls[b.foe] = b.failed end
+        end
+    end
+    -- (12 Dec, item 172) a road day with company, or full of moments alone
+    if read.world then
+        local beats = 0
+        for _, m in ipairs(plan.moments) do if (m.weight or 0) >= Plan.SPOT_MIN then beats = beats + 1 end end
+        plan.roadFull = #((read.people or {}).list or {}) >= 2 or beats >= Plan.ROAD_BEATS
+    end
     plan.climax = plan.climaxKill and plan.of[plan.climaxKill] or nil
     -- a delve that ended on a defeat has no victory to end on: its last
     -- stand is the wipe or the reset it ended with
@@ -761,6 +870,8 @@ function Plan.Build(read, seed)
             plan.asides[#plan.asides + 1] = c.ex
         end
     end
+    -- (1.3) the signals of the run and the spine beside the archetype (NarratorSignals.lua; data only)
+    if ns.narratorSignals then pcall(ns.narratorSignals.Plan, read, plan) end
     return plan
 end
 
@@ -886,5 +997,8 @@ function Plan.Describe(plan)
     for i, ex in ipairs(plan.asides or {}) do
         out[#out + 1] = "aside " .. i .. ": " .. tostring(ex.intent) .. " (" .. #ex.utts .. " lines)"
     end
+    -- the chronicler's fall-line slots (voice 2 only; plan.frame is never set otherwise)
+    local slots = plan.frame and ns.narratorFalls and ns.narratorFalls.DescribeSlots(plan)
+    if slots then out[#out + 1] = slots end
     return out
 end

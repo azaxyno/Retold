@@ -233,6 +233,40 @@ ns.COMPANION_TAGS = {
 local TAG_OF = {}
 for _, t in ipairs(ns.COMPANION_TAGS) do TAG_OF[t.key] = t end
 
+-- 1.2: the seven archetypes a companion can lean toward (0 to 2 of them).
+-- Plain keys in saved data (`traits`); the writer words them. Where the
+-- list came from is `traitsFrom` ("manual" when picked by hand).
+ns.COMPANION_TRAITS = {
+    { key = "reckless",   label = "Reckless" },
+    { key = "stoic",      label = "Stoic" },
+    { key = "jester",     label = "Jester" },
+    { key = "protective", label = "Protective" },
+    { key = "cautious",   label = "Cautious" },
+    { key = "fierce",     label = "Fierce" },
+    { key = "eccentric",  label = "Eccentric" },
+}
+ns.COMPANION_TRAIT_SOURCES = { manual = "you", trp3 = "Total RP 3", msp = "their profile",
+    notes = "your notes", play = "your adventures" }
+local TRAIT_OK = {}
+for _, t in ipairs(ns.COMPANION_TRAITS) do TRAIT_OK[t.key] = true end
+ns.COMPANION_TRAIT_OK = TRAIT_OK
+
+-- Sets a companion's traits by hand ({} = looked at, nothing clear).
+-- Keeps the first two valid, distinct keys; marks the source "manual".
+function ns.SetCompanionTraits(key, list)
+    local entry = key and RetoldDB.players[key]
+    if not entry or type(list) ~= "table" then return false end
+    local out, seen = {}, {}
+    for _, k in ipairs(list) do
+        k = tostring(k):lower()
+        if TRAIT_OK[k] and not seen[k] and #out < 2 then seen[k] = true; out[#out + 1] = k end
+    end
+    entry.traits = out
+    entry.traitsFrom = { "manual" }
+    ns.Notify("companionChanged", key)
+    return true
+end
+
 function ns.AppendConvoForPlayer(name, line)
     if not name or name == "" or name == "Unknown" then return end
     local canonical = ns.ResolveCanonicalPlayerName(name) or name
@@ -380,6 +414,15 @@ function ns.UpdateCompanion(key, fields)
         end
         entry.tags = tags
     end
+    if type(fields.traits) == "table" then
+        local out, seen = {}, {}
+        for _, k in ipairs(fields.traits) do
+            k = tostring(k):lower()
+            if TRAIT_OK[k] and not seen[k] and #out < 2 then seen[k] = true; out[#out + 1] = k end
+        end
+        entry.traits = out
+        entry.traitsFrom = { "manual" }
+    end
     if (entry.lastSeen or "") == "" then entry.lastSeen = ns.NowStamp() end
     local u = ns.FindVisibleUnitForPlayer(key)
     if u then ns.CaptureVisibleUnitFields(u, entry) end
@@ -401,13 +444,18 @@ end
 function ns.RestoreCompanion(key, entry)
     if type(key) ~= "string" or type(entry) ~= "table" or RetoldDB.players[key] then return false end
     RetoldDB.players[key] = entry
+    ns.Notify("companionRestored", key, entry)
     ns.Notify("companionChanged", key)
     return true
 end
 
+-- (1.2: companionRemoved lets an import never bring them back by itself,
+-- Features/People/ImportCore.lua; the Undo above takes that back)
 function ns.DeleteCompanion(key)
     if not key or not RetoldDB.players[key] then return false end
+    local entry = RetoldDB.players[key]
     RetoldDB.players[key] = nil
+    ns.Notify("companionRemoved", key, entry)
     ns.Notify("companionChanged", nil)
     return true
 end
@@ -482,13 +530,39 @@ function ns.UnitCompanionName(unit)
     return ns.SafeStr(UnitName(unit))
 end
 
+-- Why a companion's name may not be changed, or nil when it may (a typo
+-- fix, 1.2): only someone you wrote in by hand, with no book or recording
+-- (the live run too) and no bond receipt that holds the name yet.
+-- Everyone else stays locked so a rename can never split a person.
+function ns.CompanionRenameBlock(key)
+    local entry = type(RetoldDB) == "table" and RetoldDB.players and RetoldDB.players[key]
+    if type(entry) ~= "table" then return "unknown" end
+    if entry.added == "import" then return "import" end
+    if entry.added == "letter" then return "letter" end
+    -- (an entry from before 1.1.0 has no "added": it counts as by hand, the checks below keep it safe)
+    if entry.added ~= nil and entry.added ~= "hand" then return "not by hand" end
+    if #ns.CompanionSharedAdventures(key) > 0 then return "has books" end
+    local low = key:lower()
+    for _, r in ipairs(ns.BondReceipts and ns.BondReceipts() or {}) do
+        for _, who in ipairs(type(r) == "table" and type(r.people) == "table" and r.people or {}) do
+            if type(who) == "string" and who:lower() == low then return "has receipts" end
+        end
+    end
+    return nil
+end
+function ns.CompanionMayRename(key) return ns.CompanionRenameBlock(key) == nil end
+
 -- Renames a companion. Refuses a name another companion already has
--- (any case), so a rename never overwrites someone.
+-- (any case), so a rename never overwrites someone, and anyone whose
+-- name is locked (ns.CompanionMayRename).
 function ns.RenameCompanion(oldKey, newName)
     local players = RetoldDB.players
     newName = Trim(newName)
     if newName == "" then return false, "Type a name first." end
     local entry = players[oldKey]
+    if entry and oldKey ~= newName and not ns.CompanionMayRename(oldKey) then
+        return false, "That name is part of a book or a recording and stays as it is."
+    end
     for k in pairs(players) do
         if k ~= oldKey and k:lower() == newName:lower() then
             return false, "A companion named " .. k .. " already exists."

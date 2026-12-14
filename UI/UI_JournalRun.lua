@@ -252,6 +252,32 @@ function A.WhatHappened(adv)
     return table.concat(bits, " ")
 end
 
+-- Why a run was kept quiet, in plain words: the reason code the gate
+-- saved on the run (run.captureWhy, Stories/BookOffer.lua). Older runs
+-- have none and keep the generic line. Plain ASCII, no dashes.
+local WHY_LINES = {
+    door_peek = "Short visit, no lord fell: under ten minutes inside.",
+    dungeon_thin = "Quiet clear: no lord fell and no hard fight.",
+    repeat_quiet = "Back again within a day: told with your season.",
+    ramp_quiet = "Back again within hours, and quiet: waiting under Not bound.",
+    empty = "Too little was recorded here for a book.",
+    party_short = "Short outing: under your minimum time together.",
+    party_thin = "Quiet outing: not enough happened for a book of its own.",
+    party_afk = "Nothing recorded during this outing.",
+    raid_same_lockout = "Same raid lockout again: waiting under Not bound.",
+    raid_repeat_quiet = "A routine return to the raid: waiting under Not bound.",
+}
+A.WHY_LINES = WHY_LINES
+
+-- The plain-English reason for a quiet run, or nil (older run, or a code
+-- this table does not know). Shows the reason once in the self-check.
+function A.QuietReason(adv)
+    local code = type(adv) == "table" and adv.captureWhy or nil
+    local line = type(code) == "string" and WHY_LINES[code] or nil
+    if line and ns.SelfCheckSeen then ns.SelfCheckSeen("journal kept quiet reason", line) end
+    return line
+end
+
 function A.FillPage(adv, isLive)
     if not adv then
         A.heroIcon:SetTexture(UI.ICONS.ADVENTURES); A.heroIcon:SetTexCoord(ns.IconCoords(UI.ICONS.ADVENTURES))
@@ -343,18 +369,30 @@ function A.FillPage(adv, isLive)
         A.seal.tipTitle = "|cffffd100Read the book|r"
         A.seal.tipText = "Opens its book: " .. ns.StripColors(ns.GetBookInfo(st).name or "") .. "."
     elseif adv.capture == "quiet" and ns.BookWorthy(adv) then
+        local why = A.QuietReason(adv)
         A.seal:Show()
         A.seal:SetText("Make the book")
         A.seal.tipTitle = "|cffffd100Make the book|r"
-        A.seal.tipText = "This adventure was kept quiet: not enough happened for a book by itself. The built-in writer tells it now."
+        A.seal.tipText = (why or "This adventure was kept quiet: not enough happened for a book by itself.") .. " The built-in writer tells it now."
+        if why then
+            A.sealNote:SetText("|cff7a6a50" .. why .. "|r")
+            A.sealNote:Show()
+        end
     elseif ns.BookWorthy(adv) then
         A.seal:Show()
         A.seal:SetText("Create book")
         A.seal.tipTitle = "|cffffd100Create book|r"
         A.seal.tipText = "Quick: the built-in writer tells it at once. Richer: your own AI tells it (Tell it richer)."
+        -- 1.2: with Automatic books off, a kept run says its book is made from here
+        if adv.capture == "kept" and not ns.Get("autoBook") then
+            local line = "This one is worth a book. Make it here with Create book."
+            A.sealNote:SetText("|cff7a6a50" .. line .. "|r")
+            A.sealNote:Show()
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("journal kept no book line", line) end
+        end
     else
         A.seal:Hide()
-        A.sealNote:SetText("|cff7a6a50Too little happened in this adventure for a book.|r")
+        A.sealNote:SetText("|cff7a6a50" .. (A.QuietReason(adv) or "Too little happened in this adventure for a book.") .. "|r")
         A.sealNote:Show()
     end
     -- (1.0.1: what the AI link does, in words)

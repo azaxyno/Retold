@@ -5,7 +5,7 @@ local ADDON_NAME, ns = ...
 -- character's own voice (thoughts, fears, hopes, what happened today),
 -- one journal per character, kept in RetoldDB.journals.
 --
---   journals[key] = { name = "Aloria Sunwhisper", realm = "...",
+--   journals[key] = { name = "Maren Ashvale", realm = "...",
 --       nextId = 4, entries = { { id = 1, at = time, text = "..." }, ... } }
 --
 -- The key is the character's GUID (names can change and first names
@@ -158,7 +158,7 @@ local function Who(j)
     return n ~= "" and n or "My character"
 end
 
--- The copy's block: "[My Character: Aloria Sunwhisper]" and the newest
+-- The copy's block: "[My Character: Maren Ashvale]" and the newest
 -- entries as lines. Nothing when the journal is empty.
 -- 0.8.3: with your RP profile first (title and the start of your
 -- description, read only from Total RP 3 or MyRolePlay), when there is one.

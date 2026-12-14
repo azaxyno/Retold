@@ -157,6 +157,18 @@ function ns.RaidDiscoveryState(run)
     return { journalID = got.jid, listed = got.list and #got.list or 0, withIds = ids, why = got.why, tries = got.tries }
 end
 
+-- The journal's own name for a lord of this night's place, by the fight's
+-- encounter id; nil when the journal was not read or does not know it
+function ns.RaidJournalName(run, encId)
+    encId = tonumber(encId)
+    local got = type(run) == "table" and found[Key(run) or false] or nil
+    if not (got and encId and type(got.list) == "table") then return nil end
+    for _, j in ipairs(got.list) do
+        if j.encId == encId and type(j.name) == "string" and j.name ~= "" then return j.name end
+    end
+    return nil
+end
+
 local function Try()
     local run = ns.GetActiveAdventure()
     if run and run.isRaid and not run.paused then ns.RaidDiscover(run) end

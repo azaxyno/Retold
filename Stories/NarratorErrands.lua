@@ -199,3 +199,50 @@ function E.About(q, text, names)
     end
     return false
 end
+
+-- (1.3, quest batching) On the open road a book tells at most
+-- Plan.ERRANDS_TOLD (NarratorPlan.lua) errands as sentences; the rest are one sentence
+-- (NarratorRealizeRoad.lua). Which ones, from saved facts only: first an
+-- errand whose target is a foe with a name of its own or a lord, then one
+-- whose giver's words weigh (NarratorStakes), then log order. Returns the
+-- set of errands told, or nil when fewer than two would be left over (one
+-- left over is told as it always was).
+local function Tellable(f)
+    if f.kind == "deed" then return not tostring(f.deed or ""):lower():find("buff", 1, true) end
+    if f.kind == "deliver" then return f.giver ~= nil and f.to ~= nil end
+    if f.kind == "word" then return f.to ~= nil end
+    return true
+end
+local function Named(f)
+    if f.kind == "slay" and not f.common then return true end
+    local rows = ns.BossWords
+    if not rows then return false end
+    local item = tostring(f.item or "")
+    local of = item:match("^%a+ of (.+)$") or item:match("^(.+)'s %a+$")
+    for _, x in ipairs({ f.target or false, f.foe or false, f.of or false, of or false }) do
+        if x and rows(x) then return true end
+    end
+    return false
+end
+function E.Pick(errands, told)
+    told = told or 3
+    errands = errands or {}
+    if #errands - told < 2 then return nil end
+    local pick, n = {}, 0
+    local function Take(f) if f and not pick[f] and n < told then pick[f], n = true, n + 1 end end
+    for _, f in ipairs(errands) do
+        if Tellable(f) and Named(f) then Take(f) break end
+    end
+    local best, bestW
+    for _, f in ipairs(errands) do
+        if not pick[f] and Tellable(f) then
+            local _, a = ns.narratorStakes.Best(f.thanks)
+            local _, b = ns.narratorStakes.Best(f.nextAsk)
+            local wt = math.max(a or 0, b or 0)
+            if wt > 0 and (not bestW or wt > bestW) then best, bestW = f, wt end
+        end
+    end
+    Take(best)
+    for _, f in ipairs(errands) do if Tellable(f) then Take(f) end end
+    return pick
+end

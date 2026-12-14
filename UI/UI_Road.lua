@@ -39,7 +39,7 @@ local AFTER = {
     fight = function() return "mid-fight" end,
 }
 
--- "with Morai, after Rethilgore" (plain words from the step's facts)
+-- "with Corwin, after Rethilgore" (plain words from the step's facts)
 function RO.Detail(e, mine, me)
     if type(e) ~= "table" then return "" end
     if e.apart then return "while apart" end
@@ -144,7 +144,7 @@ local function Row(i)
     r.rule:SetPoint("BOTTOMLEFT", 0, 0)
     r.rule:SetPoint("BOTTOMRIGHT", 0, 0)
     r:SetScript("OnEnter", function(self)
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, unpack(self.tipLines or {})) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
         if self.storyId then self.text:SetAlpha(0.75) end
     end)
     r:SetScript("OnLeave", function(self) self.text:SetAlpha(1) UI.HideTooltip() end)

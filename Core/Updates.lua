@@ -98,7 +98,7 @@ end
 
 ns.RegisterMessage("update", { head = "A newer version",
     dontAsk = { label = "Don't tell me about updates", key = "versionCheck", value = false,
-        word = "update notices", where = "Options > Notifications" } })
+        word = "update notices", where = "Options > Privacy & About" } })
 -- (a note offers the What's new page once per version: UI_News.lua)
 ns.RegisterMessage("news", { head = "What's new" })
 
@@ -165,21 +165,21 @@ ns.WHATS_NEW = {
         { head = "What's new in 1.1.0",
             "Campfire & flight memories: Rest by a fire or take a flight path, and moments from your old books drift back to you.",
             "Raids (Alpha) & richer chapters: Raids now record alongside dungeons, and your Companions page has been refreshed.",
-            "Season books *Alpha & farm books *Alpha: a dungeon you keep going back to with the same crew grows one book, and the hunt for an armor set becomes a book of its own.",
+            "Season books *Alpha: a dungeon you keep going back to with the same crew grows one book. The hunt for an armor set is told in the book of the run that made it whole.",
         },
         { head = "Books stay whole",
             "Every book opens as a two-page tale: the story on one page, and on the other the way of the run, with its lords, who was there, the spoils and the night's best find.",
             "The built-in writer tells who was there, what was said and why a fight went wrong. What friends say is kept exactly as typed, and an exchange of emotes is told as one small scene.",
             "A teleport, a loading screen, a disconnect or a logout no longer cuts a book in two.",
             "Quiet runs wait in the Journal under Not bound. Up to 70 runs are kept for each character, and a run that has a book is never cleared.",
-            "Options > Recording > Scene highlight sets how the short tale marks a scene: a soft wash, a thin edge or nothing.",
+            "Options > Chronicles & Recalls > Scene highlight sets how the short tale marks a scene: a soft wash, a thin edge or nothing.",
         },
-        { head = "Season books *Alpha, farm books *Alpha and sets",
+        { head = "Season books *Alpha and sets",
             "A repeat of a dungeon becomes its own book only when something is new. Quiet repeats with the same crew gather into one season book *Alpha that grows.",
-            "A farm book *Alpha follows the hunt for an armor set across dungeons, from the first miss to the day it is whole. Sets you complete stand as keepsakes on your study's mantel.",
+            "The hunt for an armor set is told in the book of the run that made the set whole, and finished sets stand as keepsakes on your study's mantel.",
         },
         { head = "Raids (Alpha)",
-            "A raid night records by itself and becomes a book told in acts, with your friends by name and the rest of the raid only counted. Raids are in Alpha, so their pages may change. Options > Recording > Raids turns them off.",
+            "A raid night records by itself and becomes a book told in acts, with your friends by name and the rest of the raid only counted. Raids are in Alpha, so their pages may change. Options > Recording > Record raids turns them off.",
         },
         { head = "Companions and the map",
             "A companion's page is a keepsake that grows with every evening together. Letters can be tagged Friend, Guild, Rival or Kin, and the wall has tabs.",
@@ -189,11 +189,48 @@ ns.WHATS_NEW = {
             "Reading by the fire keeps trying while you are away. Your character in the armchair is Experimental: on by default only for a Skyborne, and every other race turns it on in Options.",
         },
         { head = "The story template changed",
-            "If you write your books with your own tool, copy the template again from Options > AI & Copy (version 1.3.0). Write a book again to see the new wording.",
+            "If you write your books with your own tool, copy the template again from Options > Clipboard & Export (version 1.3.0). Write a book again to see the new wording.",
         },
         { head = "Notes and keys",
             "The notes above your chat now stack neatly instead of covering each other.",
             "Retold tries to carry the keys you set before the rename over to its new entries. If one is missing, set it again in Key Bindings > AddOns.",
+        },
+    },
+    -- (1.3.0: the new chronicler tells dungeons, raids and the road)
+    ["1.3.0"] = {
+        title = "What's new", sub = "Retold 1.3.0", noGuide = true,
+        noteSay = "A new version of Retold is here: 1.3.0. See what's new?",
+        { head = "A new chronicler",
+            "A new chronicler now tells your adventures better, across dungeons, raids and the open road.",
+            "An older dungeon or open-road book can be told again with the 1.3 chronicler: press Tell it anew. Don't like it? Press Revert before you close the book to get the old telling back.",
+        },
+        -- (compare: the two lines stand side by side, "Label: excerpt")
+        { head = "Before and after", compare = true,
+            "Before (1.2): Lyra asked for a pause to drink. Garrick had seen how it began: a pet had drawn in far more than they could hold. In the fight against a Twilight Acolyte, Garrick went down, then Talia, then the rest. Nobody was left standing. Bram told them to run away. They woke as spirits in Darkshore, and the walk back was long. Lyra asked: \"Do you guys know that there is a shortcut?\" Garrick replied: \"Holy shit I didn't know.\"",
+            "After (1.3): Lyra asked for a pause to drink in the middle of the fight. A pet had brought too many foes down on them at once, by Garrick's telling. A Twilight Loreseeker slashed Talia down with a notched ritual dagger, after Garrick had already fallen, and the rest followed one by one until nobody was left on their feet. It began at the front. Bram told them to run away. Their spirits woke in Darkshore, and the walk back was long. Lyra asked: \"Do you guys know that there is a shortcut?\" Garrick replied: \"Holy shit I didn't know.\"",
+        },
+    },
+    -- (1.2.0: the writer reads better, companions and other addons, plain reasons)
+    ["1.2.0"] = {
+        title = "What's new", sub = "Retold 1.2.0", noGuide = true,
+        noteSay = "A new version of Retold is here: 1.2.0. See what's new?",
+        { head = "Stories that read better",
+            "Warmer telling: your friends go by their first names, a fall and the way back are told in order, and a hard night reads cleaner from start to finish.",
+            "Talk worth keeping: the best lines of the night stay quoted on the first page, and routine talk is told in a few plain words, with what was typed one tap away in its talk card.",
+            "Tidier pages: long scenes break into short paragraphs, and a chapter no longer leaves a line or two alone on a page.",
+        },
+        { head = "Your other addons",
+            "Total RP 3, Social Diary and Road to Sixty: Ready to Pull offers the people they already know, and Total RP 3 can suggest a personality for a companion. It only reads, and nobody is added until you say so.",
+            "Companion pages tell how much you have shared and list every book and evening together.",
+            "Shared books and the story viewer take 1.2 books as they are, and friends on 1.1 can still read them.",
+        },
+        { head = "Plainer Journal and books",
+            "Not bound: a run that stayed unbound now says why, in plain words.",
+            "A short dungeon you start by hand always becomes a book.",
+            "New highlights for the run's second page, off until you want them: Deadliest Foe and Quickest Kill.",
+        },
+        { head = "Your characters",
+            "A character with a new name can bring its books and companions along.",
         },
     },
     -- (1.0.3: display-only rename from Ink & Ember to Retold + companion fixes)
@@ -222,7 +259,7 @@ ns.WHATS_NEW = {
             "Dungeons and party outings: the quill now writes down dungeons and longer adventures with a party by itself, with no prompts at the door or on the road.",
             "Bound by default: worthy runs bind themselves into books and show a short note with Open it, Tell it richer and Forget. Open it opens the two-page Short Tale first.",
             "Only the good runs: quiet repeat dungeon runs and brief or quiet party groupings stay out of the way, and one-click Forget removes a run and its book together.",
-            "Ask first if you prefer: Options > Recording and Options > Notifications can switch back to asking anytime.",
+            "Ask first if you prefer: Options > Recording can switch back to asking anytime.",
         },
         { head = "The Study and reading",
             "Study tags and lights: handmade parchment tags mark the stations in the Study, and objects catch the light softly only when you point at them.",
@@ -233,7 +270,7 @@ ns.WHATS_NEW = {
         { head = "Options and tools",
             "By the fire: Your character in the armchair (! experimental) now starts off by default.",
             "Decision ledger: /ink audit lets you copy a plain summary of which automatic runs were bound, skipped or forgotten (never chat).",
-            "First-run setup: Options > Privacy lets you replay the full new-player setup from the sealed letter anytime.",
+            "First-run setup: Options > Privacy & About lets you replay the full new-player setup from the sealed letter anytime.",
         },
     },
     -- (1.0.1, the author 5 Dec: for players updating from 1.0.0 the letter opens
@@ -316,6 +353,11 @@ ns.WHATS_NEW = {
         },
     },
 }
+-- 1.1.1 (its test build 1.1.1a): no letter of its own yet, so it shows
+-- 1.1.0's to a player who never read it (one who skips 1.1.0, from 1.0.3);
+-- the shared edition mark keeps it from showing twice to one who did
+ns.WHATS_NEW["1.1.0"].edition = ns.WHATS_NEW["1.1.0"].edition or "1.1.0"
+ns.WHATS_NEW["1.1.1"] = ns.WHATS_NEW["1.1.1"] or ns.WHATS_NEW["1.1.0"]
 
 -- A version's lines, plain, section after section (the headings are
 -- left out; `heads` = only the headings, for a short list). A version

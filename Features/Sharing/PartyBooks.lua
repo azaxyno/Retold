@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 -- Party book notes (1.0): when you start recording a book while in a
 -- group, Retold tells the group's other Retold copies that a
 -- tale becomes a book, and theirs shows a quiet note ("The tale of this
--- dungeon becomes a book for Mushram"). Only through the game's addon messages, to your own
+-- dungeon becomes a book for Bramwell"). Only through the game's addon messages, to your own
 -- group (party, raid or dungeon group): never chat, and players without
 -- Retold see nothing. What is sent is the kind of run and nothing
 -- else ("B dungeon"). Options > Privacy > Party book notes turns it off;
@@ -73,10 +73,10 @@ end
 
 ns.RegisterMessage("partyBook", { head = "A tale becomes a book",
     dontAsk = { label = "Don't tell me when others start a book", key = "partyBookNote", value = false,
-        word = "party book notes", where = "Options > Notifications" } })
+        word = "party book notes", where = "Options > Privacy & About" } })
 
 -- True when `who` is you or another character of this account. 1.1.0:
--- by the full name (Share.lua's name layer), so another "Elaini" in the
+-- by the full name (Share.lua's name layer), so another "Isolde" in the
 -- group is not you; a name that comes as a first name alone still is.
 function P.IsMine(who)
     if type(who) ~= "string" or who == "" then return false end

@@ -502,7 +502,9 @@ local function Boss(run, id, name)
         run.bosses[id] = b
     end
     -- (a fight that began without a name takes the one an earlier night learned for it)
-    b.name = b.name or name or (ns.RaidLearnedName and ns.RaidLearnedName(run.instanceID, id)) or nil
+    -- (a raw or internal name from the game is never kept: the journal's name, or a learned one, stands in)
+    if b.name and ns.LooksInternalName and ns.LooksInternalName(b.name) then b.name = nil end
+    b.name = b.name or (ns.LordName and ns.LordName(run, id, name)) or nil
     return b
 end
 
@@ -542,7 +544,11 @@ ns.On("ENCOUNTER_END", function(_, id, name, _, _, success)
     id = ns.SafeNum(id) or c.id
     local b = Boss(run, id, ns.SafeStr(name) or c.name)
     local dur = math.max(0, math.floor((GetTime and GetTime() or 0) - c.at + 0.5))
-    if c.companyDown > (b.companyDeaths or 0) then b.companyDeaths = c.companyDown end
+    if c.companyDown > (b.companyDeaths or 0) then
+        -- the unnamed company's falls count in the night's falls too (the log header, the ledger)
+        run.deaths = (tonumber(run.deaths) or 0) + (c.companyDown - (tonumber(b.companyDeaths) or 0))
+        b.companyDeaths = c.companyDown
+    end
     -- when the kill, or the last counted try, ended (run seconds, like firstT)
     local endT = math.max(0, Now() - (tonumber(run.startTime) or Now()))
     b.saves = type(b.saves) == "table" and b.saves or {}

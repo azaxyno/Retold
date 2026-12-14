@@ -378,7 +378,7 @@ ns.DATA_UPGRADES = {
     { n = 18, name = "0.8.3: a marked moment is kept as facts",
       run = function(db)
         -- a run's (and its story's) highlights were lines of text,
-        -- "[21:14:05] [Party] Mushram Beach: Told you." or the player's own
+        -- "[21:14:05] [Party] Bramwell Hollis: Told you." or the player's own
         -- words; each becomes a mark (Recording/Marks.lua): your own, at
         -- that time, with the line it pointed at or the words as a note
         local CHAT = { Say = true, Yell = true, Party = true, ["Party Leader"] = true, Raid = true, ["Raid Leader"] = true,
@@ -711,7 +711,96 @@ ns.DATA_UPGRADES = {
             db.welcomeDone = true
         end
       end },
-    -- Add new steps here: { n = 43, name = "1.x: ...", run = function(db) ... end },
+    { n = 43, name = "1.2: characters are kept by name and realm",
+      run = function(db)
+        -- (Core/Characters.lua, B5) chars["First Last"] becomes
+        -- chars["First Last-Realm"], bound to the realm of this login (the
+        -- author's ruling: an account's old keys belong to the realm it
+        -- plays). When the game can't name the realm yet, nothing moves
+        -- here: ns.CharState binds each bare key at its character's next
+        -- login. A realm key already there keeps its own values; the bare
+        -- one only fills what it lacks. db.peopleOf follows. Runs and books
+        -- are not touched (an old one goes by the name alone). The keys a
+        -- character's table may hold from 1.2 (guid, class, level, name,
+        -- seenAt, renameAsked) start empty and are written at login.
+        local realm = ns.MyRealm and ns.MyRealm() or nil
+        if not realm or type(db.chars) ~= "table" then return end
+        local bare = {}
+        for k, t in pairs(db.chars) do
+            if type(k) == "string" and type(t) == "table" and not k:find("-", 1, true) then bare[#bare + 1] = k end
+        end
+        table.sort(bare)
+        for _, k in ipairs(bare) do
+            local nk, t = k .. "-" .. realm, db.chars[k]
+            local have = db.chars[nk]
+            if type(have) == "table" then
+                for f, v in pairs(t) do if have[f] == nil then have[f] = v end end
+            else
+                db.chars[nk] = t
+            end
+            db.chars[k] = nil
+        end
+        if type(db.peopleOf) == "string" and db.peopleOf ~= "" and not db.peopleOf:find("-", 1, true) then
+            db.peopleOf = db.peopleOf .. "-" .. realm
+        end
+      end },
+    -- 1.2 (Features/People/ImportCore.lua): whom each character hid from
+    -- the import list or removed after an import, so no import brings
+    -- them back. Per character beside metPassed: the loaded one's in
+    -- db.importDismissed, the others' in chars[name].people.importDismissed.
+    -- Starts empty: { ["First Last"] = { at, source } }.
+    { n = 44, name = "1.2: people hidden from imports",
+      run = function(db)
+        if type(db.importDismissed) ~= "table" then db.importDismissed = {} end
+        for _, c in pairs(type(db.chars) == "table" and db.chars or {}) do
+            if type(c) == "table" and type(c.people) == "table" and type(c.people.importDismissed) ~= "table" then
+                c.people.importDismissed = {}
+            end
+        end
+      end },
+    -- 1.2 (Stories/BookOffer.lua, ns.WORTHY): open-world party books are
+    -- counted apart from dungeon books, so the onboarding ramp (books 1-2
+    -- easy, 3-5 a little more, 6 on the baseline) runs once per kind. A
+    -- player who already has party books starts at what they have, so a
+    -- veteran does not go back to the first stage.
+    { n = 45, name = "1.2: party books are counted for the onboarding ramp",
+      run = function(db)
+        if tonumber(db.totalAutoSavedParty) then return end
+        local n = 0
+        for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do
+            if type(st) == "table" and st.runId then
+                for _, run in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+                    if type(run) == "table" and run.id == st.runId then
+                        if run.origin == "party" and run.kind == "world" and not run.isSimulated then n = n + 1 end
+                        break
+                    end
+                end
+            end
+        end
+        db.totalAutoSavedParty = n
+      end },
+    -- 1.2 (Stories/BookOffer.lua Judge): a run judged quiet before 1.2 has no
+    -- captureWhy. The capture audit (the ring of 50) still holds the reason
+    -- for the recent ones: copy it onto the run. A run the ring no longer
+    -- holds keeps the generic line. Nothing else changes.
+    { n = 46, name = "1.2: quiet runs keep their reason",
+      run = function(db)
+        local ring = type(db.captureAudit) == "table" and db.captureAudit or {}
+        local why = {}
+        for _, e in ipairs(ring) do
+            if type(e) == "table" and e.decision == "skipped" and e.id ~= nil
+                and type(e.reason) == "string" and e.reason ~= "" and why[e.id] == nil then
+                why[e.id] = e.reason   -- (newest first: the latest verdict wins)
+            end
+        end
+        for _, run in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+            if type(run) == "table" and run.capture == "quiet" and run.captureWhy == nil
+                and run.id ~= nil and why[run.id] then
+                run.captureWhy = why[run.id]
+            end
+        end
+      end },
+    -- Add new steps here: { n = 47, name = "1.x: ...", run = function(db) ... end },
 }
 
 -- Runs the steps this file has not had yet. False when one failed: it is

@@ -4,8 +4,8 @@ local ADDON_NAME, ns = ...
 -- RunSplit (0.8.3): a run that went on as another character. Up to 0.8.2
 -- a recording could be picked up by another character of the account
 -- (a quick character switch looked like a /reload, and "Resume writing"
--- asked no one whose run it was). Seen: Elaini's Dun Morogh run went on
--- with Aloria's quests in the Barrens and Thunder Bluff.
+-- asked no one whose run it was). Seen: Isolde's Dun Morogh run went on
+-- with Maren's quests in the Barrens and Thunder Bluff.
 --
 -- Saved-data step 17 calls ns.SplitMixedRuns(db). A run is mixed when its
 -- party holds another character of this account who was never grouped

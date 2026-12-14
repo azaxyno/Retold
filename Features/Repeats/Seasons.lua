@@ -206,6 +206,7 @@ local function NewId()
 end
 
 function ns.SeasonFold(run)
+    if ns.Get and not ns.Get("endgameBooks") then return nil end
     if type(run) ~= "table" or not run.id or run.kind ~= "dungeon" or run.isSimulated then return nil end
     if ns.SeasonOf(run.id) then return ns.SeasonOf(run.id) end
     ns.SeasonsPrune(tonumber(run.startTime))

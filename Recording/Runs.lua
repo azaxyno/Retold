@@ -86,7 +86,7 @@ function ns.GetRunDuration(adv)
 end
 
 -- Keeps the 70 newest runs of each character (0.8.3: one character's
--- runs never push out another's). 1.1.0 (Mor, 10 Dec): a run that has a
+-- runs never push out another's). 1.1.0 (the author, 10 Dec): a run that has a
 -- book is never removed, even past the cap (the book's Write again, Tell it
 -- richer and memories read its Full Log), and neither is a run that just
 -- ended and may still get its book. When the cap is passed, every thin run
@@ -461,6 +461,7 @@ function ns.StartAdventure(customTitle, isAuto, past, origin)
         -- 0.6.3: who recorded it, what they wore (story cover and Full
         -- Log) and which addon and client made it (version stamp)
         char = ns.PlayerName(),
+        realm = ns.MyRealm and ns.MyRealm() or nil,   -- 1.2: two of one name on two realms are two
         gear = ns.EquippedGear(),
         addonVersion = ns.VERSION,
         clientBuild = ns.ClientBuild(),
@@ -826,6 +827,7 @@ function ns.NoteRunCompanion(key)
     m.cid, m.note, m.relationship, m.tone = e.cid, e.note, e.relationship, e.tone
     m.epithet, m.tags = e.epithet, type(e.tags) == "table" and { unpack(e.tags) } or nil
     m.kind = e.kind
+    m.traits = type(e.traits) == "table" and { unpack(e.traits) } or nil
     m.pinned = e.pinned and true or nil
     activeRun.metCompanions[key] = m
 end

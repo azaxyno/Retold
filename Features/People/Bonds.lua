@@ -204,7 +204,7 @@ local function QuoteInBook(text, key)
         -- sentence or quote between
         local tail = plain:sub(e + 1, e + 180)
         local gap, said = tail:match('^([^"%.%?!\n]-)"([^"\n]+)"')
-        -- (or one short sentence about them, then their words: "Morai's
+        -- (or one short sentence about them, then their words: "Tavish's
         -- spirit well ran dry. "Give me a moment."")
         if not said then gap, said = tail:match('^([^"%.%?!\n]-[%.!%?]%s+)"([^"\n]+)"') end
         if said and #gap <= 45 then
@@ -216,7 +216,7 @@ local function QuoteInBook(text, key)
     return best, bestQ
 end
 
--- A sentence the book tells about them: "In Wailing Caverns Morai swore
+-- A sentence the book tells about them: "In Wailing Caverns Tavish swore
 -- he remembered the way, then ran straight into Lady Anacondra." The
 -- book's own words, never a quote (that is the line above) and never
 -- the book's header lines.

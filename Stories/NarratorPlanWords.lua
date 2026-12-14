@@ -46,7 +46,7 @@ T["boss.coda"] = { "Last of all, {foe} went down.", "{foe} was the last to fall.
 T["boss.killLord"] = { "{foe} fell.", "{foe} went down.", "They brought down {foe}." }
 T["boss.spotCounsel"] = { "Before the fight they stopped and talked it through.", "They talked it through before they went in." }
 T["boss.spotMoves"] = { "{who} fought with {moves}.", "{who} threw {moves} into the fight.", "{who}'s part in it was {moves}." }
-T["boss.spotCc"] = { "{who} was caught in {what} in the middle of it.", "In the middle of it {who} was caught in {what}." }
+T["boss.spotCc"] = { "{who} was caught in {what} in the middle of the fight.", "In the middle of the fight {who} was caught in {what}." }
 T["boss.spotPet"] = "{owner}'s pet {pet} did not see the end of it."
 T["boss.spotMaster"] = { "With that, {place} had lost its master.", "{place} had lost its master." }
 T["boss.spotCheer"] = { "There was cheering when it was over.", "When it was over, they cheered." }
@@ -99,18 +99,38 @@ T["talk.reply.hurry"] = { "They were wasting time, {he} said.", "Time was wastin
 --    Whelps"; more than four of a kind are "many", never a tally);
 --  * took: quest things taken there; cc: someone hit by the same foe's
 --    crowd control three times or more.
+--  (1.3) {They} and {their} as well: the party's "they", or the one
+--  traveller's own pronoun ("She met ... in her path"). A wording that
+--  ends in "there." is not drawn after a sentence that ends the same way,
+--  "further on" never opens the first leg (NarratorRealizeRoad.lua).
 -- ---------------------------------------------------------
-T["road.foes"] = { "{foes} stood in the way there.", "There the fight was with {foes}.", "{foes} came at {them} there." }
-T["road.foesFirst"] = { "The first fights were against {foes}.", "It began with {foes}.", "{foes} came at {them} first." }
-T["road.moves"] = { "{who} met them with {moves}.", "{who} answered with {moves}." }
+T["road.foes"] = { "{foes} stood in the way there.", "There the fight was with {foes}.", "{foes} came at {them} there.",
+    "{foes} blocked the path ahead.", "{They} had to cut through {foes} along that stretch.",
+    "More trouble waited further on in the shape of {foes}.", "{foes} closed in from the roadside." }
+T["road.foesFirst"] = { "The first fights were against {foes}.", "It began with {foes}.", "{foes} came at {them} first.",
+    "The first trouble on that road came from {foes}.", "Not far into the march, {foes} stood in {their} path.",
+    "{They} met {foes} early along the way.", "The road was barely underfoot before {foes} barred it." }
+T["road.moves"] = { "{who} met them with {moves}.", "{who} answered with {moves}.", "{who} pressed the attack using {moves}.",
+    "{moves} carried {who} through the thick of it.", "{who} fought on with {moves} until the path was clear." }
 T["road.fled"] = { "More than one of them turned to run.", "Some of them turned and ran." }
 T["road.leftOnce"] = { "One fight {they} broke off and left behind.", "Once {they} broke away from a fight and went on." }
 T["road.left"] = { "More than once {they} broke away from a fight and went on.", "Some fights {they} broke off and left behind." }
-T["road.longest"] = { "The longest fight of the road was there, against {foes}.", "Nowhere on the road did a fight last longer than there, against {foes}." }
+T["road.longest"] = { "The longest fight of the road was there, against {foes}.", "Nowhere on the road did a fight last longer than there, against {foes}.",
+    "The hardest scrape of the road was against {foes}.", "Nothing along that stretch held {them} up longer than {foes}.",
+    "The fiercest fight of the journey came against {foes}." }
+-- (1.3) the longest fight, only where that fight was won (drawn with road.longest)
+T["road.longestWon"] = { "It took a long, hard fight to put down {foes}." }
 T["road.took"] = { "{who} came away with {items}.", "{who} took {items} from there." }
 T["road.cc"] = { "{who} was caught in {what} again and again.", "Again and again {who} was caught in {what}." }
 T["road.parted"] = { "There {a} and {b} parted ways.", "At the end {a} and {b} went their own ways." }
 T["road.partedOne"] = { "At the end {who} left the party.", "{who} left them at the end." }
+-- (1.3) the road set out on, after the book's first lines, and the day's
+-- end where nobody parted ways: {they} {They} {them} {their} are the party's,
+-- or the one traveller's own pronoun on a day alone; FILL lines, never in a note
+T["road.open"] = { "The road lay open ahead of {them}.", "{They} set out along the road with plenty of ground to cover.",
+    "{They} took to the open road with the wilds stretching ahead." }
+T["road.close"] = { "With the road behind {them}, {they} called the journey done.", "{They} had covered enough ground for now and stopped there.",
+    "The road quieted behind {them} as the journey came to an end." }
 
 -- ---------------------------------------------------------
 -- Meanwhile: what a friend did while away from the party, from the
@@ -178,3 +198,25 @@ T["intro.known.met"] = { "{name} had been at {owner}'s side since {place}.", "{o
 T["intro.known.many"] = { "{name} had shared many a road with {owner}.", "{name} was no stranger at {owner}'s side." }
 T["intro.known.before"] = { "{name} had travelled with {owner} before.", "{name} was no stranger to {owner}." }
 T["intro.known.comp"] = { "{name} was one of {owner}'s own companions.", "{owner} counted {name} as a companion." }
+
+-- ---------------------------------------------------------
+-- (12 Dec) The ordeal: a dungeon run of Plan.ORDEAL (many wipes, or
+-- hours inside with heavy falls). Needs: {hours} the run's own length
+-- in words (W.Hours, two hours or more), {times} how often all of them
+-- fell (W.Times, two or more). Nothing of how it felt: only how long
+-- and how often. In character the same words stand.
+-- ---------------------------------------------------------
+T["open.ordeal"] = { "They would not come out again for {hours}.", "It would be {hours} before they came out again.",
+    "What lay ahead of them would take {hours}." }
+T["end.ordeal"] = { "{hours} inside, thrown back {times}, and still they had seen it through.",
+    "It had taken {hours} and they had been thrown back {times}, but they had seen it through." }
+T["end.ordealLong"] = { "It had taken {hours}, and they had seen it through.", "{hours} inside, and they had seen it to the end." }
+T["end.ordealLeft"] = { "They had given the place {hours} and been thrown back {times}.", "After {hours} inside, thrown back {times}, they left." }
+T["end.ordealLeftLong"] = { "They had given the place {hours}.", "After {hours} inside, they left." }
+-- (12 Dec) A wall in a dungeon: one lord that threw the whole party back
+-- Plan.DWALL times or more. The first time is told with who fell; the
+-- tries after it are not listed one by one but named by their count,
+-- here, once. {times}: how often it threw them back in all ("three
+-- times"); {nth}: the attempt it fell on; {n} the same as a word.
+T["boss.wall"] = { "It was the first of {times} that {foe} would throw them back.", "{foe} would throw them back {times} in all before it was over." }
+T["boss.killWall"] = { "On the {nth} attempt, {foe} fell at last.", "It took {n} attempts, but {foe} fell at last." }

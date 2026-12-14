@@ -17,6 +17,7 @@ desktop.ini
 *.kra
 
 # Local backups and test leftovers
+*.whl
 backup/
 *.bak
 *.tmp
@@ -34,3 +35,9 @@ docs/ARCHITECTURE.md
 DIAGNOSTIC_PACKET.*
 WRITER_DIAGNOSTIC_PACKET.*
 *.pdf
+
+# Simulator: real baselines and any real chat never leave this machine
+Dev/sim/real_baselines.json
+Dev/sim/real_*
+Dev/sim/calibration_rubric.json
+Dev/sim/out/

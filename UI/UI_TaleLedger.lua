@@ -388,7 +388,7 @@ function TL.LordMark(l, file, outcome)
 end
 
 -- A lord's whole name on one line, a little smaller when it must be
--- (never cut to its first word; Mor, 9 Dec)
+-- (never cut to its first word; the author, 9 Dec)
 TL.LORD_SIZES = { 14.5, 13, 12 }
 local function FitName(l, name)
     for _, size in ipairs(TL.LORD_SIZES) do

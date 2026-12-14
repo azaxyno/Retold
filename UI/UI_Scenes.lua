@@ -332,7 +332,7 @@ function Scene:Drift(t)
     self.art:SetTexCoord(u, u + fw, math.max(0, v0), math.max(0, v0) + vh)
 end
 
--- A name without its realm ("Morai Galeclaw-Realm" is "Morai Galeclaw")
+-- A name without its realm ("Corwin Hale-Realm" is "Corwin Hale")
 local function SameName(a, b)
     if not a or not b then return false end
     return (tostring(a):gsub("%-.*$", "")) == (tostring(b):gsub("%-.*$", ""))

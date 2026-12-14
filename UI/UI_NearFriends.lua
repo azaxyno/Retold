@@ -263,7 +263,7 @@ function N.PassMenu(anchor, key)
         { text = "Not this one", fn = function() N.Pass(key) end,
           tip = "Put aside for now. More evenings together, or a new meeting a month on, may bring them back." },
         { text = "Never suggest again", fn = function() N.Never(key) end,
-          tip = "They are never suggested again. Options > Who to remember brings them back." },
+          tip = "They are never suggested again. Options > Companions & People brings them back." },
     }, { width = 200, right = true })
 end
 

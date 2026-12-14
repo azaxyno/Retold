@@ -96,7 +96,10 @@ local Group, Alpha, Move, Rnd = M.Group, M.Alpha, M.Move, M.Rnd
 local function Cell(tex, def, i)
     local c, r = i % def.cols, math.floor(i / def.cols)
     local u, v = def.cell[1] / def.size[1], def.cell[2] / def.size[2]
-    tex:SetTexCoord(c * u, (c + 1) * u, r * v, (r + 1) * v)
+    -- (1.1.1: half a texel in from each side, so the filter never reads
+    -- the next cell of the sheet: no thin line along a flame's box)
+    local du, dv = 0.5 / def.size[1], 0.5 / def.size[2]
+    tex:SetTexCoord(c * u + du, (c + 1) * u - du, r * v + dv, (r + 1) * v - dv)
 end
 
 function M.Flip(owner, def, name, opts)

@@ -103,7 +103,7 @@ function S.LightCase(on)
 end
 S.caseBtn:SetScript("OnEnter", function(self)
     S.LightCase(true)
-    UI.Tooltip(self, GOLD .. "Your library|r", "Click to look closer: every title, sorting and your shelves.")
+    UI.Tooltip(self, GOLD .. "Your library|r")
 end)
 S.caseBtn:SetScript("OnLeave", function() S.LightCase(false) UI.HideTooltip() end)
 S.caseBtn:SetScript("OnClick", function()
@@ -115,7 +115,7 @@ end)
 if S.libraryTag then
     S.libraryTag:SetScript("OnEnter", function(self)
         S.LightCase(true)
-        UI.Tooltip(self, GOLD .. "Your library|r", "Click to look closer: every title, sorting and your shelves.")
+        UI.Tooltip(self, GOLD .. "Your library|r")
     end)
     S.libraryTag:SetScript("OnLeave", function() S.LightCase(false) UI.HideTooltip() end)
     S.libraryTag:SetScript("OnClick", function()
@@ -154,7 +154,7 @@ local function Word(parent, onClick)
     b:SetScript("OnEnter", function(self)
         if self.plain then return end
         self:Paint(true)
-        if self.tip then UI.Tooltip(self, GOLD .. self.tip .. "|r", self.tip2, self.tip3) end
+        if self.tip then UI.Tooltip(self, GOLD .. self.tip .. "|r") end
     end)
     b:SetScript("OnLeave", function(self) self:Paint(false) UI.HideTooltip() end)
     b:SetScript("OnClick", onClick)

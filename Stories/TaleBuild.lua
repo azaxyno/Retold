@@ -124,6 +124,18 @@ local function Colored(p)
     return ink and ("|cff" .. ink .. first .. "|r") or first
 end
 
+-- (1.2) an old save may hold a friend twice, "Brin" beside "Brin Hollowell": a bare first
+-- name that is a fuller name's is one person. One fold for the party and for the count
+-- who went in. Read side only.
+function Tale.FoldParty(party)
+    local full, people = {}, {}
+    for _, p in ipairs(party or {}) do if ns.StripRealm(p.name):find(" ", 1, true) then full[p.first] = true end end
+    for _, p in ipairs(party or {}) do
+        if ns.StripRealm(p.name):find(" ", 1, true) or not full[p.first] then people[#people + 1] = p end
+    end
+    return people
+end
+
 -- The party of a book: { name, class, first, colored }
 function Tale.Party(st)
     local list, seen = {}, {}
@@ -133,7 +145,7 @@ function Tale.Party(st)
             list[#list + 1] = { name = p.name, class = p.class, role = p.role, first = First(p.name), colored = Colored(p), ink = Tale.ClassInk(p.class) }
         end
     end
-    return list
+    return Tale.FoldParty(list)
 end
 
 -- A real line from a scene for its slip on the map: the first short
@@ -191,7 +203,20 @@ end
 local function Escape(w) return (w:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")) end
 -- the first time `word` stands on its own in plain text (not inside a
 -- link or a colour already), wrapped as a link
-local function LinkFirst(text, word, key, hex)
+-- (13 Dec, 394) a word inside a place's own name is never a link: "Krol'dok" in "Krol'dok Hold"
+local function InsidePlace(text, a, b, places)
+    for _, place in ipairs(places or {}) do
+        local pos = 1
+        while place ~= "" do
+            local pa, pb = text:find(place, pos, true)
+            if not pa then break end
+            if pa <= a and b <= pb and (pa ~= a or pb ~= b) then return true end
+            pos = pb + 1
+        end
+    end
+    return false
+end
+local function LinkFirst(text, word, key, hex, places)
     if word == "" or text:find("rpctale:" .. key .. "|", 1, true) then return text end
     local pat = "%f[%w%[]" .. Escape(word) .. "%f[^%w%]]"
     local pos = 1
@@ -201,13 +226,50 @@ local function LinkFirst(text, word, key, hex)
         local before = text:sub(1, a - 1)
         local opens = select(2, before:gsub("|c%x%x%x%x%x%x%x%x", "")) + select(2, before:gsub("|H", ""))
         local closes = select(2, before:gsub("|r", "")) + select(2, before:gsub("|h", "")) / 2
-        if opens <= closes then
+        if opens <= closes and not InsidePlace(text, a, b, places) then
             return before .. Tale.Link(key, text:sub(a, b), hex) .. text:sub(b + 1)
         end
         pos = b + 1
     end
 end
 Tale.LinkFirst = LinkFirst
+
+-- (1.3 polish) A lord's look as a card line ("The murloc chief"), or nil
+function Tale.BossLook(name)
+    local ok, look = pcall(function() return ns.BossWords and ns.BossWords(name) end)
+    look = ok and type(look) == "string" and Trim(ns.StripColors(look)) or ""
+    if look == "" then return nil end
+    return look:sub(1, 1):upper() .. look:sub(2)
+end
+-- A lord's card: its look, then what the fight was (Tale.FightLines: how long,
+-- which try, the wipes, who fell, what it dropped). A lord the log cannot
+-- match keeps its look alone, or one plain fact. The map's pins follow.
+function Tale.HangBossCards(cards, fights, scenes)
+    local ok, err = pcall(function()
+        local list = type(fights) == "table" and fights or {}
+        for key, c in pairs(cards) do
+            if type(c) == "table" and c.kind == "boss" and c.boss then
+                local want = c.boss:lower()
+                local f
+                for _, x in ipairs(list) do
+                    if (type(x.foe) == "string" and x.foe:lower() == want) or (type(x.name) == "string" and x.name:lower() == want) then f = x break end
+                end
+                local lines = {}
+                local look = Tale.BossLook(c.boss)
+                if look then lines[1] = look end
+                for _, l in ipairs(f and Tale.FightLines and Tale.FightLines(f) or {}) do lines[#lines + 1] = l end
+                if #lines == 0 then lines[1] = "Fell on this run." end
+                c.f, c.fight = lines, f and true or false
+                for _, sc in ipairs(scenes or {}) do
+                    for _, n in ipairs(type(sc.notes) == "table" and sc.notes or {}) do
+                        if n.key == key then n.b = lines[1] end
+                    end
+                end
+            end
+        end
+    end)
+    if not ok and ns.Debug then ns.Debug("ui", "tale boss cards: " .. tostring(err)) end
+end
 
 -- The cards a book's own facts give: its people, its lords, its finds,
 -- its level-ups; and which words open them
@@ -224,7 +286,9 @@ function Tale.Cards(st, party, spoils, rest)
     for i, name in ipairs(type(st.bossKills) == "table" and st.bossKills or {}) do
         if type(name) == "string" and name ~= "" then
             local key = "b_" .. i
-            cards[key] = { t = name, f = { "One of the lords of the place. It fell before them." }, kind = "boss" }
+            -- (1.3 polish) no filler: its look when known; the fight's own facts
+            -- are hung once the log is read (Tale.HangBossCards)
+            cards[key] = { t = name, f = { Tale.BossLook(name) }, kind = "boss", boss = name }
             words[#words + 1] = { word = name, key = key }
         end
     end
@@ -245,7 +309,7 @@ end
 -- (scene.talk, NarratorCards.lua): a card of the exchange's own lines,
 -- opened from the quote or the narrator's words for it. Linked before
 -- the names, so a name inside a quote stays part of the quote.
-Tale.TALK_TITLE = { chant = "What was said", quote = "What was said", words = "The words between them" }
+Tale.TALK_TITLE = { chant = "What was said", quote = "What was said", words = "The words between them", stage = "What was said" }
 function Tale.TalkCards(scenes, cards, party)
     local ink = {}
     for _, p in ipairs(party or {}) do ink[p.first] = p.colored and Tale.ClassInk(p.class) or nil end
@@ -263,7 +327,7 @@ function Tale.TalkCards(scenes, cards, party)
             for _, l in ipairs(beat.lines or {}) do
                 beat.say[#beat.say + 1] = (l.who and (Inked(l.who) .. ": ") or "") .. l.text
             end
-            beat.key = "b_" .. si
+            beat.key = "s_" .. si
             cards[beat.key] = { t = Tale.TALK_TITLE[beat.kind] or Tale.TALK_TITLE.quote, all = all, kind = "talk" }
         end
         for k, tk in ipairs(type(sc.talk) == "table" and sc.talk or {}) do
@@ -284,16 +348,49 @@ function Tale.TalkCards(scenes, cards, party)
     end
 end
 
+-- A level line of the chronicler's page and its card: the card hangs on the
+-- line's own key ("l_<scene>_<line>", Tale.LinkScenes), never on the words of
+-- a sentence, so a reworded sentence cannot lose it. A line left without its
+-- card is counted and said (Tale.levelCardsSeen, the debug log), never quiet.
+function Tale.HangLevelCards(st, scenes, cards, ev)
+    local seen = { hung = 0, dropped = 0 }
+    local enc
+    local run = ns.StoryRun and ns.StoryRun(st) or nil
+    for _, sc in ipairs(scenes or {}) do
+        for _, b in ipairs(sc.v2 and sc.levels or {}) do
+            local c = b.key and cards[b.key]
+            if c and c.kind == "level" then
+                enc = enc or (Tale.Encounters and Tale.Encounters(ev or {}) or {})
+                local title, lines = Tale.LevelCard(st, run, ev, enc, b)
+                if title then
+                    c.t, c.f = title, lines
+                    seen.hung = seen.hung + 1
+                else
+                    c.f = {}
+                    seen.dropped = seen.dropped + 1
+                end
+            else
+                seen.dropped = seen.dropped + 1
+            end
+        end
+    end
+    Tale.levelCardsSeen = seen
+    if seen.dropped > 0 and ns.Debug then
+        ns.Debug("ui", "tale level cards: " .. seen.dropped .. " level line(s) without a card, " .. seen.hung .. " with one")
+    end
+    return seen
+end
+
 -- Links the first time each card's word stands in each scene, and gives
 -- a scene its pins: the lords, finds and level-ups it names (two at most)
-function Tale.LinkScenes(scenes, cards, words)
+function Tale.LinkScenes(scenes, cards, words, places)
     local MARK = { boss = "crown", item = "loot", person = "people" }
     for si, sc in ipairs(scenes) do
         local text = sc.text or ""
         local pins = {}
         for _, w in ipairs(words) do
             local before = text
-            text = LinkFirst(text, w.word, w.key, w.hex)
+            text = LinkFirst(text, w.word, w.key, w.hex, places)
             local c = cards[w.key]
             -- (a pin with no title is no pin: never an empty slip on the map)
             if text ~= before and c.kind ~= "person" and #pins < 2 and Trim(ns.StripColors(c.t or "")) ~= "" then
@@ -307,13 +404,14 @@ function Tale.LinkScenes(scenes, cards, words)
             local key = "l_" .. si .. "_" .. li
             local who = First(b.who)
             cards[key] = { t = who .. " grew stronger", f = { ns.StripColors(b.words or "") }, kind = "level" }
+
             b.key = key
             local had = grewPin[who]
             if had then
                 had.n = had.n + 1
                 had.b = had.n == 2 and "twice in this part" or (Count(had.n) .. " times in this part")
             elseif #pins < 2 then
-                grewPin[who] = { t = who .. " grew stronger", b = "in the middle of it", mark = "up", key = key, n = 1 }
+                grewPin[who] = { t = who .. " grew stronger", b = "during this part", mark = "up", key = key, n = 1 }
                 table.insert(pins, 1, grewPin[who])
             end
         end
@@ -385,6 +483,63 @@ end
 -- recording is not kept. The last reading is remembered while the run's
 -- log has not grown.
 local evOf = { run = nil, n = -1, list = nil }
+-- (12 Dec) how many went in at the door, as Page 1's opening counts them:
+-- one who came in only in a friend's place is not one of them
+function Tale.WentIn(st, party, ev)
+    local NT = ns.narratorTale
+    -- (an old save may hold a friend twice, "Brin" beside "Brin
+    -- Hollowell": a bare first name that is a fuller name's is one person)
+    party = Tale.FoldParty(party)
+    if type(ev) ~= "table" or not (NT and NT.LateJoiners) then return #party end
+    local names, byFirst, count = {}, {}, {}
+    for _, p in ipairs(party) do
+        names[#names + 1] = p.name
+        count[p.first] = (count[p.first] or 0) + 1
+        byFirst[p.first] = p.name
+    end
+    local function Full(n)
+        n = ns.StripRealm(tostring(n or ""))
+        for _, p in ipairs(party) do if ns.StripRealm(p.name) == n then return p.name end end
+        local f = First(n)
+        return count[f] == 1 and byFirst[f] or n
+    end
+    local run = ns.StoryRun and ns.StoryRun(st)
+    local ok, late = pcall(NT.LateJoiners, ev, Full, names, run and run.char or nil)
+    return #party - (ok and tonumber(late) or 0)
+end
+-- (385, the author 13 Dec) A step in growing counts on the two pages only
+-- from when its person was in the group with the reader: a friend's step
+-- before the line that says they joined, or before the reader joined
+-- them, is nobody's step of this run (the reader's own always is). The
+-- same list comes back when nothing is left out, which is every run whose
+-- level lines were written with the friend already beside you.
+function Tale.StepsWithYou(list, char)
+    local First = Tale.First
+    local owner = First(char or "")
+    local joinT, seen = {}, {}
+    for _, e in ipairs(list) do
+        if e.kind == "party" and e.who then
+            local f = First(e.who)
+            if not seen[f] then
+                seen[f] = true
+                if e.joined and not e.rejoin and tonumber(e.t) then joinT[f] = tonumber(e.t) end
+            end
+        end
+    end
+    if next(joinT) == nil then return list end
+    local mine = owner ~= "" and joinT[owner] or nil
+    local out, cut = {}, false
+    for _, e in ipairs(list) do
+        local drop = false
+        if e.kind == "level" and e.who and tonumber(e.t) then
+            local f, t = First(e.who), tonumber(e.t)
+            if f ~= owner and ((joinT[f] and t < joinT[f]) or (mine and t < mine)) then drop = true end
+        end
+        if drop then cut = true else out[#out + 1] = e end
+    end
+    return cut and out or list
+end
+
 function Tale.Events(st)
     local run = type(st) == "table" and ns.StoryRun and ns.StoryRun(st) or nil
     local R = ns.narrator
@@ -392,7 +547,12 @@ function Tale.Events(st)
     local n = #(type(run.fullTimeline) == "table" and run.fullTimeline or {})
     if evOf.run == run and evOf.n == n then return evOf.list end
     local ok, list = pcall(R.Events, run)
-    evOf.run, evOf.n, evOf.list = run, n, ok and type(list) == "table" and list or nil
+    list = ok and type(list) == "table" and list or nil
+    if list then
+        local ok2, kept = pcall(Tale.StepsWithYou, list, st.char)
+        if ok2 and kept then list = kept end
+    end
+    evOf.run, evOf.n, evOf.list = run, n, list
     return evOf.list
 end
 
@@ -460,7 +620,7 @@ function ns.BuildTale(st)
         local words
         cards, words = Tale.Cards(st, party, spoils, rest)
         Tale.TalkCards(scenes, cards, party)
-        Tale.LinkScenes(scenes, cards, words)
+        Tale.LinkScenes(scenes, cards, words, { Tale.Place(st.zone, st.instanceName), Trim(st.instanceName or ""), Trim(st.zone or "") })
     end
     if not tier then tier, head, lower = Tale.Page2(st, spoils, scenes, party) end
     local info = ns.GetBookInfo and ns.GetBookInfo(st) or {}
@@ -477,6 +637,7 @@ function ns.BuildTale(st)
     local fights = Tale.FightFacts(st, ev, party)
     Tale.CompanyFacts(party, ev)
     Tale.LevelFacts(party, ev, st)
+    if cards and not show then Tale.HangBossCards(cards, fights, scenes) end
     for _, p in ipairs(party) do
         local c = cards and cards["p_" .. p.first:lower():gsub("%W", "")]
         if c and type(p.facts) == "table" and #p.facts > 0 and type(c.f) == "table" and #c.f == 0 then
@@ -491,10 +652,24 @@ function ns.BuildTale(st)
     end
     -- (where each step in growing is told: an interlude, or a star only)
     if not show then
-        Tale.LevelTiers(st, scenes, ev)
+        Tale.LevelTiers(st, scenes, ev, st.voice == 2)
+        -- (1.3, 13 Dec) the chronicler's level-ups as blocks between paragraphs (TaleLevelBlocks.lua)
+        if Tale.LevelBlocks then
+            local okB, err = pcall(Tale.LevelBlocks, st, scenes, ev, cards)
+            if not okB and ns.Debug then ns.Debug("ui", "tale level blocks failed: " .. tostring(err)) end
+        end
+        for _, sc in ipairs(scenes) do
+            if sc.v2 and sc.text then sc.text = sc.text:gsub("\2%d+\3", " "):gsub("%s%s+", " ") end
+        end
         Tale.LevelingDay(st, scenes)
         -- (a set made whole on this run: its interlude; TaleSets.lua)
         if Tale.SetBeats then Tale.SetBeats(st, scenes) end
+    end
+    -- (pass 2c + 1.3, the chronicler's page) a level line's hover never repeats the
+    -- line it hangs on: a title and two or three plain facts (Tale.LevelCard)
+    if cards then
+        Tale.HangLevelCards(st, scenes, cards, ev)
+        if Tale.HangBlockCards then Tale.HangBlockCards(scenes, cards) end
     end
     Tale.Epithets(party, st, ev, spoils, scenes, not show and Tale.Voices(st) or nil)
     local note = not show and Tale.IsFieldNote(st, scenes, ev) or nil
@@ -524,7 +699,7 @@ function ns.BuildTale(st)
         party = party,
         scenes = scenes,
         from = from,
-        fact = (show and show.fact) or Tale.Fact(st, party),
+        fact = (show and show.fact) or Tale.Fact(st, party, Tale.WentIn(st, party, ev), Tale.LordStood(ev)),
         rows = Tale.ShowRows(Tale.Reckoning(st), show),
         spoils = spoils, moreSpoils = more, restSpoils = rest, moreText = Tale.More(more),
         kind = mode,
@@ -550,6 +725,8 @@ function ns.BuildTale(st)
         sameDay = note and Tale.SameDayNotes(st) or nil,
         roads = mode == "world" and Tale.Roads(st, ev, falls, party) or nil,
         showCompany = Tale.CompanyShown(mode, party),
+        -- (1.3) a book the chronicler wrote: Page 2's fight rows show falls as small skulls
+        voice = st.voice == 2 and 2 or nil,
     }
     return Tale.Shape(tale, st, ev)
 end

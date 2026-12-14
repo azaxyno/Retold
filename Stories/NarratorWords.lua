@@ -51,6 +51,18 @@ function W.Later(sec)
     return "much later"
 end
 
+-- (12 Dec) Hours spent, in the story's words, from two hours on: "two
+-- hours", "more than two hours", "close to three hours" (nil under two)
+function W.Hours(sec)
+    sec = tonumber(sec) or 0
+    if sec < 7200 then return nil end
+    local whole = math.floor(sec / 3600)
+    local rest = sec / 3600 - whole
+    if rest >= 0.75 then return "close to " .. W.Number(whole + 1) .. " hours" end
+    if rest >= 0.25 then return "more than " .. W.Number(whole) .. " hours" end
+    return W.Number(whole) .. " hours"
+end
+
 -- How often, in the story's words (the number stays data)
 function W.Often(n)
     n = tonumber(n) or 0
@@ -92,6 +104,7 @@ end
 -- "a Frostmane Novice", "an Elder Wendigo"
 function W.A(name)
     name = tostring(name or "")
+    if W.named and W.named[name] then return name end
     return (name:find("^[AEIOUaeiou]") and "an " or "a ") .. name
 end
 
@@ -103,8 +116,33 @@ function W.The(name)
     return "the " .. name
 end
 
+-- (1.3, 355) the lords a drawn line names, said right: a name that opens on
+-- "The" is "the" inside a sentence and "The" only where a sentence opens
+-- ("Bjork and the Abandoned", "After that, the Butcher", "The Butcher fell.")
+function W.LordCase(s, names)
+    s = tostring(s or "")
+    for _, n in ipairs(names or {}) do
+        local rest = tostring(n or ""):match("^[Tt]he (.+)$")
+        if rest then
+            local esc = rest:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+            s = s:gsub("The (" .. esc .. ")", "the %1")
+            s = s:gsub("^the (" .. esc .. ")", "The %1")
+            s = s:gsub("([%.!%?]\"?%s+)the (" .. esc .. ")", "%1The %2")
+            s = s:gsub("^(|c%x%x%x%x%x%x%x%x)the (" .. esc .. ")", "%1The %2")
+        end
+    end
+    return s
+end
+
 -- A place inside a sentence: "on to the Crossroads"
 function W.Place(name) return (tostring(name or ""):gsub("^The ", "the ")) end
+-- (1.2) a name that opens on "The", inside a sentence: "the " and the name without it
+function W.Article(name)
+    name = tostring(name or "")
+    local rest = name:match("^The (.+)$")
+    if rest then return "the ", rest end
+    return "", name
+end
 
 function W.Possessive(name)
     name = tostring(name or "")
@@ -117,6 +155,8 @@ local MAN_KEEP = { human = true, shaman = true, talisman = true, german = true, 
 local ODD = { wolf = "wolves", elf = "elves", thief = "thieves", man = "men", woman = "women", ooze = "oozes" }
 function W.Plural(name)
     name = tostring(name or "")
+    -- (12 Dec) a named foe of the run being read stays one (NarratorRead.lua)
+    if W.named and W.named[name] then return name end
     local head, tail = name:match("^(.-)(%s+of%s+.+)$")
     head, tail = head or name, tail or ""
     local before, last = head:match("^(.-)([%a']+)$")
@@ -274,6 +314,11 @@ T["open.roles"] = { "{tank} went in front and took the blows; {healer} kept them
 T["open.tank"] = { "{tank} went in front and took the blows.", "{tank} led the way." }
 T["open.healer"] = { "{healer} kept them standing.", "{healer} kept them alive." }
 T["open.joined"] = "{who} joined them on the way."
+T["kill.named"] = { "On the way they brought down {foe}.", "{foe} was brought down on the way." }
+T["kill.namedSolo"] = { "On the way {who} brought down {foe}.", "{foe} fell to {who} on the way." }
+T["swap.left"] = { "{who} left the party there.", "There {who} left the party." }
+T["swap.replaced"] = { "{who} left the party there, and {by} came in to take the place.", "There {who} left the party; {by} joined in the place left open." }
+T["swap.joined"] = { "{who} joined them on the way.", "On the way, {who} joined them." }
 T["open.left"] = "{who} left before the end."
 
 -- the fights between the scenes, in one sentence
@@ -292,12 +337,14 @@ T["stretch.solo"] = { "{who} fought on, mostly against {foes}.", "{fights} went 
 T["boss.killQuick"] = { "{foe} fell quickly.", "{foe} did not last long.", "{foe} was down almost before it began.", "It was over fast: {foe} fell." }
 T["boss.kill"] = { "{foe} fell.", "{foe} was slain.", "{foe} went down.", "Next to fall was {foe}.", "They brought down {foe}.", "{foe} did not get up again." }
 -- (1.0: a quiet one right after another, so two kills never read alike)
-T["boss.killAnother"] = { "Not long after, {foe} fell too.", "{foe} went the same way soon after.", "{foe} followed before long." }
-T["boss.killAsSaid"] = { "So they did, and {foe} fell.", "Before long {foe} lay dead." }
+T["boss.killAnother"] = { "Not long after, {foe} fell too.", "{foe} fell soon after.", "Before long {foe} was down as well." }
+T["boss.killAsSaid"] = { "Before long {foe} lay dead.", "Soon {foe} lay dead." }
 T["boss.killLong"] = { "{foe} fell after a long fight.", "It was a long fight, but {foe} fell.", "{foe} held out a long time, but fell in the end." }
 T["boss.killTries"] = { "{foe} fell on the {nth} attempt.", "On the {nth} attempt {foe} fell." }
 T["boss.fastest"] = { "None of the others fell faster.", "Nothing else in there went down so fast.", "It was the quickest of the great fights that day." }
 T["boss.slowest"] = { "It was the longest fight of the day.", "Nothing else in there held out so long." }
+T["boss.fastestLord"] = { "No other lord in there fell so fast.", "None of the other lords was over so quickly." }
+T["boss.slowestLord"] = { "No other lord in there held out so long.", "None of the other lords held out so long." }
 T["boss.fell"] = { "It cost them {who}.", "{who} did not see the end of it." }
 T["boss.engage"] = "They went at {foe}."
 T["boss.resetClose"] = "{foe} was nearly beaten when they had to fall back."
@@ -317,20 +364,30 @@ T["fall.onePlain"] = { "{who} died.", "{who} fell." }
 T["fall.first"] = "in the fight against {foes}, {who} went down"
 T["fall.firstPlain"] = "{who} went down"
 T["fall.then"] = ", then {who}"
-T["fall.heldOn"] = { "{who} held on a little longer.", "{who} lasted a little longer." }
+T["fall.thenMore"] = ", then {n} more"
+T["fall.thenRest"] = ", then the rest"
+T["fall.restFollowed"] = { "The rest followed one by one.", "The others went down after, one by one." }
+-- (1.2) a second fall of the whole party right after the first is told short
+T["fall.allAgain"] = { "Again they all went down, {who} first.", "Again none of them was left standing; {who} fell first." }
+T["fall.allAgainTo"] = { "Again they all went down to {foes}, {who} first.", "Again {foes} left none of them standing; {who} fell first." }
+T["fall.sameOrder"] = { "It went the same way again: {first} first, then {rest}.", "Again {first} went down first, then {rest}." }
+-- (1.2: someone who fell later in the same fight; "held on" belongs only to one who did not fall)
+T["fall.followedOne"] = { "One more went down a little after.", "Another fell soon after." }
+T["fall.followed"] = { "{who} went down a little after.", "{who} fell soon after." }
 T["fall.pet"] = "{whose} {family} {pet} fell too."
 T["fall.petPlain"] = "{whose} pet {pet} fell too."
 T["fall.later"] = "{later}, "
 -- 1.1.0: how the fight began and grew, as it was seen (never whose fault)
-T["fall.grew"] = { "More of them had come into the fight after it began.", "The fight had grown while they were still in it." }
-T["fall.grewFled"] = { "One of them had run off, and soon there were more.", "One of them had fled, and more came into the fight after." }
-T["fall.firstPet"] = { "They had turned first on {pet}, who fought at {whose} side.", "It had begun around {pet}, who fought at {whose} side." }
+-- (1.2: told before the falls, as what went wrong)
+T["fall.grew"] = { "More of them came into the fight after it began.", "The fight grew while they were still in it." }
+T["fall.grewFled"] = { "One of them ran off, and soon there were more.", "One of them fled, and more came into the fight after." }
+T["fall.firstPet"] = { "They turned first on {pet}, who fought at {whose} side.", "It began around {pet}, who fought at {whose} side." }
 T["fall.nobody"] = "Nobody was left standing."
 T["fall.alone"] = "{who} finished the fight alone."
 T["fall.finished"] = "{who} finished the fight."
 T["fall.longest"] = { "None of the fights on the way had lasted so long.", "It was the hardest fight on the way." }
-T["fall.onlyWipe"] = "It was the only wipe of the run."
-T["fall.nthWipe"] = "It was the {nth} wipe of the run."
+T["fall.onlyWipe"] = { "It was the only time all of them fell.", "Only once in the run did the whole party go down." }
+T["fall.nthWipe"] = { "It was the {nth} time all of them fell.", "For the {nth} time in the run the whole party went down." }
 T["fall.blame"] = "{n} of them took the blame for it."
 T["fall.bossClose"] = "It happened against {foe}, who was nearly beaten."
 T["fall.boss"] = "It happened against {foe}."
@@ -410,6 +467,8 @@ T["quote.stranger"] = { "A passer-by, {who}, called out:", "{who}, who was passi
 -- three times close together, and a line's own mood picks its verb
 T["verb.said"] = { "said", "said", "remarked", "spoke up" }
 T["verb.inCharacter"] = { "declared", "said", "proclaimed" }
+-- (1.3, the new first page: casual in-character talk is just said, never proclaimed)
+T["verb.inCharacter.calm"] = { "said", "said", "remarked" }
 T["verb.answered"] = { "answered", "replied", "said" }
 T["verb.comeback"] = { "shot back", "fired back", "came back with" }
 -- 1.0: banter (an old joke, a meme) told as play, never quoted
@@ -421,7 +480,7 @@ T["talk.banterLaugh"] = { "The party laughed.", "That got a laugh." }
 -- a chant, a cheer or a battle cry (1.1.0): lighter than "proclaimed"
 T["verb.cheer"] = { "cheered", "chanted", "sang out" }
 T["verb.joke"] = { "joked", "quipped" }
-T["verb.asked"] = { "asked", "wanted to know", "wondered" }
+T["verb.asked"] = { "asked", "wanted to know", "asked aloud" }
 T["verb.sorry"] = { "apologized" }
 T["verb.warn"] = { "warned" }
 T["verb.calm"] = { "waved it off", "was not worried" }
@@ -471,7 +530,7 @@ T["errand.gather"] = { "{giver} needed {item}, and {foes} supplied {it}.", "{S} 
     "{S} gathered {item} from {foes} for {giver}." }
 T["errand.gatherFor"] = { "{giver} needed {item}, and {S} brought {it}.", "{S} gathered {item} for {giver}." }
 -- (1.0: who asked comes first, so a stranger knows why: "Sten Stoutarm
--- had asked for wolf meat, and Elaini brought it back.")
+-- had asked for wolf meat, and Isolde brought it back.")
 T["errand.gatherTo"] = { "{to} had asked for {item}, and {S} brought {it} back.", "{to} was waiting for {item}, and {S} brought {it}." }
 T["errand.gatherFoes"] = { "{S} gathered {item} from {foes}.", "{foes} gave up {item} to {O}." }
 T["errand.gatherPlain"] = { "{S} gathered {item}.", "{S} had all the {item} {he} needed." }
@@ -485,6 +544,15 @@ T["errand.deed"] = "{S} {deed}."
 -- (9 Dec) an errand done that the party spoke of, where the book has no
 -- other words for it: only that it was done
 T["errand.done"] = { "The errand they had spoken of was done.", "What they had set out to do for that errand was done." }
+-- (1.3) on the open road, the errands past the three a book tells, as one
+-- sentence (two or more left over; batchPlace only when all of them were
+-- handed in in one land, {place}): no count, no game word
+T["errand.batch"] = {
+    "Besides the main trouble on the road, {they} cleared a handful of local tasks before moving on.",
+    "A pile of smaller errands along the road was seen to as {they} went." }
+T["errand.batchPlace"] = {
+    "Along the way, {they} also settled a string of smaller bounties and errands across {place}.",
+    "A pile of smaller errands along the road was seen to as {they} went." }
 T["errand.deliver"] = { "{giver} sent {O} to {to} with {item}.", "{S} carried {item} from {giver} to {to}." }
 T["errand.deliverPlain"] = { "{giver} sent {O} on to {to}.", "{S} brought word from {giver} to {to}." }
 T["errand.word"] = { "{S} went to see {to}.", "{S} had business with {to}." }
@@ -577,6 +645,9 @@ T["gather.strangers"] = { "None of them had travelled with {you} before.", "All 
 T["gather.strangersBut"] = { "Only {comp} was an old face; the rest were strangers.", "{comp} was the only one {you} knew. The rest were strangers." }
 T["chapter.gather"] = { "The Gathering", "A Party to Find", "Before {place}" }
 T["chapter.home"] = { "The Way Home", "Out Again", "After the Last Fight" }
+T["chapter.fire"] = { "By the Fire", "A Rest by the Fire", "The Fire" }
+T["fire.sat"] = { "They stopped, and {who} sat down by a fire.", "A fire was lit, and {who} sat by it a while." }
+T["fire.satAll"] = { "They stopped, and the party sat down by a fire.", "A fire was lit, and they all sat by it a while." }
 T["end.strangersGo"] = { "Then the strangers went their own ways, one after another.", "One by one, the strangers went their own ways." }
 T["end.stayed"] = { "{comp} and {you} stayed together.", "{comp} and {you} were the ones still together at the end.", "Only {comp} and {you} were left, as at the start." }
 T["end.hardWon"] = { "It had not come cheap, but they had seen it through.", "It had cost them, but they had seen it to the end." }
@@ -586,6 +657,8 @@ T["end.quiet"] = { "Behind them, {place} was quiet again.", "And {place} fell qu
 T["end.together"] = { "{comp} and {you} left {place} together.", "{comp} and {you} came up out of {place} side by side." }
 T["end.getUp"] = { "The road through {place} was not finished yet.", "But the road through {place} was only paused, not over." }
 T["end.brief"] = { "This was a short one in {place}.", "They did not stay long in {place}.", "It was a brief visit to {place}." }
+-- (1.3) the same for one traveller: no "they" of a party
+T["end.briefSolo"] = { "This was a short one in {place}.", "The stay in {place} was a short one.", "It was a brief visit to {place}." }
 T["end.little"] = { "Too little happened for a longer tale.", "Not much more happened that day.", "And that was all, this time." }
 
 -- =========================================================
@@ -685,7 +758,7 @@ T["beat.trait.lazy"] = { "{he} never hurried for anything", "it was just like {h
 T["beat.trait"] = "it was just like {him}"
 -- 1.0: a companion introduced by what the player wrote they are like
 -- (any language the lexicon knows: "yozma" reads as "leader"), told in
--- the book's own words: "Mushram, always the first to lead the way,"
+-- the book's own words: "Bramwell, always the first to lead the way,"
 T["appos.trait.wild"] = { "never one to stop and think", "as wild as ever" }
 T["appos.trait.joker"] = { "never short of a joke", "always ready with a jest" }
 T["appos.trait.caring"] = { "always looking after the others", "the one who kept an eye on everyone" }
@@ -763,7 +836,7 @@ T["back.alone"] = { "It nearly ended them all: only {who} was still standing.", 
 T["back.saved"] = { "{by} pulled {who} back from the brink.", "{who} was all but lost when {by} pulled {him} back." }
 T["back.bosses"] = { "{n} of its great foes fell.", "{n} great foes fell before them." }
 T["back.boss"] = "{foe} fell."
-T["back.wipes"] = { "They wiped {times}, and talked about why.", "They wiped {times}." }
+T["back.wipes"] = { "All of them fell {times}, and talked about why.", "The whole party went down {times}." }
 T["back.noDeaths"] = "Nobody died."
 -- (the one who said it is always named, and only a line with its setup
 -- goes on a back cover: back.gemFight and the others above)
@@ -773,7 +846,7 @@ T["back.teaser"] = { "\"{words}\" {who} said.", "\"{words}\" said {who}." }
 T["back.levels"] = { "{who} came home stronger than {she} set out.", "{who} came back stronger than {she} left." }
 T["chapter.first"] = { "Into {place}", "The Way In" }
 T["chapter.boss"] = "{foe}"
-T["chapter.wipe"] = { "The Wipe", "Where It Went Wrong" }
+T["chapter.wipe"] = { "When All Fell", "Where It Went Wrong" }
 T["chapter.fall"] = "{who} Falls"
 T["chapter.end"] = { "The Way Out", "The Last of It" }
 -- 1.0: the open world has no way out
@@ -784,7 +857,7 @@ T["chapter.onWorld"] = { "Further On", "The Road Goes On", "Onward" }
 T["chapter.place"] = "{place}"
 T["chapter.talk"] = { "What Was Said", "Talk in {place}" }
 -- 1.0 (A26): who someone is, in a few words, at their first moment in
--- the book ("Oshan Wildwalker, a tauren shaman, laughed."). A known
+-- the book ("Brenna Thistlemoor, a tauren shaman, laughed."). A known
 -- companion is introduced from the Companions book (what you are to
 -- each other, their title), a first meeting by how they look. Someone
 -- the tale never shows at a sentence's start gets one line of their own
@@ -801,3 +874,26 @@ T["intro.cast"] = "They were {list}."
 T["pov.firstfall"] = { "From the ground, {name} could only watch the others fight on.", "{name} lay where {he} fell and watched the others finish it." }
 T["pov.mana"] = { "{name} had nothing left to give, and needed a moment.", "{name} was spent, and needed a breath." }
 T["label"] = "Told by the built-in writer, from what happened and what was said."
+
+-- =========================================================
+-- (1.3) The chronicler's own wordings of a 1.2.0 key, said only with the
+-- chronicler on (pen.voice == 2, NarratorFalls.lua F.Wordings); the
+-- 1.2.0 entries above stay as they are for every book with it off.
+-- "went down" is retired with it on (a lord's fall and a friend's read
+-- alike); a key whose every wording used it has its own here.
+-- =========================================================
+W.lines2 = {}
+W.lines2["fall.first"] = { "in the fight against {foes}, {who} fell first", "in the fight against {foes}, {who} was the first to drop" }
+W.lines2["fall.firstPlain"] = { "{who} fell first", "{who} was the first to drop" }
+W.lines2["fall.one"] = { "{who} fell in the fight with {foes}.", "In the fight with {foes}, {who} fell." }
+-- (the author, 13 Dec: "None of the others fell faster." read like a friend falling)
+-- (pass 2e) the quickest "of the day" only where no logged fight, road fights included, was quicker
+W.lines2["boss.fastest"] = { "Nothing else that day was over so fast.", "No fight that day ended sooner." }
+W.lines2["boss.fastestLord"] = { "No other lord in there fell so fast.", "None of the other lords was over so quickly." }
+W.lines2["mark.boss"] = { "{foe} fell.", "{foe} was beaten." }
+-- (a new place can open a scene of Page 1: never a wording that leans on the sentence before)
+W.lines2["act.place"] = { "{place} came next.", "From there the way led into {place}.", "Next on the way was {place}." }
+-- (1.3, pass 2b) the cause someone saw, told as the fact first, so it can
+-- follow the moment it explains (NarratorStitch.lua)
+W.lines2["say.cause"] = { "{thing} had pulled in far more foes than they could handle, as {S} saw it begin.",
+    "{thing} had brought too many foes down on them at once, by {S}'s telling." }

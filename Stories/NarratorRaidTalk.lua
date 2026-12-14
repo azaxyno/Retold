@@ -40,6 +40,28 @@ RT.ACT_CAP = 40         -- lines of one act that are weighed (four acts: the rai
 RT.SCORE = { near = 40, lord = 15, answered = 8 }
 
 local function Num(v, d) v = tonumber(v) return v or d end
+-- (12 Dec) a call to go back in ("we go again", "replacements are in"):
+-- only told after a try was lost, never before the first wipe of the night
+RT.RETRY = { "again", "replacement", "one more", "run it back", "reset", "next pull" }
+function RT.Retry(text)
+    local low = " " .. tostring(text or ""):lower():gsub("[^%a ]", " ") .. " "
+    for _, w in ipairs(RT.RETRY) do if low:find(w, 1, true) then return true end end
+    return false
+end
+-- whether a try had been lost before t (the night's own marks, else the
+-- lords that turned them back, from their first meeting)
+function RT.LostBefore(raid, plan, t)
+    t = Num(t, 0)
+    local marks = type(raid) == "table" and type(raid.marks) == "table" and raid.marks or nil
+    if marks and #marks > 0 then
+        for _, m in ipairs(marks) do if m.kind == "wipe" and Num(m.t, 0) < t then return true end end
+        return false
+    end
+    for _, b in ipairs(type(plan) == "table" and plan.visited or {}) do
+        if (b.wipes or 0) > 0 and Num(b.t, 0) < t then return true end
+    end
+    return false
+end
 local function Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 local function First(n) return tostring(n or ""):match("^(%S+)") or "" end
 
@@ -199,6 +221,47 @@ function RT.Pick(raid, plan, acts)
     acts = acts or (type(plan) == "table" and plan.acts) or {}
     local talk = type(raid) == "table" and type(raid.talk) == "table" and raid.talk or {}
     if #talk == 0 or #acts == 0 then return out end
+    -- (12 Dec) acts with no times of their own (lords kept without firstT)
+    -- give no window to bind a line to, and every line would land on the
+    -- last act: the entrance greetings after the last lord. Their windows
+    -- are then read from the night's own kills (the k-th act ends with the
+    -- kill of its last lord); with no kill in the log, only the first act
+    -- takes a line.
+    local spans
+    if #acts > 1 then
+        local spread = false
+        for k = 2, #acts do if Num(acts[k].from, 0) > Num(acts[1].from, 0) then spread = true break end end
+        if not spread then
+            local kills = {}
+            for _, m in ipairs(type(raid.marks) == "table" and raid.marks or {}) do
+                if m.kind == "kill" then kills[#kills + 1] = Num(m.t, 0) end
+            end
+            table.sort(kills)
+            spans = {}
+            local n, from = 0, -math.huge
+            for k, a in ipairs(acts) do
+                local killed = 0
+                for _, b in ipairs(a.bosses or {}) do if type(b) ~= "table" or b.killed ~= false then killed = killed + 1 end end
+                n = n + killed
+                local to = (#kills > 0 and kills[math.min(n, #kills)] or -math.huge) + (k < #acts and 120 or math.huge)
+                if #kills == 0 then to = (k == 1) and math.huge or -math.huge end
+                spans[a] = { from = from, to = to }
+                from = math.max(from, to)
+            end
+        end
+    end
+    local function Within(t)
+        if not spans then
+            local at = acts[1]
+            for _, a in ipairs(acts) do if t >= Num(a.from, 0) then at = a end end
+            return at
+        end
+        for _, a in ipairs(acts) do
+            local sp = spans[a]
+            if sp and t > sp.from and t <= sp.to then return a end
+        end
+        return nil
+    end
     local S, M = ns.narratorSpeech, ns.narratorMoments
     local by, firsts = Circle(raid)
     -- every line by where it was said (cheap); whether it is fit to
@@ -214,11 +277,12 @@ function RT.Pick(raid, plan, acts)
     local perAct, order = {}, {}
     for i, u in ipairs(talk) do
         if type(u) == "table" and u.who and by[u.who] and type(u.text) == "string" then
-            local act = acts[1]
             local t = Num(u.t, 0)
-            for _, a in ipairs(acts) do if t >= Num(a.from, 0) then act = a end end
-            if not perAct[act] then perAct[act] = {} order[#order + 1] = act end
-            table.insert(perAct[act], { i = i, u = u, t = t, kind = "chat", party = true, channel = u.channel })
+            local act = Within(t)
+            if act then
+                if not perAct[act] then perAct[act] = {} order[#order + 1] = act end
+                table.insert(perAct[act], { i = i, u = u, t = t, kind = "chat", party = true, channel = u.channel })
+            end
         end
     end
     local kept = {}
@@ -249,11 +313,7 @@ function RT.Pick(raid, plan, acts)
         local quote = RT.Quote(text, u.cap)
         if quote and select(2, quote:gsub("%a+", "")) >= RT.WORDS_MIN then return quote end
     end
-    local function ActAt(t)
-        local at = acts[1]
-        for _, a in ipairs(acts) do if t >= Num(a.from, 0) then at = a end end
-        return at
-    end
+    local ActAt = Within
     -- the best of each act: among the lines of one standing (the same
     -- score), one said in character first; a line told is not told twice
     local used, left = {}, #acts

@@ -89,7 +89,10 @@ function ns.SetTooltip(itemId)
             elseif text:match(plain) then out.hidden = out.hidden + 1
             elseif not out.total then
                 local have, all = text:match("%((%d+)/(%d+)%)%s*$")
-                if all then out.worn, out.total = tonumber(have), tonumber(all) end
+                if all then
+                    out.worn, out.total = tonumber(have), tonumber(all)
+                    out.name = text:match("^(.-)%s*%(%d+/%d+%)%s*$")
+                end
             end
         end
     end
@@ -279,6 +282,65 @@ local function Highlight(run)
     return out
 end
 
+-- ---- items that look like set pieces but carry no set id (1.1.1, proof only) ----
+-- Nothing is decided from this: it only says, in the quiet report and the
+-- debug log, whether the game has sets whose pieces lack an id. Item ids
+-- and the tooltip's own header only; never saved by this file.
+local IDLESS_MAX = 8
+local idless = {}    -- run id -> { "item=.. header=.. have=.. of=..", ... }
+
+local function Idless(run)
+    local list, seenId = {}, {}
+    local function Look(itemId, where)
+        itemId = tonumber(itemId)
+        if not itemId or seenId[itemId] or #list >= IDLESS_MAX then return end
+        seenId[itemId] = true
+        if ns.ItemSetOf(itemId) then return end
+        if not Fields(itemId) then return end   -- not known yet: no word either way
+        local tip = ns.SetTooltip(itemId)
+        if tip and tip.total then
+            list[#list + 1] = string.format("item=%d from=%s header=%s have=%s of=%s steps=%d", itemId, where,
+                tostring(tip.name or "?"), tostring(tip.worn or "?"), tostring(tip.total), #tip.steps)
+        end
+    end
+    local inner = Inner(run)
+    for _, e in ipairs(type(run.keyLoot) == "table" and run.keyLoot or {}) do
+        if type(e) == "table" and e.id and type(e.looter) == "string" and (IsMe(run, e.looter) or inner[e.looter]) then
+            Look(e.id, "drop")
+        end
+    end
+    if GetInventoryItemID then
+        for slot = 1, SLOTS do
+            local ok, id = pcall(GetInventoryItemID, "player", slot)
+            if ok then Look(ns.SafeNum(id), "worn") end
+        end
+    end
+    return list
+end
+
+-- the id-less set-like items met on this night (for the quiet report)
+function ns.RaidIdlessSeen(run)
+    return type(run) == "table" and idless[run.id or run] or {}
+end
+
+-- ---- items not in the client's cache yet ---------------------------------
+-- GetItemInfo may know nothing of a piece found tonight until the client has
+-- loaded it; the scan is asked again a little later (two more times at most).
+local RETRY_AFTER = { 2, 6 }
+
+local function Uncached(run)
+    local n, inner = 0, Inner(run)
+    for _, e in ipairs(type(run.keyLoot) == "table" and run.keyLoot or {}) do
+        if type(e) == "table" and e.id and type(e.looter) == "string" and (IsMe(run, e.looter) or inner[e.looter])
+            and not Fields(e.link or e.id) and not Fields(e.id) then
+            n = n + 1
+            local req = C_Item and C_Item.RequestLoadItemDataByID
+            if req then pcall(req, e.id) end
+        end
+    end
+    return n
+end
+
 local seenBy = {}    -- run id -> the sets met tonight, for the quiet report (never saved by this file)
 
 -- the sets the recorder's finds of this night belong to: { setID, setName, count, total, itemId }
@@ -298,6 +360,11 @@ function ns.RaidScanSets(run)
         return false
     end
     seenBy[run.id or run] = seen
+    local okI, found = pcall(Idless, run)
+    if okI then
+        idless[run.id or run] = found
+        for _, line in ipairs(found) do ns.Debug("info", "set-like item with no set id: " .. line) end
+    end
     if #milestones > 0 then run.setMilestones = milestones
     elseif type(run.setMilestones) ~= "table" then run.setMilestones = {} end
     local okH, list = pcall(Highlight, run)
@@ -306,5 +373,19 @@ function ns.RaidScanSets(run)
     return true
 end
 
-ns.OnRun("ending", function(run) ns.RaidScanSets(run) end)
+function ns.RaidScanSetsLater(run, step)
+    step = step or 1
+    if not (type(run) == "table" and RETRY_AFTER[step] and C_Timer and C_Timer.After) then return end
+    local okU, n = pcall(Uncached, run)
+    if not (okU and n > 0) then return end
+    C_Timer.After(RETRY_AFTER[step] - (RETRY_AFTER[step - 1] or 0), function()
+        ns.RaidScanSets(run)
+        ns.RaidScanSetsLater(run, step + 1)
+    end)
+end
+
+ns.OnRun("ending", function(run)
+    ns.RaidScanSets(run)
+    ns.RaidScanSetsLater(run, 1)
+end)
 ns.OnRun("ended", function(run) if type(run) == "table" then seenBy[run.id or run] = nil end end)

@@ -11,6 +11,8 @@ local UI = ns.UI
 local bindOwner = CreateFrame("Frame", "RetoldBindManagerFrame", UIParent)
 
 function UI.UpdateOverrideBindings()
+    -- (the Ctrl watcher is no protected frame: it follows the setting at once)
+    if UI.SyncCtrlWatcher then UI.SyncCtrlWatcher() end
     if InCombatLockdown and InCombatLockdown() then
         UI.bindingsPending = true
         return
@@ -267,6 +269,34 @@ end)
 -- Recording look (0.6.6): a red glow pulses around the logo while a
 -- run records; paused dims the logo and shows a pause badge; idle is the
 -- plain logo on the gold button.
+-- 1.1.1: the buttons' recording looks (the glow, the seal) are kept by
+-- small clocks that run only while a run is live: with no run each one
+-- draws the idle look once and sleeps; a run that starts, goes on or comes
+-- back wakes them all. fn(run, elapsed) draws; run is nil for the idle look.
+UI.recTickers = {}
+function UI.RecTicker(parent, fn)
+    local t = CreateFrame("Frame", nil, parent)
+    t:SetScript("OnUpdate", function(self, elapsed)
+        local run = ns.GetActiveAdventure()
+        fn(run, elapsed or 0)
+        if not run then self:Hide() end
+    end)
+    UI.recTickers[#UI.recTickers + 1] = t
+    return t
+end
+function UI.WakeRecTickers()
+    for _, t in ipairs(UI.recTickers) do t:Show() end
+end
+function UI.RecTickersOn()
+    local n = 0
+    for _, t in ipairs(UI.recTickers) do if t:IsShown() then n = n + 1 end end
+    return n
+end
+ns.OnRun("started", UI.WakeRecTickers)
+ns.OnRun("resumed", UI.WakeRecTickers)
+ns.OnRun("restore", function(_, goesOn) if goesOn then UI.WakeRecTickers() end end)
+ns.Listen("runChanged", UI.WakeRecTickers)
+
 do
     local logo = miniBtn:CreateTexture(nil, "ARTWORK")
     logo:SetPoint("TOPLEFT", 3, -3)
@@ -330,8 +360,7 @@ do
     miniBtn:HookScript("OnShow", function() if state == "rec" then glowF:Show() end end)
     miniBtn:HookScript("OnHide", function() glowF:Hide() end)
 
-    miniBtn:HookScript("OnUpdate", function()
-        local run = ns.GetActiveAdventure()
+    UI.RecTicker(miniBtn, function(run)
         local want = run and (run.paused and "paused" or "rec") or nil
         if want ~= state then Apply(want) end
         if state == "rec" then
@@ -352,14 +381,9 @@ do
         local run = ns.GetActiveAdventure()
         if run and run.paused then
             GameTooltip:AddLine("|cffffb74dRecording paused:|r " .. (run.title or "Adventure"), 1, 1, 1)
-            GameTooltip:AddLine("/retold resume to continue", 0.7, 0.7, 0.7)
         elseif run then
             GameTooltip:AddLine("|cffff5252Recording:|r " .. (run.title or "Adventure"), 1, 1, 1)
-            GameTooltip:AddLine("/retold pause to pause", 0.7, 0.7, 0.7)
-        else
-            GameTooltip:AddLine("Not recording an adventure", 0.7, 0.7, 0.7)
         end
-        GameTooltip:AddLine("Left-click: open   Right-click: recording menu", 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
     miniBtn:HookScript("OnLeave", function()
@@ -441,21 +465,19 @@ do
             local run = ns.GetActiveAdventure and ns.GetActiveAdventure()
             local state = run and (run.paused and "|cffffb74dRecording paused|r" or "|cffff5252Recording|r") or nil
             if state then
-                UI.Tooltip(self, "|cffffd100Retold|r", state, "Click: open. Right-click: menu.", "Drag: move around the minimap.")
+                UI.Tooltip(self, "|cffffd100Retold|r", state)
             else
-                UI.Tooltip(self, "|cffffd100Retold|r", "Click: open. Right-click: menu.", "Drag: move around the minimap.")
+                UI.Tooltip(self, "|cffffd100Retold|r")
             end
         end)
         mm:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
         -- the recording dot, as on the floating button
         local acc = 0
-        local ticker = CreateFrame("Frame", nil, mm)
-        ticker:SetScript("OnUpdate", function(_, elapsed)
+        UI.RecTicker(mm, function(run, elapsed)
             acc = acc + elapsed
-            if acc < 0.05 then return end
+            if run and acc < 0.05 then return end
             acc = 0
-            local run = ns.GetActiveAdventure()
             if run and run.paused then
                 dot:SetVertexColor(1, 0.72, 0.30, 1)
                 dot:SetAlpha(1)
@@ -530,12 +552,10 @@ do
             dot:Hide()
             dbIconBtn.rpcSeal = dot
             local acc = 0
-            local ticker = CreateFrame("Frame", nil, dbIconBtn)
-            ticker:SetScript("OnUpdate", function(_, elapsed)
+            UI.RecTicker(dbIconBtn, function(run, elapsed)
                 acc = acc + elapsed
-                if acc < 0.05 then return end
+                if run and acc < 0.05 then return end
                 acc = 0
-                local run = ns.GetActiveAdventure()
                 if run and run.paused then
                     dot:SetVertexColor(1, 0.72, 0.30, 1) dot:SetAlpha(1) dot:Show()
                 elseif run then

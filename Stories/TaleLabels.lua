@@ -100,6 +100,9 @@ end
 -- Returns { { foe, name, killed, dur, failed, pct, falls, fallen, t, i,
 -- outcome, longest, quickest, loot, quote } } in the order they were met,
 -- and a lookup by foe; nil when the recording is not kept.
+-- (pass 2c) each fight's span by the one definition (ns.narrator.KillDur), for
+-- the Hardest Fight row: kept beside the fight, not in it
+Tale.SPAN = setmetatable({}, { __mode = "k" })
 function Tale.FightFacts(st, ev, party)
     local R = ns.narrator
     local bosses = ev and R and R.Bosses and R.Bosses(ev) or nil
@@ -111,6 +114,7 @@ function Tale.FightFacts(st, ev, party)
         if b.killed or (b.pulls or 0) > 0 or (b.failed or 0) > 0 then
             local f = { foe = b.foe, name = BossName(b.foe), killed = b.killed and true or false, dur = tonumber(b.dur),
                 failed = b.failed or 0, pct = b.pct, falls = 0, fallen = {}, i = b.last, t = ev[b.last] and ev[b.last].t }
+            Tale.SPAN[f] = tonumber(b.span)
             for i = b.first, b.last do
                 local e = ev[i]
                 if e and e.kind == "death" and e.who and (open or ours[First(e.who)]) then
@@ -373,7 +377,8 @@ function Tale.CompanyFacts(party, ev)
             if q and (not best[f] or #q > #best[f]) then best[f] = q end
         elseif e.kind == "death" and f then
             fellTo[f] = fellTo[f] or {}
-            local foe = e.foe and e.foe ~= "" and BossName(e.foe) or "the fight"
+            -- (13 Dec, R5: a fall whose foe the log never named is counted, never worded as a foe)
+            local foe = e.foe and e.foe ~= "" and BossName(e.foe) or "\1"
             fellTo[f][foe] = (fellTo[f][foe] or 0) + 1
             fellTo[f].n = (fellTo[f].n or 0) + 1
             fellTo[f].order = fellTo[f].order or {}
@@ -403,9 +408,16 @@ function Tale.CompanyFacts(party, ev)
         local facts = {}
         local fl = fellTo[f]
         if fl and fl.n then
-            local bits = {}
-            for _, foe in ipairs(fl.order) do bits[#bits + 1] = Times(fl[foe]) .. " to " .. foe end
-            facts[#facts + 1] = "Fell " .. Times(fl.n) .. (#fl.order > 1 and (": " .. List(bits)) or (" to " .. fl.order[1]))
+            local bits, more = {}, fl["\1"]
+            for _, foe in ipairs(fl.order) do
+                if foe ~= "\1" then bits[#bits + 1] = Times(fl[foe]) .. " to " .. foe end
+            end
+            if #bits == 0 then
+                facts[#facts + 1] = "Fell " .. Times(fl.n) .. "."
+            else
+                if more then bits[#bits + 1] = Times(more) .. " more" end
+                facts[#facts + 1] = "Fell " .. Times(fl.n) .. (#bits > 1 and (": " .. List(bits)) or (" to " .. fl.order[1]))
+            end
         end
         if raised[f] then facts[#facts + 1] = "Brought " .. Names(raised[f], 3) .. " back" end
         if p.said > 0 then
@@ -662,7 +674,7 @@ function Tale.LabelRibbon(ribbon, party, st, scenes, ev, fights)
                     .. (b.pct and (", with " .. b.pct .. "% of it left") or "")
                 lines[#lines + 1] = When(ev, b.i, st)
                 if f and f.killed then
-                    lines[#lines + 1] = f.failed > c and ("They went back in and beat it after " .. Plural(f.failed - c, "more wipe", "more wipes"))
+                    lines[#lines + 1] = f.failed > c and ("They went back in and beat it after " .. Plural(f.failed - c, "more fall", "more falls"))
                         or "They went back in and beat it on the next try"
                 elseif f then
                     lines[#lines + 1] = "It still stood when they left"

@@ -58,20 +58,28 @@ local enUS = {
         "The way narrowed for a time, and then opened again on something larger.",
         "What lay further in had been left alone for a long time.",
         "Nothing in {place} had been made with visitors in mind, and further in it showed.",
-        "Beyond that the place went on, and gave no sign of how far." } },
+        "Beyond that the place went on, and gave no sign of how far.",
+        "The walls here were older than the ones near the door.",
+        "Deeper in, {place} stopped pretending to be anything but hostile.",
+        "The further they went, the less the place looked lived in." } },
     ["last"] = { need = { "last" }, lines = {
         "By then the way back was a long one.",
         "They were a long way in by then.",
         "What was left of {place} lay ahead, and there was less of it than there had been.",
-        "Little of the place was still closed to them by then." } },
+        "Little of the place was still closed to them by then.",
+        "They had come a long way from the door.",
+        "The entrance was a memory by then.",
+        "Not much of {place} was left to be walked." } },
 
     -- ---- a lord, mapped or not ----
     ["lord.plain"] = { need = { "lord" }, lines = {
-        "Nobody had to be told which of the things in that place was {lord}.",
         "{Lord} was waiting where the way gave out.",
         "There was no going on while {lord} stood.",
         "{Lord} held that ground as though nothing had ever taken it.",
-        "The way on ran through {lord}, and there was no other." } },
+        "The way on ran through {lord}, and there was no other.",
+        "{Lord} stood waiting ahead.",
+        "Next in their path was {lord}.",
+        "The way forward led straight to {lord}." } },
     ["lord.look"] = { need = { "lord", "look" }, lines = {
         "{Lord} was {look}.",
         "They had known before they came what {lord} was: {look}.",

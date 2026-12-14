@@ -254,7 +254,7 @@ function ns.RaceIconText(race, sex, size)
     if not key then return "" end
     return AtlasText("raceicon-" .. key .. "-" .. ((tonumber(sex) == 3) and "female" or "male"), size or 13)
 end
--- A party line ("Aloria Sunwhisper, Morai") with each name's class crest
+-- A party line ("Maren Ashvale, Tavish") with each name's class crest
 -- before it, for the names the story's party list knows (part 7: no race
 -- picture, it looked like a small portrait)
 function ns.PartyWithIcons(st, party, size)
@@ -284,7 +284,7 @@ function ns.PartyWithIcons(st, party, size)
     return table.concat(out, ", ")
 end
 
--- 0.7.0: a name without its realm ("Morai-Realm" -> "Morai")
+-- 0.7.0: a name without its realm ("Tavish-Realm" -> "Tavish")
 function ns.ShortName(full)
     return (tostring(full or ""):gsub("%-[^%-]*$", ""))
 end

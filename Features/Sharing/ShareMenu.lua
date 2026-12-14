@@ -18,10 +18,10 @@ local MENUS = { "MENU_UNIT_PLAYER", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER", 
 local function Say(msg) print("|cffffd100Retold|r " .. msg) end
 
 -- The whisper name of the clicked player, or nil for yourself, an NPC or
--- a name the game keeps secret. 1.1.0: Forever's full name ("Morai
--- Galeclaw"); UnitName's second return is the surname there, not a realm.
+-- a name the game keeps secret. 1.1.0: Forever's full name ("Tavish
+-- Ironbrook"); UnitName's second return is the surname there, not a realm.
 -- A chat name with a second part keeps it as the link form
--- ("Morai-Galeclaw"); ns.ShareStoryWith tries each spelling in turn.
+-- ("Tavish-Ironbrook"); ns.ShareStoryWith tries each spelling in turn.
 function ns.ShareMenuTarget(ctx)
     if type(ctx) ~= "table" then return nil end
     local name

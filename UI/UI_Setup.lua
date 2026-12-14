@@ -75,7 +75,7 @@ local WORDS = {
     privacy = "Everything stays on your PC -- no internet access, never speaks in chat. Only your version number, a short note to your group when a run becomes a book, and stories you offer travel to other Retold players.",
     link = "[What is kept & Privacy]",
     closer = "This study grows with every mile you walk. Speak in the dark of a dungeon, laugh on a long road, and live the run -- the ink remembers, and the more you adventure, the more you will find waiting on your shelves and by the fire.",
-    -- (Mor 9 Dec, after the in-game look: the line must say plainly that
+    -- (the author 9 Dec, after the in-game look: the line must say plainly that
     -- it is there to be signed)
     signHead = "Sign Your Chronicle",
     sign = "Draw your name on the line below, or leave it blank to sign by name.",
@@ -207,7 +207,7 @@ S.privacy:SetText(Kt.Ink(WORDS.privacy))
 -- welcome ends there, still dormant
 S.privacyLink = Kt.Link(f, WORDS.link, "link", 13)
 S.privacyLink.tipTitle = "|cffffd100What is kept|r"
-S.privacyLink.tipText = "Opens Options > Privacy: everything Retold keeps, and the switch for each."
+S.privacyLink.tipText = "Opens Options > Privacy & About: everything Retold keeps, and the switch for each."
 S.privacyLink:SetScript("OnClick", function()
     S.Close(true)
     local Wf = UI.welcome
@@ -354,7 +354,7 @@ local function Layout()
     S.start:ClearAllPoints()
     S.start:SetPoint("TOP", 0, y)
     y = y - 32 - 6
-    -- (in the welcome the card has no Not now: Mor 9 Dec. Escape and the
+    -- (in the welcome the card has no Not now: the author 9 Dec. Escape and the
     -- earlier beats' Not now stay the real No.)
     if S.notNow:IsShown() then
         S.notNow:ClearAllPoints()

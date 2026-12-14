@@ -293,7 +293,7 @@ end)
 -- =========================================================
 ns.RegisterMessage("dungeon", { head = "A dungeon", exempt = true,
     dontAsk = { label = "Don't ask about dungeons", key = "instanceRecord", value = "OFF",
-        word = "dungeon questions", where = "Options > Notifications" } })
+        word = "dungeon questions", where = "Options > Recording" } })
 ns.RegisterMessage("welcomeBack", { head = "Cut short", exempt = true })
 ns.RegisterMessage("runNotice", { head = "Still writing", switch = "runNotes" })
 ns.RegisterMessage("finishRun", { head = "Still writing", switch = "finishAsk",

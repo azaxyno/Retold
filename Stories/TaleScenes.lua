@@ -110,10 +110,14 @@ local function Clean(line)
 end
 
 -- Level marks in a paragraph: { who, words } each, and the text without them
-local function Levels(para)
+-- (1.3, the chronicler's page) with `inline`, a step that has words leaves a
+-- token where it stood, "\2<n>\3" (n = its place in the scene's levels), so the
+-- page can tell it where it happened (Tale.InlineLevels, TaleBuild.lua)
+local function Levels(para, inline)
     local beats = {}
     local rest = para:gsub("%[level:%s*([^=%]]-)%s+(%d+)%s*=%s*([^%]]-)%s*%]", function(who, n, words)
         beats[#beats + 1] = { who = Trim(who), n = tonumber(n), words = Trim(words) }
+        if inline and beats[#beats].words ~= "" then return " \2" .. #beats .. "\3 " end
         return ""
     end)
     return beats, Trim(rest:gsub("%s%s+", " "))
@@ -203,7 +207,7 @@ end
 -- (10 Dec, the approved spread; open time only, the book stays as it is)
 -- ---------------------------------------------------------
 -- The first mention's ", a gnome warlock," is the full book's: Page 1 keeps
--- the name alone ("Solbrasa, a gnome warlock, told them" -> "Solbrasa told them")
+-- the name alone ("Corvin, a gnome warlock, told them" -> "Corvin told them")
 Tale.CLASS_WORDS = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }
 function Tale.StripAppositive(text)
     text = tostring(text or "")
@@ -215,7 +219,7 @@ function Tale.StripAppositive(text)
     end
     return text
 end
--- Page 1 calls the company by first name ("Solbrasa Gnomenator" -> "Solbrasa")
+-- Page 1 calls the company by first name ("Corvin Tinkerfoot" -> "Corvin")
 function Tale.FirstNames(text, party)
     text = tostring(text or "")
     for _, p in ipairs(party or {}) do
@@ -231,7 +235,7 @@ function Tale.FirstNames(text, party)
             out[#out + 1] = text:sub(at)
             text = table.concat(out)
         end
-        -- (a surname from the character's profile, inked with the name: "|cff..Solbrasa Gnomenator|r")
+        -- (a surname from the character's profile, inked with the name: "|cff..Corvin Tinkerfoot|r")
         if first ~= "" then
             local esc = first:gsub("(%W)", "%%%1")
             text = text:gsub("(" .. esc .. ")%s+[%u\195-\244][^%s|]*(|r)", "%1%2")
@@ -239,7 +243,7 @@ function Tale.FirstNames(text, party)
     end
     return text
 end
--- a short sentence that only quotes one word of shorthand ('Jagodzianka said "oom".')
+-- a short sentence that only quotes one word of shorthand ('Wrenna said "oom".')
 -- leaves Page 1 (books written before the writer's own stoplist)
 function Tale.DropShorthand(text)
     local Short = ns.narratorScenes and ns.narratorScenes.Shorthand
@@ -263,6 +267,42 @@ end
 -- shorthand left out, and every line for "+N lines"); the sentence that
 -- quoted it leaves the words, so the talk is told once.
 Tale.BEAT_LINES = 2
+-- (10 Dec) a line as the words and a card hold it, to tell one from the
+-- other: no colours, no case, no closing mark ("Jholy shit i didnt know.")
+local function SameLine(a, b)
+    local function N(x)
+        x = ns.StripColors(tostring(x or "")):lower():gsub("%.%.%.$", "")
+        return (x:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", ""))
+    end
+    a, b = N(a), N(b)
+    if a == "" or b == "" then return false end
+    if a == b then return true end
+    local short, long = a, b
+    if #short > #long then short, long = long, short end
+    return #short >= 8 and long:sub(1, #short) == short
+end
+-- does a sentence quote one of these lines
+local function QuotesOne(sen, lines)
+    for q in ns.StripColors(tostring(sen or "")):gmatch('"([^"]+)"') do
+        for _, l in ipairs(lines) do
+            if type(l) == "table" and SameLine(q, l.text) then return true end
+        end
+    end
+    return false
+end
+-- (10 Dec) a sentence that answers the one before it ("Bramwell answered:
+-- ...") is never left behind a sentence it did not answer
+local REPLY = { "answered", "replied", "shot back", "fired back", "came back with", "went on", "added" }
+local function Replies(sen)
+    local plain = ns.StripColors(tostring(sen or "")):lower()
+    for _, v in ipairs(REPLY) do
+        if plain:find("^%S+ " .. v .. "[:%s,]") then return true end
+    end
+    -- (12 Dec) the raid book's answers: "To which Garrick said, ...",
+    -- "Garrick had an answer ready: ..."
+    return plain:find("^to which ") ~= nil or plain:find("^%S+ had an answer ready") ~= nil
+end
+Tale.LiftQuotesOne, Tale.LiftReplies = QuotesOne, Replies
 function Tale.LiftTalk(sc)
     if type(sc) ~= "table" or type(sc.talk) ~= "table" then return end
     local Short = ns.narratorScenes and ns.narratorScenes.Shorthand
@@ -274,8 +314,6 @@ function Tale.LiftTalk(sc)
             for i, sen in ipairs(list) do if sen:find('"' .. tk.w, 1, true) then hit = i break end end
             if hit and Leans(list[hit + 1]) then hit = nil end
             if hit then
-                table.remove(list, hit)
-                local rest = Trim(table.concat(list, " "))
                 -- (the quoted line, then the one after it; a word of shorthand never shows)
                 local from = 1
                 for i, l in ipairs(lines) do
@@ -287,6 +325,16 @@ function Tale.LiftTalk(sc)
                     if #shown >= Tale.BEAT_LINES then break end
                     if type(l) == "table" and type(l.text) == "string" and not (Short and Short('"' .. l.text .. '"')) then shown[#shown + 1] = l end
                 end
+                -- (10 Dec) the sentences right after it that quote a line the
+                -- beat shows leave with it: the answer goes with its question,
+                -- never told twice nor left to answer the sentence before
+                local last = hit
+                while list[last + 1] and QuotesOne(list[last + 1], shown) do last = last + 1 end
+                -- (an answer still left behind, or a sentence that leans on
+                -- the lifted ones: the scene keeps its words, nothing lifted)
+                if Replies(list[last + 1]) or (last > hit and Leans(list[last + 1])) then shown = {} end
+                for _ = hit, last do table.remove(list, hit) end
+                local rest = Trim(table.concat(list, " "))
                 if #shown > 0 and ns.StripColors(rest):find("%a") then
                     sc.text = rest
                     sc.beat = { lines = shown, all = lines, more = math.max(0, #lines - #shown), kind = tk.kind }
@@ -294,6 +342,27 @@ function Tale.LiftTalk(sc)
                     return
                 end
             end
+        end
+    end
+end
+-- (1.3) a scene of the new Page 1: its card of kind "stage" (NarratorScenesV2
+-- V.Seal) is its staged block, every line it shows, and every line of the
+-- exchange behind "+N lines"
+function Tale.LiftStage(sc)
+    if type(sc) ~= "table" or type(sc.talk) ~= "table" then return end
+    for k, tk in ipairs(sc.talk) do
+        if tk.kind == "stage" and type(tk.lines) == "table" then
+            local from, n = tonumber(tk.from) or 1, tonumber(tk.shown) or #tk.lines
+            local shown = {}
+            for i = from, math.min(#tk.lines, from + n - 1) do
+                local l = tk.lines[i]
+                if type(l) == "table" and type(l.text) == "string" then shown[#shown + 1] = l end
+            end
+            if #shown > 0 then
+                sc.beat = { lines = shown, all = tk.lines, more = math.max(0, #tk.lines - #shown), kind = "stage" }
+                table.remove(sc.talk, k)
+            end
+            return
         end
     end
 end
@@ -317,7 +386,7 @@ function Tale.LiftQuoted(sc, party)
             break
         end
     end
-    if not lines or Leans(list[from + #lines]) then return end
+    if not lines or Leans(list[from + #lines]) or Replies(list[from + #lines]) then return end
     for _ = 1, #lines do table.remove(list, from) end
     local rest = Trim(table.concat(list, " "))
     if not ns.StripColors(rest):find("%a") then return end
@@ -334,7 +403,7 @@ function Tale.Scenes(st)
     if type(st.taleScenes) == "table" and #st.taleScenes > 0 then
         for _, s in ipairs(st.taleScenes) do
             local raw = ns.CalmStoryColors and ns.CalmStoryColors(s.text or "", st) or (s.text or "")
-            local levels, text = Levels(Clean(Tale.DropFooter(raw)))
+            local levels, text = Levels(Clean(Tale.DropFooter(raw)), st.quick and s.v2 and true or false)
             -- (1.1.0: a built-in scene brings the talk behind its quotes,
             -- and the moments of the run it tells, startT to endT in
             -- seconds from the run's first line, for the map and the ribbon)
@@ -349,8 +418,15 @@ function Tale.Scenes(st)
                 local sc = { head = s.head, text = text, levels = levels,
                     ai = not st.quick or nil, talk = talk,
                     startT = t0 and t1 and t0 or nil, endT = t0 and t1 and math.max(t0, t1) or nil }
-                Tale.LiftTalk(sc)
-                if st.quick then Tale.LiftQuoted(sc, party) end
+                if st.quick and s.v2 then
+                    -- (1.3, a page written by the new Page 1: its staged block is
+                    -- the scene's only lifted talk, drawn where its text marks it)
+                    sc.v2 = true
+                    Tale.LiftStage(sc)
+                else
+                    Tale.LiftTalk(sc)
+                    if st.quick then Tale.LiftQuoted(sc, party) end
+                end
                 scenes[#scenes + 1] = sc
             end
         end

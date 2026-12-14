@@ -108,7 +108,7 @@ do
     end
     bar:SetScript("OnClick", function() bar.Step() end)
     bar:SetScript("OnEnter", function(self)
-        UI.Tooltip(self, GOLD .. "More boards|r", "Turn the mouse wheel over the shelf, or click here above or under the brass.")
+        UI.Tooltip(self, GOLD .. "More boards|r")
     end)
     bar:SetScript("OnLeave", function() UI.HideTooltip() end)
     bar.tipAnchor = "ANCHOR_LEFT"
@@ -230,8 +230,7 @@ do
         if (self:GetText() or "") ~= "" then C.ClearFind() else self:ClearFocus() end
     end)
     box:SetScript("OnEnter", function(self)
-        UI.Tooltip(self, GOLD .. "Find a book|r", "Type a place, a friend, a boss or a word from a title.",
-            "|cff8f9ba8The shelf narrows as you type.|r")
+        UI.Tooltip(self, GOLD .. "Find a book|r")
     end)
     box:SetScript("OnLeave", function() UI.HideTooltip() end)
     C.box = box
@@ -260,7 +259,7 @@ local function MakeTab()
     end
     b:SetScript("OnEnter", function(self)
         self:Paint(true)
-        if self.tip then UI.Tooltip(self, GOLD .. self.tip .. "|r", self.tip2, self.tip3) end
+        if self.tip then UI.Tooltip(self, GOLD .. self.tip .. "|r") end
     end)
     b:SetScript("OnLeave", function(self) self:Paint(false) UI.HideTooltip() end)
     b:SetScript("OnClick", function(self, button)

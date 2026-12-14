@@ -142,7 +142,7 @@ end
 local function SceneMembers(st)
     local me = st.char and st.char == ns.PlayerName()
     -- 0.6.4: one figure per person, also for stories recorded before the
-    -- roster fix ("Morai" and "Morai Galeclaw")
+    -- roster fix ("Corwin" and "Corwin Hale")
     local list = ns.StoryParty(st)
     local total = #list
     local you
@@ -183,7 +183,7 @@ local function NewSlot(parent, scene)
     s.name:SetShadowColor(0, 0, 0, 1)
     s:EnableMouse(true)
     s:SetScript("OnEnter", function(self)
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
     s:SetScript("OnLeave", function() UI.HideTooltip() end)
     -- 0.6.4: click a figure for its card (level, looks, what they wore and

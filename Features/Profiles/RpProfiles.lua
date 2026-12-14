@@ -116,7 +116,7 @@ local function Register()
     return nil
 end
 
--- "Aloria Sunwhisper" -> Total RP 3's character ID. On Forever that is the
+-- "Maren Ashvale" -> Total RP 3's character ID. On Forever that is the
 -- given and family name with a space; elsewhere "Name-Realm". Asked of
 -- Total RP 3 itself first, then the plain spellings, then a walk of its
 -- directory by the name before any realm (kept for the session).

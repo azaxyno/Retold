@@ -114,8 +114,8 @@ local function IsMe(name)
 end
 ns.ShareIsMe = IsMe
 
--- The name to whisper a player unit by: their full name ("Morai
--- Galeclaw"). UnitName's second return is the surname on Forever; one
+-- The name to whisper a player unit by: their full name ("Tavish
+-- Ironbrook"). UnitName's second return is the surname on Forever; one
 -- that is your own realm's name is a realm and is left off.
 function ns.ShareUnitName(unit)
     if not (UnitExists and UnitExists(unit)) then return nil end
@@ -680,11 +680,11 @@ end
 function ns.ShareStoryWith(storyId, target, opts)
     local st = ns.FindStory(storyId)
     if not st then return false, "No story." end
-    -- 0.7.1: Forever shows a first and a last name ("Morai Galeclaw"), but
+    -- 0.7.1: Forever shows a first and a last name ("Tavish Ironbrook"), but
     -- the game whispers the character name (the first word, plus -Realm).
     -- Each spelling is tried in turn: a ping, then the offer.
     local cands = ns.ShareCandidates(target)
-    if #cands == 0 then return false, "Type their character name, first and last (Morai Galeclaw)." end
+    if #cands == 0 then return false, "Type their character name, first and last (Corin Ashby)." end
     target = cands[1]
     if IsMe(target) then return false, "That is you. If they share your first name, type their last name too." end
     if InCombatLockdown and InCombatLockdown() then return false, "Leave combat first." end
@@ -706,9 +706,9 @@ function ns.ShareStoryWith(storyId, target, opts)
 end
 
 -- The spellings to try for what the player typed. 1.1.0: Forever's full
--- name first ("Morai Galeclaw"), then the link form ("Morai-Galeclaw"),
--- then the first name alone. "Morai-X" is tried as given, as "Morai X"
--- and as "Morai"; a realm after a full name stays on each spelling.
+-- name first ("Tavish Ironbrook"), then the link form ("Tavish-Ironbrook"),
+-- then the first name alone. "Tavish-X" is tried as given, as "Tavish X"
+-- and as "Tavish"; a realm after a full name stays on each spelling.
 function ns.ShareCandidates(text)
     text = type(text) == "string" and text:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ") or ""
     if text == "" then return {} end
@@ -721,7 +721,7 @@ function ns.ShareCandidates(text)
     end
     local first, rest = base:match("^(%S+)%s+(.+)$")
     if tail and first then
-        -- "Morai Galeclaw-Some Realm": a full name with a realm
+        -- "Tavish Ironbrook-Some Realm": a full name with a realm
         local realm = "-" .. tail:gsub("%s", "")
         Add(base .. realm); Add(first .. "-" .. rest:gsub("%s", "") .. realm); Add(first .. realm)
     elseif tail then
@@ -925,7 +925,7 @@ function ns.ShareHeard(msg, sender)
     if kind == "I" and t.state == "PING" then
         if rest == "off" then
             out[id] = nil
-            Say(string.format("%s has Retold but takes no stories (Options > Privacy > Story sharing is Off).", Gold(Short(t.to))))
+            Say(string.format("%s has Retold but takes no stories (Options > Privacy & About > Who may offer you a story is Nobody).", Gold(Short(t.to))))
         elseif rest == "friends" then
             out[id] = nil
             Say(string.format("%s takes stories only from friends, guild and group.", Gold(Short(t.to))))
@@ -1017,7 +1017,7 @@ function Tick()
         if out[id] and now - t.last > TIMEOUT then
             if t.state == "ASK" then
                 out[id] = nil
-                Say(string.format("No answer from %s. They need Retold 0.7.0 or newer with story sharing on (Options > Privacy), and to be online.", Gold(Short(t.to))))
+                Say(string.format("No answer from %s. They need Retold 0.7.0 or newer with story sharing on (Options > Privacy & About), and to be online.", Gold(Short(t.to))))
             else
                 Fail(t, "No answer for a minute.")
             end
@@ -1122,7 +1122,7 @@ function ns.OnlineFriends()
 end
 
 -- 0.8.0: the rest of a name you are typing, from the people you can send
--- to now (target, group, friends, guild): "Mo" -> "Morai". Nil when none.
+-- to now (target, group, friends, guild): "Ta" -> "Tavish". Nil when none.
 function ns.ShareNameComplete(typed)
     typed = type(typed) == "string" and typed:lower() or ""
     if #typed < 2 then return nil end

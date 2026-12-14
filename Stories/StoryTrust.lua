@@ -222,7 +222,7 @@ end
 -- made from it; a version that changed neither leaves it, so a recording
 -- is never called older for a number alone. 1.0.0: who finished each
 -- boss, friends' level ups, the people met on how many evenings. 1.1.0
--- (Mor, 10 Dec): where a run began and how it ended, the fight facts, the
+-- (the author, 10 Dec): where a run began and how it ended, the fight facts, the
 -- new writer and the two pages.
 -- =========================================================
 ns.FULL_DETAIL_SINCE = "1.1.0"

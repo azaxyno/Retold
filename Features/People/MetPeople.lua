@@ -15,7 +15,7 @@ local ADDON_NAME, ns = ...
 --
 -- One packed line per person (RetoldDB.met[name] = "a^b^c..."), so
 -- hundreds of people stay a few kilobytes. A companion's record never
--- expires: it is their shared history ("Met on Morai at level 12 in
+-- expires: it is their shared history ("Met on Tavish at level 12 in
 -- Durotar. Ran Wailing Caverns together twice.").
 -- =========================================================
 

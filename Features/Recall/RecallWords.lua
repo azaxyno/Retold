@@ -27,7 +27,7 @@ local First = Rc.First
 RECALL.tailOneIn = 3        -- a tail on at most one memory in this many
 -- the groups a tail may follow (a friend's own words: after a find it
 -- read as if it spoke of the thing)
-RECALL.tailAfter = { ["owned.plain"] = true, ["owned.fall"] = true, ["quote.companion"] = true, ["quote.stranger"] = true }
+RECALL.tailAfter = { ["owned.plain"] = true, ["owned.fall"] = true, ["owned.fall.hook"] = true, ["quote.companion"] = true, ["quote.stranger"] = true }
 
 -- An inner thought: one quiet line of the player's own after a memory,
 -- now and then. It needs a fact the book keeps (the bank's "thought.*"
@@ -36,6 +36,73 @@ RECALL.tailAfter = { ["owned.plain"] = true, ["owned.fall"] = true, ["quote.comp
 RECALL.thought = { pct = 17, gap = 5 }
 
 local function Cap(s) return (tostring(s or ""):gsub("^%l", string.upper)) end
+
+-- (1.3) A foe's name as a line may say it, only while the chronicler is on
+-- (off, Say is ns.BankSay and every memory is the 1.2.0 memory):
+--   * a name that begins with "The" keeps its capital only where it opens
+--     a sentence ("but the Pale Sentry fell in the end");
+--   * a creature named after the place loses that word in a line that
+--     already says the place ("Back in Blackfathom Deeps ... a Sea
+--     Witch's barbed trident"). A lord's own name is trimmed only when two
+--     words or more are left of it.
+-- Only the slot's own text changes, before it goes into the wording: a
+-- quote is never touched.
+RECALL.foeSlots = { foe = true, Foe = true, last = true }
+-- opening words of a place that are no name of its own
+RECALL.placeEchoSkip = { the = true, temple = true, ruins = true, caverns = true, old = true, lower = true, upper = true, lost = true }
+RECALL.placeEchoMin = 4     -- and the word needs this many letters
+
+function Rc.FoeTrim(foe, place)
+    foe, place = tostring(foe or ""), (tostring(place or ""):gsub("^[Tt]he%s+", ""))
+    if foe == "" or place == "" then return nil end
+    local article, name = foe:match("^([Aa]n?)%s+(.+)$")
+    if not article then article, name = foe:match("^([Tt]he)%s+(.+)$") end
+    name = name or foe
+    local low, rest = name:lower(), nil
+    if low:sub(1, #place + 1) == place:lower() .. " " then
+        rest = name:sub(#place + 2)
+    else
+        local word = place:match("^(%S+)")
+        if word and #word >= RECALL.placeEchoMin and not RECALL.placeEchoSkip[word:lower()] and low:sub(1, #word + 1) == word:lower() .. " " then
+            rest = name:sub(#word + 2)
+        end
+    end
+    rest = rest and (rest:gsub("^%s+", ""))
+    if not rest or rest == "" then return nil end
+    if not article then
+        -- a lord's own name: never down to one bare word
+        if not rest:find("%S%s+%S") then return nil end
+        return rest
+    end
+    if article:lower() == "the" then return article .. " " .. rest end
+    local a = rest:find("^[AEIOUaeiou]") and "an" or "a"
+    if article:sub(1, 1) == "A" then a = Cap(a) end
+    return a .. " " .. rest
+end
+
+local function Say(group, facts, slots, seed, ring)
+    local text, at = ns.BankSay("recall", group, facts, slots, seed, ring)
+    text = ns.PossessiveS(text)
+    if not (text and Rc.On and Rc.On() and type(slots) == "table") then return text, at end
+    local lines = ns.BankLines("recall", group, facts)
+    local frame = type(lines) == "table" and lines[at] or nil
+    if type(frame) ~= "string" then return text, at end
+    local touched
+    for k in pairs(RECALL.foeSlots) do if slots[k] and frame:find("{" .. k .. "}", 1, true) then touched = true end end
+    if not touched then return text, at end
+    local saysPlace = slots.place and (frame:find("{place}", 1, true) or frame:find("{Place}", 1, true))
+    local out = frame:gsub("()({(%w+)})", function(pos, _, k)
+        local v = slots[k]
+        if v == nil then return "" end
+        v = tostring(v)
+        if not RECALL.foeSlots[k] then return v end
+        if saysPlace then v = Rc.FoeTrim(v, slots.place) or v end
+        local opens = pos == 1 or frame:sub(1, pos - 1):find("[%.%!%?]%s+$") ~= nil
+        if k == "Foe" or opens then return Cap(v) end
+        return (v:gsub("^The ", "the "))
+    end)
+    return ns.PossessiveS(out), at
+end
 
 -- "three nights ago", "last week" ...: the bank's time words
 function Rc.When(age)
@@ -113,33 +180,49 @@ local function Thought(group, facts, slots, trigger, st, tailed, seed)
         end
     end
     local base = group:gsub("%.foe$", ""):gsub("%.size$", "")
+    base = RECALL.thoughtOf and RECALL.thoughtOf[base] or base
     -- (a friend's find the player also chose Need on has its own thoughts)
     if facts.lostRoll then base = "find.lostRoll" end
-    local line = ns.BankSay("recall", "thought." .. base, facts, slots, tostring(seed) .. ":thought")
+    local line = Say("thought." .. base, facts, slots, tostring(seed) .. ":thought")
     return line and Cap(line) or nil
 end
 
 -- The short form: the group's own, else (a quote) the quote with who and
--- where under it. The first wording that fits the length wins.
+-- where under it. The first wording that fits the length wins. A quote's
+-- short form is the quote, one space, then who and where; the two parts
+-- are returned beside it (the screen sets them on two lines).
 function Rc.Short(m, story, slots, group, facts, seed)
     local function Fit(g, f, quoted)
         local lines = ns.BankLines("recall", g, f)
         if type(lines) ~= "table" then return nil end
         for i = 0, #lines - 1 do
-            local s = ns.BankSay("recall", g, f, slots, tostring(seed) .. ":" .. i)
+            local s = Say(g, f, slots, tostring(seed) .. ":" .. i)
             if s then
                 s = Cap(s)
-                if quoted then s = slots.quote .. "   " .. s end
-                if #s <= RECALL.shortMax then return s end
+                local under = s
+                -- a wording that takes the quote into its own sentence stands alone
+                local holds = quoted and slots.quote and s:find(slots.quote, 1, true) ~= nil
+                if quoted and not holds then s = slots.quote .. " " .. s end
+                if #s <= RECALL.shortMax then
+                    if holds then return s end
+                    if quoted then return s, slots.quote, under end
+                    return s
+                end
             end
         end
         return nil
     end
     local base = group:gsub("%.foe$", ""):gsub("%.size$", "")
-    if m.quote then
-        return Fit(group .. ".short", facts, true) or Fit(base .. ".short", facts, true) or Fit("short.quote", { quote = true }, true)
+    -- (1.3: a hook's wording too long for a flight falls back to the plain one)
+    local back = RECALL.shortBack and RECALL.shortBack[base]
+    local try = { group .. ".short", base .. ".short", back and (back .. ".short") or false, m.quote and "short.quote" or false }
+    for i, g in ipairs(try) do
+        if g then
+            local s, q, under = Fit(g, i == 4 and { quote = true } or facts, m.quote and true or false)
+            if s then return s, q, under end
+        end
     end
-    return Fit(group .. ".short", facts) or Fit(base .. ".short", facts)
+    return nil
 end
 
 -- The opening line, with the character's first name where the bank has the slot
@@ -245,7 +328,7 @@ function Rc.Word(m, story, trigger, st, now, seed)
     local def = Rc.kinds[m.kind]
     local group, facts = m.group, m.facts or {}
     if def and def.live then
-        local ok, g, f = pcall(def.live, m, story)
+        local ok, g, f = pcall(def.live, m, story, seed)
         if ok and g == false then return nil end
         if ok and g then group, facts = g, f or facts end
     end
@@ -272,12 +355,12 @@ function Rc.Word(m, story, trigger, st, now, seed)
     slots.When = Cap(slots.when)
     if m.quote then slots.quote = '"' .. tostring(m.text) .. '"' end
     local ring = st and Rc.FrameRing(st) or nil
-    local text, at = ns.BankSay("recall", group, facts, slots, seed, ring)
+    local text, at = Say(group, facts, slots, seed, ring)
     if not text then return nil end
     text = Cap(text)
     local tailGroup, tailFacts = Tail(m, group, seed)
     if tailGroup then
-        local tail = ns.BankSay("recall", tailGroup, tailFacts, slots, tostring(seed) .. ":tail", ring)
+        local tail = Say(tailGroup, tailFacts, slots, tostring(seed) .. ":tail", ring)
         if tail then text = text .. " " .. Cap(tail) end
     end
     local thought = Thought(group, facts, slots, trigger, st, tailGroup ~= nil, seed)
@@ -295,7 +378,7 @@ function Rc.Word(m, story, trigger, st, now, seed)
     -- where it stands in the book (only while it shows; never saved)
     out.moment = m.moment
     out.head = Head(trigger, slots, seed)
-    out.short = Rc.Short(m, story, slots, group, facts, seed)
+    out.short, out.shortQuote, out.shortWho = Rc.Short(m, story, slots, group, facts, seed)
     out.attr, out.attrShort, out.zoneCount, out.zoneIndex = Rc.Attr(story)
     for _, p in ipairs(type(story.participants) == "table" and story.participants or {}) do
         local first = type(p) == "table" and First(p.name) or nil

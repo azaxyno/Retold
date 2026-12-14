@@ -36,6 +36,7 @@ Rc.previewSeen = {} -- memories the Preview button showed this session (never sa
 -- What was read is read anew after the shelf changes
 function Rc.Reset()
     Rc.dry, Rc.cache = {}, {}
+    Rc.shapes = {}      -- (1.3, RecallShape.lua) the writer's reading of each run
 end
 ns.Listen("shelfChanged", Rc.Reset)
 ns.Listen("storyAdded", Rc.Reset)
@@ -61,7 +62,9 @@ function Rc.WasThere(story, me)
     return PlayerWasThere(story, me)
 end
 
-function Rc.Shelf(now, st)
+-- (anyAge: books too young to be remembered yet are on it too; only a
+-- tester command or the key asks for that)
+function Rc.Shelf(now, st, anyAge)
     local me = ns.Me()
     local out, byRun = {}, {}
     Rc.booksWith = {}
@@ -79,7 +82,7 @@ function Rc.Shelf(now, st)
         ok = ok and not tostring(story.runId or ""):find("^sim_") and not story.isSimulated
         ok = ok and not aside[story.runId and BaseRun(story.runId) or story.id] and not Rc.dry[story.id]
         local ended = ok and (tonumber(story.endTime) or tonumber(story.lastSeen) or tonumber(story.startTime))
-        ok = ok and ended and now - ended >= RECALL.minAge
+        ok = ok and ended and (anyAge or now - ended >= RECALL.minAge)
         -- a book of a run the player was not in (a friend's gift, a copy)
         -- holds nobody's memory of theirs
         if ok and not Rc.WasThere(story, me) then ok = false end
@@ -239,7 +242,30 @@ local function Pick(cands, rand)
     return top[n].m
 end
 
-function Rc.Draw(shelf, st, now, o)
+-- Why a real draw found nothing, in counts only (for the debug log):
+-- books on the shelf, books resting, memories resting or already shown
+function Rc.DryWhy(shelf, st, now, o)
+    local E, rested, mems, mayNot, words = #shelf, 0, 0, 0, 0
+    for _, b in ipairs(shelf) do
+        if not BookMay(b, st, now, o, E) then rested = rested + 1 end
+        for _, m in ipairs(Memories(b, o)) do
+            mems = mems + 1
+            if not ns.BankLines("recall", m.group, m.facts) then words = words + 1
+            elseif not MemoryMay(m, st, now, o, false, b.story) then mayNot = mayNot + 1 end
+        end
+    end
+    return string.format("books=%d resting=%d memories=%d resting or shown=%d no words=%d day.none=%s",
+        E, rested, mems, mayNot, words, tostring(st.day and st.day.none or false))
+end
+
+-- (1.3) A Preview walks the shelf until a book gives a memory. Reading a
+-- book's shape costs a few milliseconds, so one click reads the shapes of
+-- at most this many books; the next click goes on from there (what was
+-- read is kept for the session). Only while the chronicler is on: off,
+-- no shape is read and the walk is the 1.2.0 walk.
+RECALL.previewWalk = 12
+
+local function DrawOnce(shelf, st, now, o)
     local E = #shelf
     local rand = Rng(o.seed)
     local here = Moment()
@@ -272,8 +298,10 @@ function Rc.Draw(shelf, st, now, o)
     end
     local drawn = {}
     -- (the Preview button walks the whole shelf: it may read every book before it runs dry)
+    if o.walked == nil then o.walked = { n = 0 } end
     for _ = 1, o.preview and #pool or RECALL.draws do
         if #pool == 0 then break end
+        if o.preview and o.walked and o.walked.n >= RECALL.previewWalk then break end
         local total = 0
         for _, x in ipairs(pool) do total = total + x.w end
         local r, at = rand() * total, #pool
@@ -288,7 +316,9 @@ function Rc.Draw(shelf, st, now, o)
             oo = setmetatable({ personRole = x.role }, { __index = o })
         end
         x.o = oo
+        local readBefore = Rc.shapeCost and Rc.shapeCost.books or 0
         local list = Memories(x.b, oo)
+        if o.walked then o.walked.n = o.walked.n + ((Rc.shapeCost and Rc.shapeCost.books or 0) - readBefore) end
         if #list == 0 and not o.person then Rc.dry[x.b.story.id] = true end
         local cands = {}
         for _, m in ipairs(list) do
@@ -309,4 +339,10 @@ function Rc.Draw(shelf, st, now, o)
         end
     end
     return nil
+end
+
+function Rc.Draw(shelf, st, now, o)
+    local m, story, size, again = DrawOnce(shelf, st, now, o)
+    if Rc.ShapeNote then Rc.ShapeNote() end
+    return m, story, size, again
 end

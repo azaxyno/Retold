@@ -99,7 +99,7 @@ local function Link(parent, text, onClick, tipTitle, tipText)
     b:SetLabel(text)
     b:SetScript("OnEnter", function(self)
         self.fs:SetAlpha(0.75)
-        if tipTitle then UI.Tooltip(self, "|cffffd100" .. tipTitle .. "|r", tipText) end
+        if tipTitle then UI.Tooltip(self, "|cffffd100" .. tipTitle .. "|r") end
     end)
     b:SetScript("OnLeave", function(self) self.fs:SetAlpha(1) UI.HideTooltip() end)
     b:SetScript("OnClick", onClick)
@@ -264,6 +264,109 @@ function P.FitFoot()
 end
 P.nextBtn:SetScript("OnClick", function() P.pageNo = P.pageNo + 1 UI.RefreshPlayersTab() end)
 
+-- 1.2 (seen in game: "My character", "Add party" and "Add one" were drawn
+-- over the window's foot line, since that line was lifted onto the page):
+-- the foot's links and the page arrows stand one row above the window's
+-- foot line, however many lines it has, and the wall keeps that much room.
+local FOOT_ROOM = 42 - P.FOOT_Y   -- the wall's room above the foot row
+P.footY = P.FOOT_Y
+local function Num(fn, obj)
+    if not obj or type(obj[fn]) ~= "function" then return nil end
+    local ok, v = pcall(obj[fn], obj)
+    return ok and tonumber(v) or nil
+end
+-- How high the foot row must stand over the wall's bottom to clear the foot line
+local function FootNeed()
+    local fs, bar = UI.statusText, UI.statusBar
+    if not fs or not bar or UI.statusOnRoom then return P.FOOT_Y end
+    local text = fs.GetText and fs:GetText() or ""
+    if type(text) ~= "string" or text == "" then return P.FOOT_Y end
+    local wb, bb, h = Num("GetBottom", wall), Num("GetBottom", bar), Num("GetStringHeight", fs)
+    local ws, bs = Num("GetEffectiveScale", wall), Num("GetEffectiveScale", bar)
+    if not wb or not bb or not h or h <= 0 then return P.FOOT_Y end
+    if ws and bs and ws > 0 and bs > 0 and ws ~= bs then bb, h = bb * bs / ws, h * bs / ws end
+    -- (never more than three rows up: a foot line gone astray must not eat the wall)
+    return math.max(P.FOOT_Y, math.min(P.FOOT_Y + 44, math.ceil(bb + h - wb + 5)))
+end
+function P.PlaceFoot()
+    local y = FootNeed()
+    local moved = y ~= P.footY
+    P.footY, P.BOTTOM = y, y + FOOT_ROOM
+    local firstLink = P.mineLink or P.partyLink
+    firstLink:ClearAllPoints()
+    firstLink:SetPoint("BOTTOMLEFT", 8, y)
+    P.undoLink:ClearAllPoints()
+    P.undoLink:SetPoint("BOTTOMLEFT", 8, y)
+    P.pager:ClearAllPoints()
+    P.pager:SetPoint("BOTTOMRIGHT", -4, y)
+    return moved
+end
+
+-- What the game really shows at the wall's foot, for the logout check:
+-- each piece's box against the wall's bottom left corner, and whether any
+-- two of them, or one and the foot line, lie over each other.
+local lastFoot
+function P.FootReport()
+    local wl, wb = Num("GetLeft", wall) or 0, Num("GetBottom", wall) or 0
+    local boxes, parts = {}, {}
+    local function Box(name, o, w, h)
+        if not o or (o.IsShown and not o:IsShown()) then return end
+        local l, b = Num("GetLeft", o), Num("GetBottom", o)
+        w, h = w or Num("GetWidth", o) or 0, h or Num("GetHeight", o) or 0
+        if not l or not b then parts[#parts + 1] = name .. " not placed" return end
+        local x = { name = name, l = l - wl, b = b - wb, r = l - wl + w, t = b - wb + h }
+        boxes[#boxes + 1] = x
+        parts[#parts + 1] = string.format("%s x %d-%d y %d-%d", name, x.l, x.r, x.b, x.t)
+    end
+    Box("my character", P.mineLink)
+    Box("add party", P.partyLink)
+    Box("add one", P.addLink)
+    Box("undo", P.undoLink)
+    Box("page arrows", P.pager)
+    local fs = UI.statusText
+    local text = fs and fs.GetText and fs:GetText() or ""
+    if fs and type(text) == "string" and text ~= "" and not UI.statusOnRoom then
+        Box("foot line", fs, math.min(Num("GetStringWidth", fs) or 0, Num("GetWidth", fs) or 0), Num("GetStringHeight", fs))
+    end
+    local over = {}
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            local a, c = boxes[i], boxes[j]
+            if a.l < c.r - 0.5 and c.l < a.r - 0.5 and a.b < c.t - 0.5 and c.b < a.t - 0.5 then
+                over[#over + 1] = a.name .. " over " .. c.name
+            end
+        end
+    end
+    local line = string.format("foot row %d px up (wall %dx%d, labels %s / %s); %s; %s",
+        P.footY, Num("GetWidth", wall) or 0, Num("GetHeight", wall) or 0, tostring(P.partyLink.text), tostring(P.addLink.text),
+        table.concat(parts, ", "), #over > 0 and ("OVERLAP: " .. table.concat(over, ", ")) or "nothing overlaps")
+    P.footOverlaps = #over
+    if line ~= lastFoot then
+        lastFoot = line
+        ns.Debug("ui", "companion wall foot: " .. line)
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("companion wall foot", line) end
+    end
+    return line, #over
+end
+
+-- (the window's foot line changed: the foot row keeps clear of it)
+local placing = false
+UI.statusWatch[#UI.statusWatch + 1] = function()
+    if placing or not P.view:IsVisible() then return end
+    placing = true
+    if P.PlaceFoot() then pcall(UI.RefreshPlayersTab) else pcall(P.FootReport) end
+    placing = false
+end
+-- (the window places its foot line after a page is shown or resized: the
+-- wall looks again on the next frame, below)
+
+do
+    local watch = UI.statusWatch[#UI.statusWatch]
+    local function Soon() if C_Timer and C_Timer.After then C_Timer.After(0, watch) end end
+    wall:HookScript("OnShow", Soon)
+    wall:HookScript("OnSizeChanged", Soon)
+end
+
 -- ---------------------------------------------------------
 -- Who is on the wall: the search and the sort
 -- ---------------------------------------------------------
@@ -360,8 +463,7 @@ function P.NewPin(parent, owner)
         owner.over = true
         if owner.Look then owner:Look() end
         local d = owner.key and RetoldDB.players[owner.key]
-        UI.Tooltip(self, "|cffffd100" .. ((d and d.pinned) and "Unpin" or "Pin to the top") .. "|r",
-            "Pinned companions stay above everyone else, in every sort.")
+        UI.Tooltip(self, "|cffffd100" .. ((d and d.pinned) and "Unpin" or "Pin to the top") .. "|r")
     end)
     b:SetScript("OnLeave", function()
         owner.over = nil
@@ -433,7 +535,7 @@ local function NewCell()
     c:SetScript("OnEnter", function(self)
         self.over = true
         P.CellLook(self)
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
     c:SetScript("OnLeave", function(self)
         self.over = nil
@@ -646,6 +748,7 @@ function UI.RefreshPlayersTab()
 
     local W, H = wall:GetWidth() or 0, wall:GetHeight() or 0
     if W < 60 or H < 60 then W, H = 480, 440 end
+    P.PlaceFoot()   -- (the foot row first: the wall's room depends on it)
     local top, bottom = P.TOP, P.BOTTOM
     local near = {}
     for _, n in ipairs(ns.NearbyCompanions()) do near[n.key] = true end
@@ -704,6 +807,7 @@ function UI.RefreshPlayersTab()
         P.pager:Hide()
     end
     P.FitFoot()
+    pcall(P.FootReport)
     -- 1.1.0: the bookmark tabs, and the faces from the road (UI_CompanionTabs.lua)
     P.SyncTabs(near, total)
     P.road.Sync(road, #sorted, total, view, cellH, top, bottom)
@@ -716,6 +820,9 @@ function UI.RefreshPlayersTab()
     local sel = ns.state.selectedPlayerKey
     sel = sel and RetoldDB.players[sel] and sel or nil
     local faces = P.near and not sel and (P.near.Any() or #ns.PassedOver() > 0)
+    -- 1.2: Ready to Pull stays open while its bookmark says so
+    if P.mode == "IMPORT" and not (P.import and P.import.Available()) then P.mode = "PAGE" end
+    if P.import and P.mode ~= "IMPORT" and P.import.frame:IsShown() then P.import.Hide() end
     if P.mode == "PAGE" and faces then P.mode = "FACES" end
     if P.mode == "FACES" and not faces then P.mode = "PAGE" end
     if P.near and P.near.frame:IsShown() and not (P.NEAR_MODES and P.NEAR_MODES[P.mode]) then P.near.Hide() end
@@ -727,6 +834,10 @@ function UI.RefreshPlayersTab()
         page:Hide()
         P.editor:Show()
         P.Layout()
+    elseif P.mode == "IMPORT" and P.import then
+        page:Hide()
+        P.editor:Hide()
+        P.import.Show()
     elseif P.NEAR_MODES and P.NEAR_MODES[P.mode] then
         page:Hide()
         P.editor:Hide()

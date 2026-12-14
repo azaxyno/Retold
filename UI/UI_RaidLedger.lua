@@ -4,7 +4,7 @@ local TL = UI.tale
 
 -- =========================================================
 -- A raid's Page 2 middle block and map (1.1.0; approved mockup
--- mockups/raids-alpha.html, Mor's newer wishes win): where a dungeon has
+-- mockups/raids-alpha.html, the author's newer wishes win): where a dungeon has
 -- its lords of the place, a raid night has a ledger that is never a wall
 -- of lords:
 --   * a badge: the shape of the night, in one inked stamp;

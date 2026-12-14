@@ -44,7 +44,7 @@ TL.RIGHT = { x = 606, y = 52, w = 412, h = 709 }
 TL.INK = { 0.18, 0.12, 0.08 }       -- #2f2014
 TL.RED = "8a2a1a"                   -- headings, links, the drop capital
 TL.MUTED = "6b5236"
-TL.EMBER = "8e3a14"                 -- a level-up beat
+TL.EMBER = ns.tale.EMBER or "8e3a14" -- a level-up beat (Stories/TaleLevels.lua)
 TL.HOVER_SECS = 0.25                -- the mouse rests this long on a scene before the map goes there
 TL.SCENE_SECS = { 8, 15 }           -- read along: each scene stays this long, by its length
 
@@ -312,7 +312,7 @@ function TL.TabButton(parent, label, tip, kind)
         b.SetActive(b.on)
     end
     b.SetActive(false)
-    b:SetScript("OnEnter", function(self) UI.Tooltip(self, self.label, self.tip) end)
+    b:SetScript("OnEnter", function(self) UI.Tooltip(self, self.label) end)
     b:SetScript("OnLeave", UI.HideTooltip)
     return b
 end
@@ -437,6 +437,7 @@ TL.pop.foot:SetWidth(272)
 -- (1.1.0 polish: every slip fits its words; a short one is a small slip,
 -- never a half-empty box. A hidden line measures each one unwrapped.)
 TL.POP_W = { min = 150, max = 300, pad = 28 }
+TL.POP_PIC_MIN = 200
 TL.pop.measure = Text(TL.pop, "body", 13)
 TL.pop.measure:SetWordWrap(false)
 TL.pop.measure:SetAlpha(0)
@@ -460,21 +461,31 @@ end
 function TL.ShowPersonSlip(key, title, lines, foot, within)
     local pop = TL.pop
     pop.key = key
+    pop.args = { key, title, lines, foot, within }
     pop.fromBody = nil
     pop.title:SetText("|cff" .. TL.RED .. (title or "") .. "|r")
     pop.text:SetText(table.concat(lines, "\n"))
+    -- (1.3 polish) a slip may carry a picture above its title: a lord's
+    -- (TL.SlipPicture, UI_TaleWiring.lua); its height is kept clear
+    local top = 0
+    if TL.SlipPicture then
+        local okP, hP = pcall(TL.SlipPicture, pop, key)
+        top = okP and tonumber(hP) or 0
+    end
+    pop.title:ClearAllPoints()
+    pop.title:SetPoint("TOPLEFT", 14, -(12 + top))
     if foot == nil then foot = "Click the name to see them." end
     pop.foot:SetText(foot ~= "" and ("|cff" .. TL.MUTED .. foot .. "|r") or "")
     local P = TL.POP_W
     local inner = math.max(Widest("italic", 16, { pop.title:GetText() }), Widest("body", 13, lines),
         foot ~= "" and Widest("italic", 12, { pop.foot:GetText() }) or 0)
-    local w = math.floor(math.max(P.min, math.min(P.max, inner + P.pad + 2)))
+    local w = math.floor(math.max(top > 0 and TL.POP_PIC_MIN or P.min, math.min(P.max, inner + P.pad + 2)))
     pop:SetWidth(w)
     pop.title:SetWidth(w - P.pad)
     pop.text:SetWidth(w - P.pad)
     pop.foot:SetWidth(w - P.pad)
     local hasText = #lines > 0 and table.concat(lines, "") ~= ""
-    local h = 12 + N(pop.title:GetStringHeight(), 18) + (hasText and (4 + N(pop.text:GetStringHeight(), 14)) or 0)
+    local h = 12 + top + N(pop.title:GetStringHeight(), 18) + (hasText and (4 + N(pop.text:GetStringHeight(), 14)) or 0)
         + (foot ~= "" and (6 + N(pop.foot:GetStringHeight(), 12)) or 0) + 12
     h = math.max(40, math.ceil(h))
     pop:SetHeight(h)

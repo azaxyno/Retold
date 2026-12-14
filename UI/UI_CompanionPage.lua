@@ -7,8 +7,7 @@ local UI = ns.UI
 -- the moment someone is accepted: nothing to fill in by hand. Top to
 -- bottom: the corner marks (Pin, Edit: no "x" here, it reads as closing
 -- the book; Remove is in Edit and on the right-click menu), the head
--- (portrait, name, epithet, tags), their best saying, "Our story", "Last
--- chapter and the road", "Shared books", a folded Margin note, who else
+-- (portrait, name, epithet, tags), their best saying, "Our story", "The road", "Shared chronicle", a folded Margin note, who else
 -- of yours knows them, and for someone who came by a letter the stamp on
 -- the portrait and "Read original letter" in a slip of its own.
 -- The words come from UI_CompanionWords.lua (the story, the epithet and
@@ -17,8 +16,6 @@ local UI = ns.UI
 local P, F = UI.companions, UI.figures
 local side = P.side
 local Link = P.Link
-
-P.bookLinks = {}
 
 local page = CreateFrame("Frame", nil, side, UI.BACKDROP)
 page:SetAllPoints(side)
@@ -65,7 +62,7 @@ page.stampHit = CreateFrame("Frame", nil, page)
 page.stampHit:SetAllPoints(page.stamp)
 page.stampHit:EnableMouse(true)
 page.stampHit:SetScript("OnEnter", function(self)
-    if page.stamp:IsShown() then UI.Tooltip(self, "|cffffd100Came by a letter|r", "They reached your journal through a letter, not by your hand.") end
+    if page.stamp:IsShown() then UI.Tooltip(self, "|cffffd100Letter|r") end
 end)
 page.stampHit:SetScript("OnLeave", function() UI.HideTooltip() end)
 
@@ -96,10 +93,10 @@ local function Corner(tex, tipTitle, tipText, onClick)
     b:Hide()
     return b
 end
-page.editBtn = Corner(QUILL, "Edit", "Their name, relationship, tone, epithet, tags and your note. Remove is there too.",
+page.editBtn = Corner(QUILL, "Edit", nil,
     function() P.Edit(ns.state.selectedPlayerKey) end)
 page.editBtn:SetPoint("TOPRIGHT", -PAD + 4, -PAD + 2)
-page.pinBtn = Corner(P.PIN_TEX, "Pin to the top", "Pinned companions stay above everyone else on the wall, in every sort.",
+page.pinBtn = Corner(P.PIN_TEX, "Pin", nil,
     function() P.TogglePin(ns.state.selectedPlayerKey) end)
 page.pinBtn:SetPoint("RIGHT", page.editBtn, "LEFT", -6, 0)
 function page.pinBtn:GetText() return self.tipTitle end
@@ -121,7 +118,7 @@ local function Head(text)
     fs.text = text
     return fs
 end
-page.hStory, page.hLast, page.hBooks = Head(), Head(), Head()
+page.hStory, page.hLast = Head(), Head()
 page.epigraph = Line(C, "GameFontHighlight")
 page.epigraphSrc = Line(C)
 page.ornament = C:CreateTexture(nil, "ARTWORK")
@@ -129,12 +126,8 @@ page.ornament:SetTexture("Interface\\AddOns\\Retold\\Media\\Tale\\ink-orn-flouri
 page.ornament:SetSize(90, 14)
 page.story = Line(C, "GameFontHighlight")
 page.story:SetSpacing(3)
-page.lastTitle = Link(C, "", nil)
-page.lastTitle.tipAnchor = "ANCHOR_RIGHT"
-page.lastWhere = Line(C)
 page.road = Line(C)
 page.roadText = Line(C)
-page.booksMore = Line(C)
 page.noteText = Line(C, "GameFontHighlight")
 page.noteText:SetSpacing(2)
 page.noteLink = Link(C, "Margin note...", nil)
@@ -175,16 +168,6 @@ function P.CloseSlip()
 end
 page:HookScript("OnHide", P.CloseSlip)
 
-local function BookLink(i)
-    local b = P.bookLinks[i]
-    if not b then
-        b = Link(C, "", nil)
-        b.tipAnchor = "ANCHOR_RIGHT"
-        P.bookLinks[i] = b
-    end
-    return b
-end
-
 function P.RpProfileText(p, head, muted, opts)
     if type(p) ~= "table" then return nil end
     opts = opts or {}
@@ -220,29 +203,6 @@ end
 -- ---------------------------------------------------------
 -- Pieces of the right page
 -- ---------------------------------------------------------
-local function LastChapter(key, b, shared)
-    local id = b and b.lastBookId
-    local sa
-    for _, s in ipairs(shared) do
-        if id and (s.runId == id or s.storyId == id) then sa = s break end
-    end
-    if not sa then
-        for i = #shared, 1, -1 do if shared[i].storyId then sa = shared[i] break end end
-    end
-    local at = b and tonumber(b.lastBookAt)
-    local place
-    if b then
-        local last
-        for _, list in ipairs({ b.dungeons or {}, b.places or {} }) do
-            for _, x in ipairs(list) do if not last or (x.at or 0) >= (last.at or 0) then last = x end end
-        end
-        place = last and last.name
-    end
-    return sa, place, at
-end
-
-local function Plural(n, one, many) return n .. " " .. (n == 1 and one or many) end
-
 function P.ShowPage(key)
     local K = UI.book
     local PA = UI.PAPER
@@ -251,23 +211,25 @@ function P.ShowPage(key)
     page.bg:Hide()
     UI.Skin(page, "leaf", { bg = { 0, 0, 0, 0 }, edge = { 0, 0, 0, 0 } })
     for _, fs in ipairs({ page.epithet, page.who, page.body, page.story, page.road, page.epigraph, page.epigraphSrc, page.noteText,
-        page.known, page.rpText, page.lastWhere, page.booksMore, page.noteLabel, page.roadText }) do
+        page.known, page.rpText, page.noteLabel, page.roadText }) do
         fs:SetTextColor(ink[1], ink[2], ink[3])
     end
     local mr, mg, mb = tonumber(muted:sub(1, 2), 16) / 255, tonumber(muted:sub(3, 4), 16) / 255, tonumber(muted:sub(5, 6), 16) / 255
     page.rule:SetVertexColor(mr, mg, mb, 0.6)
-    for _, fs in ipairs({ page.known, page.lastWhere, page.booksMore, page.epigraphSrc, page.noteLabel }) do fs:SetTextColor(mr, mg, mb) end
+    for _, fs in ipairs({ page.known, page.epigraphSrc, page.noteLabel }) do fs:SetTextColor(mr, mg, mb) end
     page.ornament:SetVertexColor(mr, mg, mb, 0.7)
-    for _, b in ipairs(P.bookLinks) do b:Hide() end
     local W = page:GetWidth() or 320
     if W < 60 then W = 320 end
     local textW = math.max(120, W - 2 * PAD)
     local data = key and RetoldDB.players[key]
     P.CloseSlip()
-    local content = { page.hStory, page.hLast, page.hBooks, page.epigraph, page.epigraphSrc, page.ornament, page.story, page.lastTitle,
-        page.lastWhere, page.road, page.roadText, page.booksMore, page.noteText, page.noteLink, page.noteEdit, page.known, page.rpText, page.rpBtn,
+    local content = { page.hStory, page.hLast, page.epigraph, page.epigraphSrc, page.ornament, page.story,
+        page.road, page.roadText, page.noteText, page.noteLink, page.noteEdit, page.known, page.rpText, page.rpBtn,
         page.letterLink, page.noteBox, page.noteLabel }
     for _, el in ipairs(content) do el:Hide() end
+    page.bondLine:Hide()
+    page.traitLine:Hide()
+    P.chronicle.frame:Hide()
 
     if not data then
         page.scroll:Hide()
@@ -345,7 +307,8 @@ function P.ShowPage(key)
     page.who:SetPoint("TOPLEFT", page.epithet, "BOTTOMLEFT", 0, -3)
     page.who:SetWidth(textW - PORTRAIT - 10)
     page.who:SetText(K.Inked(line))
-    local headH = math.max(PORTRAIT, 24 + math.ceil(page.epithet:GetStringHeight() or 0) + math.ceil(page.who:GetStringHeight() or 13) + 8)
+    local extra = P.chronicle.HeadExtras(key, data, textW - PORTRAIT - 10, muted)
+    local headH = math.max(PORTRAIT, 24 + math.ceil(page.epithet:GetStringHeight() or 0) + math.ceil(page.who:GetStringHeight() or 13) + 8 + extra)
     page.rule:ClearAllPoints()
     page.rule:SetPoint("TOPLEFT", PAD, -PAD - headH - 6)
     page.rule:SetWidth(textW)
@@ -402,74 +365,29 @@ function P.ShowPage(key)
     end
     Put(page.story, 10)
 
-    -- 5. last chapter and the road
-    local shared = ns.CompanionSharedAdventures and ns.CompanionSharedAdventures(key) or {}
-    Heading(page.hLast, "Last chapter and the road")
-    local sa, place, at = LastChapter(key, b, shared)
-    if sa then
-        local title = ns.StripColors(tostring(sa.title or "Adventure"))
-        if #title > 34 then title = title:sub(1, 32) .. "..." end
-        page.lastTitle:SetLabel(title, sa.storyId and head or muted)
-        page.lastTitle:SetScript("OnClick", function()
-            if sa.storyId then UI.OpenChronicle(sa.storyId) elseif sa.runId then UI.OpenRecording(sa.runId) end
-        end)
-        Put(page.lastTitle, 0, false)
-        local bits = {}
-        if place and place ~= "" then bits[#bits + 1] = place end
-        local day = ns.CompanionCopy.Day(at)
-        if day then bits[#bits + 1] = day end
-        if #bits > 0 then
-            -- (a dot between the title and where it was: no run-on)
-            page.lastWhere:SetText("- " .. table.concat(bits, ", "))
-            page.lastWhere:ClearAllPoints()
-            page.lastWhere:SetPoint("LEFT", page.lastTitle, "RIGHT", 6, 0)
-            page.lastWhere:SetWidth(math.max(40, textW - (page.lastTitle:GetWidth() or 0) - 6))
-            page.lastWhere:SetWordWrap(false)
-            page.lastWhere:Show()
-        end
-        y = y + 4
-    else
-        page.lastWhere:SetText("No book together yet.")
-        Put(page.lastWhere, 2)
-    end
-    local seen = ns.MetLastSeenText and ns.CompanionCopy.Seen(ns.MetLastSeenText(key))
+    -- 5. the road: their level, and where they were last seen when the
+    -- head has no bond line (the line already tells the last walk)
+    local seen = (not P.chronicle.head.bond) and ns.MetLastSeenText and ns.CompanionCopy.Seen(ns.MetLastSeenText(key))
     local mine = UnitLevel and tonumber(UnitLevel("player")) or nil
     local lvl = ns.CompanionCopy.Level(data.level, mine)
     local roadBits = {}
     if lvl then roadBits[#roadBits + 1] = lvl end
     if seen then roadBits[#roadBits + 1] = seen end
-    page.road:SetText("|cff" .. muted .. table.concat(roadBits, ". ") .. (#roadBits > 0 and "." or "") .. "|r")
-    if #roadBits > 0 then Put(page.road, 6) else y = y + 4 end
     -- their road, the latest steps they took (UI_Road.lua)
     local road = P.RoadText and P.RoadText(key, head, 3)
+    if #roadBits > 0 or road then Heading(page.hLast, "The road") end
+    page.road:SetText("|cff" .. muted .. table.concat(roadBits, ". ") .. (#roadBits > 0 and "." or "") .. "|r")
+    if #roadBits > 0 then Put(page.road, 6) end
     if road then
         page.roadText:SetText(K.Inked(road))
         Put(page.roadText, 8)
-    else
+    elseif #roadBits > 0 then
         y = y + 2
     end
 
-    -- 6. shared books
-    if #shared > 0 then
-        Heading(page.hBooks, "Shared books - " .. #shared)
-        local shown = math.min(#shared, 3)
-        for i = 1, shown do
-            local s = shared[#shared - i + 1]
-            local bl = BookLink(i)
-            local title = ns.StripColors(tostring(s.title or "Adventure"))
-            if #title > 38 then title = title:sub(1, 36) .. "..." end
-            bl:SetLabel(title .. ((s.storyId and "") or (s.live and "  (recording)") or "  (no story yet)"), s.storyId and head or muted)
-            bl:SetScript("OnClick", function()
-                if s.storyId then UI.OpenChronicle(s.storyId) elseif s.runId then UI.OpenRecording(s.runId) end
-            end)
-            Put(bl, 1, false, 8)
-        end
-        if #shared > shown then
-            page.booksMore:SetText("and " .. (#shared - shown) .. " more")
-            Put(page.booksMore, 0, nil, 8)
-        end
-        y = y + 8
-    end
+    -- 6. the shared chronicle: every book and quieter time together
+    local ch = P.chronicle.Draw(key, head, muted, textW)
+    if ch > 0 then Put(P.chronicle.frame, 10) end
 
     -- 7. the margin note, folded until it is wanted
     local note = P.Trim(data.note)

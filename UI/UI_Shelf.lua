@@ -168,7 +168,20 @@ do
     S.front = CreateFrame("Frame", nil, f)
     S.front:SetAllPoints(f)
     S.front:SetFrameLevel(f:GetFrameLevel() + 4)
-    R.Painted(S.front, T.layers.bookcase.rect, T.layers.bookcase, "bookcase")
+    S.frontPair = R.Painted(S.front, T.layers.bookcase.rect, T.layers.bookcase, "bookcase")
+    -- 1.1.1: "A dimmer room" darkens the painting under the books
+    -- (R.dimmer); this cut of the same painting stands over them, so it
+    -- takes the same shade, or the bookcase shows through lighter
+    function S.SyncFrontDim()
+        local k = ns.Get("roomDim") and (1 - (T.dimmer[4] or 0)) or 1
+        for _, when in ipairs({ "day", "night" }) do
+            local t = S.frontPair[when]
+            if t then t:SetVertexColor(k, k, k) end
+        end
+        return k
+    end
+    S.SyncFrontDim()
+    ns.Listen("setting", function(key) if key == "roomDim" then S.SyncFrontDim() end end)
     local over = S.front:GetFrameLevel() + 1
 
     local function Brass(parent, w, h)
@@ -216,9 +229,7 @@ do
     R.Ground(S.sortBtn, "knob")
     S.sortBtn.tipAnchor = "ANCHOR_RIGHT"
     S.sortBtn:HookScript("OnEnter", function(self)
-        UI.Tooltip(self, GOLD .. "Your books|r", "Arranged by: " .. (S.SORT_NAMES[ns.Get("shelfSort")] or S.SORT_NAMES.PLACE) .. ".",
-            "Click to sort the books on every shelf, or to find one.",
-            "|cff8f9ba8Drag a book to put it where you like; that is My own order.|r")
+        UI.Tooltip(self, GOLD .. "Your books|r")
     end)
     S.sortBtn:SetScript("OnClick", function(self) S.OpenSortMenu(self) end)
 
@@ -240,7 +251,7 @@ do
     S.nextBtn:SetScript("OnClick", function() S.TurnTo(S.page + 1) end)
     local function Which() return "Bookcase " .. (S.page or 1) .. " of " .. #(S.pages or { 1 }) .. "." end
     S.prevBtn:HookScript("OnEnter", function(self) UI.Tooltip(self, GOLD .. "The bookcase before|r", Which()) end)
-    S.nextBtn:HookScript("OnEnter", function(self) UI.Tooltip(self, GOLD .. "The next bookcase|r", "Your shelves go on there.", Which()) end)
+    S.nextBtn:HookScript("OnEnter", function(self) UI.Tooltip(self, GOLD .. "The next bookcase|r") end)
 
     -- a line across the upper boards when there is nothing to show yet
     S.emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -613,10 +624,7 @@ local function Plate(i)
     p:HookScript("OnEnter", function(self)
         if not self.shelfId then return end
         local sh = ns.FindShelf(self.shelfId)
-        UI.Tooltip(self, GOLD .. tostring(sh and sh.name or "Shelf") .. "|r",
-            S.OpenCloseup and "Click to see this shelf up close, with every title." or "Click to rename or delete this shelf, or to add a new one.",
-            S.OpenCloseup and "Right-click to rename or delete it, or to add a new shelf." or nil,
-            "|cff8f9ba8Drag a book onto a board to move it to that shelf.|r")
+        UI.Tooltip(self, GOLD .. tostring(sh and sh.name or "Shelf") .. "|r")
     end)
     p:HookScript("OnEnter", function() if S.LightCase then S.LightCase(true) end end)
     p:HookScript("OnLeave", function() if S.LightCase then S.LightCase(false) end end)

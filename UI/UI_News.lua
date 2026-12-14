@@ -381,6 +381,126 @@ local function Part(i)
     return pt
 end
 
+-- 1.3.0 (the author): a section with compare = true is a book comparison,
+-- not a list: each of its lines "Label: excerpt" stands in a parchment
+-- quote panel of its own, side by side (the first on the left in quiet
+-- ink, the next on the right in the heading's warm ink), the excerpt in
+-- the books' serif letters. Older letters never set it and read as before.
+local CMP = { gap = 14, pad = 10, label = 13, body = 14, minWidth = 680,
+    bodyFont = "Interface\\AddOns\\Retold\\Media\\Fonts\\EBGaramond-Regular.ttf",
+    fallback = "Fonts\\FRIZQT__.TTF",
+    tint = { 0.62, 0.44, 0.20, 0.10 }, edge = { 0.42, 0.30, 0.14, 0.45 } }
+news.CMP = CMP
+
+-- one quote panel (made once, kept on the section's part)
+local function ComparePanel(pt, k)
+    pt.cmp = pt.cmp or {}
+    local c = pt.cmp[k]
+    if c then return c end
+    c = CreateFrame("Frame", nil, news.inner)
+    c.tint = c:CreateTexture(nil, "BACKGROUND")
+    c.tint:SetTexture(UI.SOLID_TEX)
+    c.tint:SetVertexColor(CMP.tint[1], CMP.tint[2], CMP.tint[3], CMP.tint[4])
+    c.tint:SetAllPoints(c)
+    c.edges = {}
+    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+        local t = c:CreateTexture(nil, "BORDER")
+        t:SetTexture(UI.SOLID_TEX)
+        t:SetVertexColor(CMP.edge[1], CMP.edge[2], CMP.edge[3], CMP.edge[4])
+        t:SetPoint(e[1]); t:SetPoint(e[2])
+        if e[1] == "TOPLEFT" and e[2] == "BOTTOMLEFT" or e[1] == "TOPRIGHT" then t:SetWidth(1) else t:SetHeight(1) end
+        c.edges[#c.edges + 1] = t
+    end
+    c.label = R.OnSheet(c:CreateFontString(nil, "OVERLAY", "GameFontNormal"), nil, "LEFT")
+    pcall(c.label.SetFont, c.label, UI.GOLD_FONT, CMP.label, "")
+    c.label:SetPoint("TOPLEFT", CMP.pad, -CMP.pad)
+    c.body = R.OnSheet(c:CreateFontString(nil, "OVERLAY", "GameFontHighlight"), nil, "LEFT")
+    local ok, set = pcall(c.body.SetFont, c.body, CMP.bodyFont, CMP.body, "")
+    if not ok or set == false then pcall(c.body.SetFont, c.body, CMP.fallback, CMP.body - 1, "") end
+    if c.body.SetSpacing then c.body:SetSpacing(3) end
+    c:Hide()
+    pt.cmp[k] = c
+    return c
+end
+
+-- fills a compare section's panels from its lines; returns them
+local function CompareFill(pt, sec)
+    local shown = {}
+    for k, l in ipairs(sec) do
+        local c = ComparePanel(pt, k)
+        local label, rest = tostring(l):match("^([^:]+):%s+(.+)$")
+        c.label:SetText(R.Ink(label or "", k == 1 and "muted" or "head"))
+        c.body:SetText(R.Ink(rest or l))
+        c:Show()
+        shown[#shown + 1] = c
+    end
+    for k = #sec + 1, #(pt.cmp or {}) do pt.cmp[k]:Hide() end
+    return shown
+end
+
+-- lays a section's panels side by side from the top y at width w;
+-- every panel takes the tallest one's height; returns that height
+local function CompareLayout(pt, y, w)
+    local n = 0
+    for _, c in ipairs(pt.cmp or {}) do if c:IsShown() then n = n + 1 end end
+    if n == 0 then return 0 end
+    local cw = math.floor((w - CMP.gap * (n - 1)) / n)
+    local tall = 0
+    for _, c in ipairs(pt.cmp) do
+        if c:IsShown() then
+            c.label:SetWidth(cw - 2 * CMP.pad)
+            c.body:SetWidth(cw - 2 * CMP.pad)
+            c.body:ClearAllPoints()
+            c.body:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -5)
+            local h = math.floor((c.label:GetStringHeight() or 14) + 5 + (c.body:GetStringHeight() or 40) + 2 * CMP.pad + 0.5)
+            tall = math.max(tall, h)
+        end
+    end
+    local x = 0
+    for _, c in ipairs(pt.cmp) do
+        if c:IsShown() then
+            c:ClearAllPoints()
+            c:SetPoint("TOPLEFT", news.inner, "TOPLEFT", x, -y)
+            c:SetSize(cw, tall)
+            x = x + cw + CMP.gap
+        end
+    end
+    pt.cmpW, pt.cmpH = cw, tall
+    return tall
+end
+
+-- what the comparison really draws, for the next logout: panel sizes,
+-- column widths, the body font, the letter's height against what it needs,
+-- whether the words scroll, and whether a panel runs under the buttons
+local function CompareReport(v)
+    for i, pt in ipairs(news.parts) do
+        if pt.used and pt.compare then
+            local cols = {}
+            for k, c in ipairs(pt.cmp or {}) do
+                if c:IsShown() then
+                    local file, size = c.body:GetFont()
+                    local lh, bh = c.label:GetStringHeight() or 0, c.body:GetStringHeight() or 0
+                    cols[#cols + 1] = string.format("%d '%s' %dx%d label %d body %d font %s %s%s", k,
+                        tostring(c.label:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""),
+                        math.floor(tonumber(c:GetWidth()) or 0), math.floor(tonumber(c:GetHeight()) or 0),
+                        math.floor(lh + 0.5), math.floor(bh + 0.5), tostring(file or "?"):match("([^\\]+)$") or "?", tostring(size or "?"),
+                        (lh + 5 + bh + 2 * CMP.pad > (tonumber(c:GetHeight()) or 0) + 1) and " CLIPS" or "")
+                end
+            end
+            local range = tonumber(news.scroll:GetVerticalScrollRange()) or 0
+            local sb = news.scroll:GetBottom() or 0
+            local ct = news.close:GetTop() or 0
+            local info = string.format("section %d | columns %d, width %d, gap %d | %s | letter %dx%d, words %d, scroll %s | close top %d vs words bottom %d %s",
+                i, #cols, pt.cmpW or 0, CMP.gap, table.concat(cols, " ; "),
+                math.floor(tonumber(news:GetWidth()) or 0), math.floor(tonumber(news:GetHeight()) or 0),
+                math.floor(tonumber(news.inner:GetHeight()) or 0), range > 1 and string.format("%d px", math.floor(range)) or "none",
+                math.floor(ct), math.floor(sb), (ct > 0 and sb > 0 and ct > sb) and "OVERLAP" or "clear")
+            ns.Debug("news", "letter " .. tostring(v) .. " comparison: " .. info)
+            ns.SelfCheckSeen("news comparison", info)
+        end
+    end
+end
+
 -- a line "Lead: the rest" with its lead in the heading's ink
 local function Line(l)
     local lead, rest = tostring(l):match("^([^:]+):%s+(.+)$")
@@ -418,10 +538,14 @@ local function Layout(w)
                 pt.rule:SetPoint("TOPLEFT", news.inner, "TOPLEFT", 0, -y)
                 y = y + 6
             end
-            pt.body:SetWidth(w)
-            pt.body:ClearAllPoints()
-            pt.body:SetPoint("TOPLEFT", news.inner, "TOPLEFT", 0, -y)
-            y = y + math.floor((pt.body:GetStringHeight() or 40) + 0.5)
+            if pt.compare then
+                y = y + 4 + CompareLayout(pt, y + 4, w)
+            else
+                pt.body:SetWidth(w)
+                pt.body:ClearAllPoints()
+                pt.body:SetPoint("TOPLEFT", news.inner, "TOPLEFT", 0, -y)
+                y = y + math.floor((pt.body:GetStringHeight() or 40) + 0.5)
+            end
             if pt.sign then
                 news.sign:ClearAllPoints()
                 news.sign:SetPoint("TOPLEFT", news.inner, "TOPLEFT", 12, -(y + 8))
@@ -440,6 +564,10 @@ local function Fit()
     local w, h = R.Size()
     local top = (news.sub:IsShown() and 74 or 56) + (news.divider:IsShown() and 18 or 0)
     local width = math.max(440, math.min(620, math.floor(w * 0.6)))
+    -- (1.3.0: two columns side by side need the wider page)
+    for _, pt in ipairs(news.parts) do
+        if pt.used and pt.compare then width = math.max(width, math.min(CMP.minWidth, w - 60)) end
+    end
     local need
     for _ = 1, 4 do
         need = top + Layout(width - 68) + 64 + (news.intro:IsShown() and 22 or 0)
@@ -461,7 +589,13 @@ function news.Text()
     for _, pt in ipairs(news.parts) do
         if pt.used then
             if pt.head:IsShown() then out[#out + 1] = pt.head:GetText() or "" end
-            out[#out + 1] = pt.body:GetText() or ""
+            if pt.compare then
+                for _, c in ipairs(pt.cmp or {}) do
+                    if c:IsShown() then out[#out + 1] = (c.label:GetText() or "") .. "\n" .. (c.body:GetText() or "") end
+                end
+            else
+                out[#out + 1] = pt.body:GetText() or ""
+            end
         end
     end
     return table.concat(out, "\n")
@@ -471,25 +605,37 @@ end
 -- note. A section with plain = true is paragraphs, not a list.
 local function ShowLetter(v, lines)
     for _, pt in ipairs(news.parts) do
-        pt.used, pt.sign = false, nil
+        pt.used, pt.sign, pt.compare = false, nil, nil
         pt.head:Hide(); pt.rule:Hide(); pt.body:Hide()
+        for _, c in ipairs(pt.cmp or {}) do c:Hide() end
     end
     news.sign:Hide()
     local words = { news.title }
     for i, sec in ipairs(Sections(lines)) do
         local pt = Part(i)
         pt.used = true
-        local out = {}
-        for _, l in ipairs(sec) do out[#out + 1] = sec.plain and R.Ink(l) or Line(l) end
-        pt.body:SetText(table.concat(out, sec.plain and "\n\n" or "\n"))
-        pt.body:Show()
+        local panels
+        if sec.compare then
+            pt.compare = true
+            pt.body:SetText("")
+            panels = CompareFill(pt, sec)
+        else
+            local out = {}
+            for _, l in ipairs(sec) do out[#out + 1] = sec.plain and R.Ink(l) or Line(l) end
+            pt.body:SetText(table.concat(out, sec.plain and "\n\n" or "\n"))
+            pt.body:Show()
+        end
         local has = type(sec.head) == "string" and sec.head ~= ""
         pt.head:SetText(has and R.Ink(sec.head, "head") or "")
         pt.head:SetShown(has)
         pt.rule:SetShown(has)
         if sec.sign and SignShow() then pt.sign = true end
         if has then words[#words + 1] = pt.head end
-        words[#words + 1] = pt.body
+        if panels then
+            for _, c in ipairs(panels) do words[#words + 1] = c end
+        else
+            words[#words + 1] = pt.body
+        end
     end
     -- a letter (1.0): its own title, a line under it and the stamp; its
     -- Show me walks through what it names (else the guide, as before)
@@ -527,6 +673,7 @@ local function ShowLetter(v, lines)
             math.floor(tonumber(news:GetWidth()) or 0))
         ns.Debug("news", "letter " .. tostring(v) .. ": " .. info)
         ns.SelfCheckSeen("news letter heads", info)
+        CompareReport(v)
     end
     -- 0.8.1 part 6: the page writes itself in
     UI.motion.WriteIn(words, "news writes itself")

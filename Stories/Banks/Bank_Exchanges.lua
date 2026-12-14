@@ -56,7 +56,7 @@ local enUS = {
     ["route_debate"] = { need = { "intent:route_debate" }, lines = {
         "{who} {a}could not agree{z} at once on the way.", "{who} {a}talked over{z} which way to go.", "There was {a}some back and forth{z} between {who} about the way." } },
     ["panic"] = { need = { "intent:panic" }, lines = {
-        "For a moment it was {a}all shouting{z}.", "{who} {a}called out{z} over one another.", "There were {a}shouts for help{z} in the middle of it." } },
+        "For a moment it was {a}all shouting{z}.", "{who} {a}called out{z} over one another.", "There were {a}shouts for help{z} in the middle of the fight." } },
     ["celebration"] = { need = { "intent:celebration" }, lines = {
         "{who} {a}were pleased{z} with how it had gone, and said so.", "There were {a}glad words{z} from {who}.", "{who} {a}had a good word{z} for it." } },
     ["celebration.after:loot"] = { need = { "intent:celebration", "after:loot" }, lines = {
@@ -84,9 +84,20 @@ local enUS = {
     ["voice.mana"] = { need = { "voice:mana" }, lines = {
         "{S} ran short of mana more than once, and said so.", "More than once {S} had to call for a pause to drink." } },
     -- (1.1.0) the player's own way back after a wipe, from the places the recorder logged
+    -- (1.2: "long" only when it took long; "their" only when the fall took
+    -- every one of them and nobody was raised before they were in again:
+    -- they woke in {first}, the first outer place, and came back by {place})
     ["wayback"] = { need = { "wayback" }, lines = {
-        "{S} went back the long way round, by {place}.", "{S} walked the long way back, by {place}.",
+        "{S} went back round by {place}.", "{S} made the way back by {place}.",
         "The way back for {S} led round by {place}." } },
+    ["wayback.long"] = { need = { "wayback", "wayback:long" }, lines = {
+        "{S} went back the long way round, by {place}.", "{S} walked the long way back, by {place}." } },
+    ["wayback.their"] = { need = { "wayback", "wayback:their" }, lines = {
+        "Their spirits woke in {first}, and the walk back led by {place}.",
+        "They woke as spirits in {first}, and walked back by {place}." } },
+    ["wayback.their.long"] = { need = { "wayback", "wayback:their", "wayback:long" }, lines = {
+        "Their spirits woke in {first}, and the walk back was long.",
+        "They woke as spirits in {first}, and it was a long walk back by {place}." } },
 
     -- a chant or a battle cry: the lead of the quote
     ["cheer"] = { need = { "cheer" }, lines = {

@@ -253,7 +253,7 @@ local function Upgrade(info, gear)
     end
     return worst and (info.ilvl - worst) or nil
 end
--- The hero find's third line (Mor 10 Dec): first the receipts, the first that
+-- The hero find's third line (the author 10 Dec): first the receipts, the first that
 -- holds: the set; worn at once; the Need roll; for a class that can use it, a
 -- level still to reach or a big step up; bind on equip or a pattern. Else a
 -- keepsake chosen the same every time for the same book (Tale.Seeded): a

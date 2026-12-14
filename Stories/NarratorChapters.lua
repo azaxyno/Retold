@@ -9,6 +9,17 @@
 local _, ns = ...
 local Tale = ns.narratorTale
 
+-- (12 Dec) a line of chat shorthand ("gz maren", "ty all", "brb") is
+-- told where it was said, but never names a chapter
+Tale.CHAT_SHORTHAND = { gz = true, grats = true, gratz = true, grz = true, ty = true, thx = true, tyvm = true, lol = true, lmao = true,
+    brb = true, afk = true, oom = true, gg = true, wp = true, np = true, kk = true, ok = true, k = true, inc = true, pls = true, plz = true }
+function Tale.ChatShorthand(text)
+    for w in tostring(text or ""):lower():gmatch("[%a']+") do
+        if Tale.CHAT_SHORTHAND[w] then return true end
+    end
+    return false
+end
+
 -- The paragraphs cut into chapters of about the same weight. A wipe
 -- opens a chapter; a chapter ends after a boss, not in the middle of a
 -- scene. (The open road, and a book with no plan.)
@@ -121,7 +132,7 @@ function Tale.Chapters(blocks, max, world, plan)
                 local words = select(2, g.text:gsub("%S+", ""))
                 -- the best short line: one said about a fall first, then the longest
                 local rank = (b.kind == "fall" and 10 or 0) + words
-                if words >= 2 and words <= 4 and (not gem or rank > gem.rank) then
+                if words >= 2 and words <= 4 and not Tale.ChatShorthand(g.text) and (not gem or rank > gem.rank) then
                     -- (1.0: who said it and around what, for the back cover)
                     gem = { text = g.text, rank = rank, u = g.u, fall = b.kind == "fall", wipe = b.wipe,
                         before = b.kind == "fall" and g.u and tonumber(g.u.t) and g.u.t < (tonumber(b.t) or 0) or nil }

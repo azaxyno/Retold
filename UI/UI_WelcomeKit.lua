@@ -120,7 +120,7 @@ function Kt.Button(parent, w, h, text)
     b:SetWords(text)
     b:SetScript("OnEnter", function(self)
         self.fill:SetColorTexture(Bn.over[1], Bn.over[2], Bn.over[3], 1)
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
     b:SetScript("OnLeave", function(self)
         self.fill:SetColorTexture(Bn.fill[1], Bn.fill[2], Bn.fill[3], 1)
@@ -144,7 +144,7 @@ function Kt.Link(parent, text, kind, size)
     b.under:SetColorTexture(tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255, 0.6)
     b.under:SetPoint("TOPLEFT", b.label, "BOTTOMLEFT", 0, -1)
     b.under:SetPoint("TOPRIGHT", b.label, "BOTTOMRIGHT", 0, -1)
-    b:SetScript("OnEnter", function(self) if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end end)
+    b:SetScript("OnEnter", function(self) if self.tipTitle then UI.Tooltip(self, self.tipTitle) end end)
     b:SetScript("OnLeave", UI.HideTooltip)
     return b
 end

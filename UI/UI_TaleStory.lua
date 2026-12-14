@@ -94,9 +94,13 @@ end
 local function TrimBottom(at)
     local vh = ViewH()
     local h = vh
-    for _, ln in ipairs(TL.lines) do
+    for k, ln in ipairs(TL.lines) do
         if ln.bottom > at + vh then
-            if ln.top >= at then h = math.max(20, ln.top - at) end
+            if ln.top >= at then
+                -- (1.3, UI_TaleFold.lua) never inside a quote or a staged block
+                local j = TL.FoldLine and TL.FoldLine(TL.lines, k, at, vh) or k
+                h = math.max(20, TL.lines[j].top - at)
+            end
             break
         end
     end
@@ -209,10 +213,10 @@ local function PoolTex(i, file, layer)
     return t
 end
 
--- the current scene: a feathered warm wash behind it (Mor 10 Dec: no hard
+-- the current scene: a feathered warm wash behind it (the author 10 Dec: no hard
 -- edge; the wash a little wider and taller than the words). scene-wash.png,
 -- else ink-wash.png tinted gold-sepia.
--- (Mor 10 Dec, second look: still a dark patch; a soft warm tint at 0.17.
+-- (the author 10 Dec, second look: still a dark patch; a soft warm tint at 0.17.
 -- Options > Short tales > Scene highlight: WASH, BAR (a thin edge) or NONE.)
 TL.WASH = { file = "scene-wash.png", fallback = "ink-wash.png", tint = { 0.86, 0.72, 0.46, 0.34 }, padX = 14, padY = 8, alpha = 0.17,
     barW = 2, barColor = { 0.54, 0.16, 0.10, 0.85 } }
@@ -240,6 +244,10 @@ end
 -- that opens a card ends in a small ink mark inside its link, a speech
 -- mark when something was said, a quill otherwise (hidden if no hover data)
 TL.LINK_MARK = { say = "ink-speech.png", other = "ink-quill.png", size = 13 }
+-- (1.3) a fight row of Page 2 under the chronicler wears the bold sepia skull: one to three of
+-- them, or one and "xN"; no mark anywhere on Page 1 or in the book
+TL.GRAVE = { art = "ink-death.png", rowSize = 13 }
+function TL.GraveFile() return TL.GRAVE.art end
 function TL.HasCardData(c)
     if type(c) ~= "table" then return false end
     return c.say ~= nil or (type(c.all) == "table" and #c.all > 0)
@@ -276,6 +284,8 @@ end
 -- its own, set in from the margin, with air above and below and a thin
 -- ember rule after it (the playbook's "Illuminated Interlude").
 TL.INTER = { gap = 13, indent = 14, star = 18 }
+-- (1.3) a level-up block's air: above, below with its rule, below without
+TL.LV = { before = 4, after = 12, afterBare = 4 }
 TL.BEAT = { indent = 21, rule = 12 }
 TL.CAP = { size = 50, w = 34, lines = 3 }
 TL.hair = body:CreateTexture(nil, "ARTWORK")
@@ -344,6 +354,8 @@ function TL.LayLeft(tale)
         local ln = lineAt and TL.lines[lineAt]
         if ln and bottom > ln.bottom then ln.bottom = bottom end
     end
+    -- (1.3) only a scene the chronicler told keeps its quotes whole at the fold
+    local tieOn = false
     local function Line(kind, size, text, gap, indent)
         nfs = nfs + 1
         kind, size = TL.LeftType(kind, size)
@@ -359,16 +371,27 @@ function TL.LayLeft(tale)
         for k = 0, n - 1 do
             TL.lines[#TL.lines + 1] = { top = y + k * step, bottom = y + (k + 1) * step }
         end
+        if tieOn and TL.TieQuotes then TL.TieQuotes(text, kind, size, L.w - (indent or 0), lineAt, n) end
+        TL.lastLine = tieOn and { text = text, kind = kind, size = size, width = L.w - (indent or 0), first = lineAt, n = n } or nil
         y = y + h + (gap or 6)
         return fs
     end
     local spread = TL.IsSpread(tale)
     TL.SetSpread(spread)
-    TL.beatSeen, TL.capSeen = 0, nil
+    TL.beatSeen, TL.capSeen, TL.longestPara, TL.lvSeen, TL.headSeen = 0, nil, 0, 0, nil
+    TL.stageSeen = {}
+    if TL.foldSeen then TL.foldSeen = { ties = 0, paras = 0, missed = 0, blocks = 0, leads = 0 } end
     if spread then
         -- (10 Dec, the approved spread) the place and the night in capitals
         -- over a hairline; the company stands on the other page
-        Line("title", 14, "|cff" .. TL.MUTED .. tostring(tale.kicker or tale.title or ""):upper() .. "|r", 7)
+        -- (14 Dec) the head is the book's own name; the place and the night
+        -- stand under it as a quiet line, unless they only repeat it
+        local head, sub = tostring(tale.title or ""), tostring(tale.kicker or "")
+        if head == "" then head, sub = sub, "" end
+        if sub:lower() == head:lower() then sub = "" end
+        TL.headSeen = head:upper() .. (sub ~= "" and (" / " .. sub) or "")
+        Line("title", 14, "|cff" .. TL.MUTED .. head:upper() .. "|r", sub ~= "" and 2 or 7)
+        if sub ~= "" then Line("italic", 12, "|cff" .. TL.MUTED .. sub .. "|r", 7) end
         TL.hair:ClearAllPoints()
         TL.hair:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -y)
         TL.hair:SetWidth(L.w)
@@ -403,6 +426,7 @@ function TL.LayLeft(tale)
     local I = TL.INTER
     for i, sc in ipairs(tale.scenes) do
         local top = y
+        tieOn = sc.v2 == true
         if spread then
             Line("title", 15.5, "|cff" .. TL.RED .. sc.head .. "|r", 6)
         else
@@ -414,35 +438,101 @@ function TL.LayLeft(tale)
             Line("title", 15, "|cff" .. TL.RED .. sc.head .. "|r", 4, 36)
             Reach(leafTop + 18)
         end
-        if (sc.text or "") ~= "" then
-            local inked = (UI.book and UI.book.Inked) and UI.book.Inked(sc.text) or sc.text
-            local text = TL.Marked(inked, tale.cards)
-            -- (the first scene of the spread opens on a drop capital)
-            local split = spread and i == 1 and TL.DropCap(text)
-            if split then
-                nfs = nfs + 1
-                local cap = PoolFS(nfs, "title", TL.CAP.size)
-                cap:SetWidth(TL.CAP.w + 4)
-                cap:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -(y - 2))
-                cap:SetText("|cff" .. TL.RED .. split.cap .. "|r")
-                local capTop = y
-                for k, ln in ipairs(split.lines) do
-                    Line("body", 17.5, ln, (k == #split.lines and split.rest == "") and 6 or 0, TL.CAP.w + 6)
-                end
-                Reach(capTop + TL.CAP.size)
-                if split.rest ~= "" then Line("body", 17.5, split.rest, 6) end
-                TL.capSeen = split.cap .. " over " .. #split.lines .. " lines"
+        -- (1.3) a staged block of the new Page 1 stands where its lead line
+        -- ends (NarratorScenesV2.lua V.MARK); the rest of the scene follows it
+        local beat = type(sc.beat) == "table" and type(sc.beat.say) == "table" and #sc.beat.say > 0 and sc.beat or nil
+        local before, after = sc.text or "", nil
+        if beat and beat.kind == "stage" then
+            local at = before:find("|n", 1, true)
+            if at then before, after = before:sub(1, at - 1), before:sub(at + 2):gsub("^%s+", "") end
+        end
+        -- (1.3, 13 Dec) a level-up block of the chronicler's page: the star at the margin, one line
+        -- or two of italic ember ink that opens the card of every ding in it, and a thin rule after
+        -- it unless the scene ends there or another divider follows. Never a quill: only lords,
+        -- finds and quotes wear one.
+        local function LayBlock(blk, rule)
+            if type(blk) ~= "table" or (blk.words or "") == "" then return end
+            y = y + TL.LV.before
+            ntex = ntex + 1
+            local star = PoolTex(ntex, "ink-star.png")
+            star:SetSize(I.star, I.star)
+            star:SetPoint("TOPLEFT", body, "TOPLEFT", PAD + I.indent, -(y + 2))
+            local words = "|cff" .. TL.EMBER .. blk.words .. "|r"
+            if blk.key then words = "|Hrpctale:" .. blk.key .. "|h" .. words .. "|h" end
+            local starTop = y + 2
+            Line("italic", 17.5, words, 3, I.indent + I.star + 4)
+            Reach(starTop + I.star)
+            TL.lvSeen = (TL.lvSeen or 0) + 1
+            if rule then
+                ntex = ntex + 1
+                local r = PoolTex(ntex, "ink-orn-flourish-short.png")
+                r:SetSize(L.w * 0.42, 10)
+                r:SetVertexColor(0.78, 0.45, 0.24, 0.6)
+                r:SetPoint("TOPLEFT", body, "TOPLEFT", PAD + I.indent, -y)
+                y = y + TL.LV.after
             else
-                Line("body", 17.5, text, 6)
+                y = y + TL.LV.afterBare
             end
         end
+        local LayText
+        function LayText(text, opening)
+        -- (1.3) the blocks stand where their marker is: the prose before it, the block, the prose after it
+        if (text or ""):find("\2B%d+\3") then
+            local from, firstSeg = 1, true
+            while true do
+                local a, b, id = text:find("\2B(%d+)\3", from)
+                local seg = text:sub(from, (a or #text + 1) - 1):gsub("^%s+", ""):gsub("%s+$", "")
+                if seg ~= "" then LayText(seg, opening and firstSeg) firstSeg = false end
+                if not a then break end
+                local blk = sc.lvBlocks and sc.lvBlocks[tonumber(id)]
+                LayBlock(blk, blk and blk.fl)
+                from = b + 1
+            end
+            return
+        end
+        if (text or "") ~= "" then
+            -- (12 Dec) a long scene is laid as short paragraphs (Scenes.Paragraphs)
+            local paras = opening and sc.paras or nil
+            if type(paras) ~= "table" or #paras == 0 then
+                paras = (ns.narratorScenes and ns.narratorScenes.Paragraphs) and ns.narratorScenes.Paragraphs(text) or { text }
+            end
+            for pi, ptext in ipairs(paras) do
+                local inked = (UI.book and UI.book.Inked) and UI.book.Inked(ptext) or ptext
+                local text = TL.Marked(inked, tale.cards)
+                local words = select(2, ns.StripColors(text):gsub("|H[^|]*|h", ""):gsub("|T[^|]*|t", ""):gsub("|h", ""):gsub("%S+", ""))
+                TL.longestPara = math.max(TL.longestPara or 0, words)
+                -- (the first scene of the spread opens on a drop capital)
+                local split = opening and spread and i == 1 and pi == 1 and TL.DropCap(text)
+                if split then
+                    nfs = nfs + 1
+                    local cap = PoolFS(nfs, "title", TL.CAP.size)
+                    cap:SetWidth(TL.CAP.w + 4)
+                    cap:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -(y - 2))
+                    cap:SetText("|cff" .. TL.RED .. split.cap .. "|r")
+                    local capTop = y
+                    for k, ln in ipairs(split.lines) do
+                        Line("body", 17.5, ln, (k == #split.lines and split.rest == "") and 6 or 0, TL.CAP.w + 6)
+                    end
+                    Reach(capTop + TL.CAP.size)
+                    if split.rest ~= "" then Line("body", 17.5, split.rest, 6) end
+                    TL.capSeen = split.cap .. " over " .. #split.lines .. " lines"
+                else
+                    Line("body", 17.5, text, 6)
+                end
+            end
+        end
+        end
+        LayText(before, true)
+        -- (13 Dec) the lead sentence of a staged block goes with the block at the fold
+        if tieOn and beat and beat.kind == "stage" and TL.TieLead and (before or "") ~= "" then TL.TieLead(TL.lastLine) end
         -- (10 Dec) the talk lifted out of the scene: two lines, indented
         -- behind an ember rule, "+N lines" opens every line of it
-        local beat = type(sc.beat) == "table" and type(sc.beat.say) == "table" and #sc.beat.say > 0 and sc.beat or nil
         if beat then
             y = y + 2
             local beatTop = y
+            local beatFirst = #TL.lines + 1
             for _, say in ipairs(beat.say) do Line("body", 16.5, say, 1, TL.BEAT.indent) end
+            if tieOn and beat.kind == "stage" and TL.TieBlock then TL.TieBlock(beatFirst, #TL.lines) end
             if N(beat.more, 0) > 0 and beat.key then
                 local M = TL.LINK_MARK
                 Line("italic", 14, "|Hrpctale:" .. beat.key .. "|h|T" .. ART .. M.say .. ":13:13:0:-1|t |cff" .. TL.RED
@@ -457,10 +547,18 @@ function TL.LayLeft(tale)
             rule:SetPoint("TOPLEFT", body, "TOPLEFT", PAD + TL.BEAT.rule, -beatTop)
             y = y + 4
             TL.beatSeen = TL.beatSeen + 1
+            -- (1.3) a staged block of the new Page 1: what the game drew, for the next logout
+            if beat.kind == "stage" then
+                local h = y - beatTop
+                TL.stageSeen[#TL.stageSeen + 1] = string.format("scene %d, %d lines said, %d px, %s, text after it %s", i, #beat.say, math.floor(h),
+                    h > ViewH() and "clipped (taller than the view)" or "fits the view", after and "yes" or "no")
+            end
         end
+        LayText(after, false)
         for _, b in ipairs(sc.levels or {}) do
-            -- (a routine step is told by its star on the map, the ribbon and the company only)
-            if b.tier ~= "routine" then
+            -- (a routine step is told by its star on the map, the ribbon and the company only;
+            -- 1.3: a step told inside the prose, where it happened, has no banner under the scene)
+            if b.tier ~= "routine" and not b.inline then
                 y = y + I.gap - 6
                 ntex = ntex + 1
                 local star = PoolTex(ntex, "ink-star.png")
@@ -515,17 +613,62 @@ function TL.LayLeft(tale)
     body:SetHeight(math.max(10, y + 12))
     TL.ScrollTo(0)
     TL.SeePage1(tale, y + 12)
+    if TL.SeeFold then TL.SeeFold(0, ViewH()) end
 end
 -- what Page 1 laid, for the next logout
 function TL.SeePage1(tale, used)
-    local line = string.format("%s, used %d of %d px, scenes %d, beats %d, drop cap %s, wash %s",
+    local line = string.format("%s, used %d of %d px, scenes %d, beats %d, drop cap %s, wash %s, longest paragraph %d words, level blocks %d (star and ember ink, no quill)",
         TL.spread and "spread" or "classic", math.floor(used or 0), math.floor(ViewH()), #(tale.scenes or {}),
-        TL.beatSeen or 0, tostring(TL.capSeen or "none"), tostring(TL.washArt))
+        TL.beatSeen or 0, tostring(TL.capSeen or "none"), tostring(TL.washArt), TL.longestPara or 0, TL.lvSeen or 0)
     if ns.SelfCheckSeen then
         ns.SelfCheckSeen("tale page1", line)
+        ns.SelfCheckSeen("tale page1 header", tostring(TL.spread and TL.headSeen or "none") .. " (book: " .. tostring(tale.title) .. ", kind " .. tostring(tale.kind) .. ")")
+        ns.SelfCheckSeen("tale page1 longest paragraph", tostring(TL.longestPara or 0) .. " words")
+        -- (1.3) the new Page 1's staged talk: blocks drawn, lines, height, clipped or not
+        if TL.stageSeen and #TL.stageSeen > 0 then
+            ns.SelfCheckSeen("tale page1 staged talk", #TL.stageSeen .. " block(s): " .. table.concat(TL.stageSeen, "; "))
+        end
         ns.SelfCheckSeen("tale scene mark", TL.HighlightMode() .. ", " .. tostring(TL.washArt) .. ", alpha " .. tostring(TL.WASH.alpha))
     end
     if ns.Debug then ns.Debug("ui", "tale page 1: " .. line) end
+    TL.SeeTalk(tale)
+end
+-- (1.2) what Page 1's talk was made of, counts only: the talk cards, the
+-- Tier 1 tellings (routine talk told in the narrator's own words) that have
+-- their typed lines in a card of their scene and those that have not, and
+-- the lords the run killed that Page 1 does not name
+function TL.SeeTalk(tale)
+    local cards, withCard, without, names, unnamed = 0, 0, 0, 0, 0
+    local all = {}
+    for _, sc in ipairs(type(tale.scenes) == "table" and tale.scenes or {}) do
+        all[#all + 1] = tostring(sc.text or "")
+        local held = {}
+        for _, tk in ipairs(type(sc.talk) == "table" and sc.talk or {}) do
+            cards = cards + 1
+            for _, l in ipairs(type(tk.lines) == "table" and tk.lines or {}) do
+                if type(l) == "table" and type(l.text) == "string" then held[l.text:gsub("[%.!%?]+$", ""):lower()] = true end
+            end
+        end
+        if type(sc.beat) == "table" then cards = cards + 1 end
+        for _, t in ipairs(type(sc.tier1) == "table" and sc.tier1 or {}) do
+            local ok = type(t.raw) == "table" and #t.raw > 0
+            for _, raw in ipairs(ok and t.raw or {}) do
+                if not held[tostring(raw):gsub("[%.!%?]+$", ""):lower()] then ok = false end
+            end
+            if ok then withCard = withCard + 1 else without = without + 1 end
+        end
+    end
+    local whole = table.concat(all, " ")
+    for key, c in pairs(type(tale.cards) == "table" and tale.cards or {}) do
+        if type(c) == "table" and c.kind == "boss" then
+            names = names + 1
+            if not whole:find("rpctale:" .. key .. "|", 1, true) then unnamed = unnamed + 1 end
+        end
+    end
+    local said = string.format("cards %d, Tier 1 tellings with a card %d, without %d, lords killed %d, not named on Page 1 %d",
+        cards, withCard, without, names, unnamed)
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("tale talk", said) end
+    if ns.Debug then ns.Debug("ui", "tale talk: " .. said) end
 end
 TL.LayStory = TL.LayLeft
 
@@ -636,11 +779,18 @@ function TL.ShowCardTip(key)
     if not c then return end
     local isPerson = c.kind == "person" or c.person ~= nil
     if isPerson or not TL.HasCardData(c) then return end
+    -- (1.3 polish) several dings in one block: the shared moment once, then
+    -- each one under their own head (Tale.SplitShared)
+    if type(c.blocks) == "table" and TL.BlockLines then
+        local bl = TL.BlockLines(c.blocks)
+        if #bl > 0 then return TL.ShowPersonSlip(key, c.t or "", bl, "", view) end
+    end
     local lines = {}
     local say = SayLine(c.say)
     if say then lines[#lines + 1] = say end
-    -- (on the spread the slip is the whole card: every line of an exchange)
-    local most = TL.spread and 12 or 4
+    -- (on the spread the slip is the whole card: every line of an exchange;
+    -- a lord's card holds its look and the fight's facts, up to six)
+    local most = TL.spread and 12 or (c.kind == "boss" and 6 or 4)
     for _, l in ipairs(c.all or {}) do
         if #lines >= most then break end
         if not (c.say and l.text == c.say.text) then lines[#lines + 1] = SayLine(l) end

@@ -34,6 +34,9 @@
 --   long, quick, nofall     the fight's length; nobody lost in it
 --   save, fall     a friend of the inner circle kept someone standing,
 --                  or fell ({who})
+--   noName     the lord has no name the night kept (inner.save.plain)
+--   inKill, afterWall, many, lastLord, one, again    (1.3, switch on)
+--              what the fight was when a friend fell; "again" is never set
 --   callout    a line of the raid's leader that the night kept ({quote})
 --   set, bonus | full    the recorder's own set ({set}): the plain line
 --                  only; the set's own telling is the sets thread's
@@ -134,6 +137,12 @@ local enUS = {
         "The way went on.",
         "More of the place lay ahead, and {crowd} went on into it.",
         "{Crowd} went deeper.",
+        "There was no stopping, and {crowd} moved on.",
+        "{Crowd} did not linger and went further in.",
+        "Another stretch opened ahead, and {crowd} took it.",
+        "On went {crowd}, into what was left of the place.",
+        "{Crowd} pressed forward.",
+        "The next of the place was already waiting.",
     } },
     ["rest"] = { need = { "rest" }, lines = {
         "{Crowd} rested a while before going on.",
@@ -172,6 +181,11 @@ local enUS = {
         "So much of the place was theirs now.",
         "Behind them that part of the place lay quiet.",
         "Nothing stood behind them any more.",
+        "That ground, at least, was theirs.",
+        "The way behind them lay still.",
+        "It was quiet where they had been.",
+        "What had held that ground held it no longer.",
+        "They left that part of the place empty of enemies.",
     } },
     ["late.join"] = { need = { "who", "join" }, lines = {
         "{who} joined them late.",
@@ -185,18 +199,18 @@ local enUS = {
     -- ---- lords that fell in one meeting, told together ---------------
     ["montage.one"] = { need = { "montage", "one" }, lines = {
         "{Lord} gave them no trouble.",
-        "{Lord} went down without holding them up.",
+        "{Lord} fell without holding them up.",
         "{Lord} fell, and nobody had to face that fight again.",
     } },
     ["montage.some"] = { need = { "montage", "some" }, lines = {
         "{Lords} fell one after the other.",
-        "{Lords} went down in turn, and none of them held {crowd} long.",
+        "{Lords} fell in turn, and none of them held {crowd} long.",
         "Neither time nor trouble was lost on {lords}.",
     } },
     ["montage.many"] = { need = { "montage", "many" }, lines = {
         "{Lords} and the others after them fell one by one.",
         "{Lords} fell, and more after them, each in a single meeting.",
-        "One by one they went down: {lords}, and the rest of that stretch with them.",
+        "One by one they fell: {lords}, and the rest of that stretch with them.",
     } },
 
     -- ---- a lord that turned them back ---------------------------------
@@ -212,7 +226,7 @@ local enUS = {
     ["tries.some"] = { need = { "wipes", "some" }, lines = {
         "{Lord} turned {crowd} back more than once.",
         "More than once {crowd} went at {lord} and came away beaten.",
-        "{Lord} would not go down easily, and {crowd} had to gather and go back in.",
+        "{Lord} would not yield easily, and {crowd} had to gather and go back in.",
     } },
     ["tries.wall"] = { need = { "wipes", "wall" }, lines = {
         "Again and again {crowd} went in against {lord}, and again and again came out beaten.",
@@ -299,10 +313,44 @@ local enUS = {
         "{who} kept one of them standing before {lord} when it was nearly too late.",
         "It was {who} who held one of them back from falling, there before {lord}.",
     } },
+    -- (1.3) the same, for a lord the night kept no name for
+    ["inner.save.plain"] = { need = { "save", "who", "noName" }, lines = {
+        "{who} caught one of them at the very edge and would not let go.",
+        "{who} kept one of them standing when it was nearly too late.",
+        "It was {who} who held one of them back from falling.",
+    } },
     ["inner.fall"] = { need = { "fall", "who" }, lines = {
         "{who} fell before {lord}.",
-        "{who} went down in the fight with {lord}.",
+        "{who} dropped in the fight with {lord}.",
         "The fight with {lord} put {who} on the ground.",
+    } },
+    -- (1.3, with the chronicler's switch on) a friend's fall by what the
+    -- night saved of that fight; the plain inner.fall stays the fallback
+    ["inner.fall.kill"] = { need = { "fall", "who", "inKill" }, lines = {
+        "{who} dropped in the final push as {lord} fell.",
+        "{who} was put down before {lord} was beaten.",
+    } },
+    ["inner.fall.wall"] = { need = { "fall", "who", "afterWall" }, lines = {
+        "In another hard try against {lord}, {who} was put down.",
+        "The fight with {lord} put {who} on the ground.",
+    } },
+    ["inner.fall.many"] = { need = { "fall", "who", "many" }, lines = {
+        "{Lord} tore through {crowd}, putting {who} down among the fallen.",
+        "{who} fell before {lord}.",
+    } },
+    ["inner.fall.last"] = { need = { "fall", "who", "lastLord" }, lines = {
+        "{who} dropped in the final stand before {lord}.",
+        "{who} fell before {lord}.",
+    } },
+    ["inner.fall.one"] = { need = { "fall", "who", "one" }, lines = {
+        "{who} caught the worst of {lord}'s assault and dropped.",
+        "{who} dropped in the fight with {lord}.",
+    } },
+    -- (banked only: the night saves a friend once a lord, so "again" is
+    -- never known in 1.3 and this need is never set)
+    ["inner.fall.again"] = { need = { "fall", "who", "again" }, lines = {
+        "{Lord} put {who} down again before the fight was done.",
+        "{who} dropped in the fight with {lord}.",
     } },
     ["callout"] = { need = { "callout" }, lines = {
         "A call went out over {crowd}: {quote}",
@@ -350,6 +398,11 @@ local enUS = {
         "They did not stay long, and wasted none of it.",
         "A short road, walked cleanly, and then home.",
         "It was a short visit, and a full one.",
+    } },
+    ["end.hardvisit"] = { need = { "end", "the_hard_visit" }, lines = {
+        "It was a short visit, and it was not an easy one.",
+        "They did not stay long, and every try of it was hard-fought.",
+        "The visit was brief, and it cost them more than its length let on.",
     } },
     ["end.smooth"] = { need = { "end", "the_clean_clear" }, lines = {
         "It went the way such nights go when everyone knows the work.",
@@ -490,6 +543,7 @@ local TITLES = {
     the_breakthrough = { "The Fall of {lord}", "Past {lord}", "A Door Opens in {place}", "A Door Opens" },
     the_long_night = { "The Long Night", "Before {lord}", "The Wall in {place}", "{place}, Unbroken" },
     the_short_wing = { "A Short Road in {place}", "A Visit to {place}", "Into {place}" },
+    the_hard_visit = { "Hard-Fought in {place}", "A Hard Night in {place}", "Before {lord}", "Into {place}" },
     the_clean_clear = { "Through {place}", "The Halls of {place}", "{place}, End to End" },
     the_single_foe = { "Against {lord}", "Before {lord}", "Into {place}" },
     the_steady_road = { "A Long Road in {place}", "Deep in {place}", "The Steady Night" },

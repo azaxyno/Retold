@@ -124,7 +124,7 @@ function ns.BuildAdventureSummary(adv)
         Gap()
     end
 
-    -- 0.6.4: older runs listed "Morai" and "Morai Galeclaw" apart
+    -- 0.6.4: older runs listed "Tavish" and "Tavish Ironbrook" apart
     local parts = ns.MergedRoster(adv.participants)
     if StatShown("roster", adv) and (#parts > 1 or not IsWorld(adv)) then
         Head(IsWorld(adv) and "Companions on the road:" or "Party Roster:")
@@ -278,11 +278,18 @@ function ns.GetKnownCompanionNotes(adv)
         if CleanNote(src.relationship) ~= "" then table.insert(rel, CleanNote(src.relationship)) end
         if CleanNote(src.tone) ~= "" then table.insert(rel, CleanNote(src.tone)) end
         local epithet = CleanNote(src.epithet)
-        if note ~= "" or #rel > 0 or epithet ~= "" then
+        -- 1.2: the frozen archetypes (0 to 2); nil or empty prints nothing
+        local traitsSrc = type(copy.traits) == "table" and copy.traits or (entry and entry.traits)
+        local traits = {}
+        for _, t in ipairs(type(traitsSrc) == "table" and traitsSrc or {}) do
+            if type(t) == "string" and t ~= "" and #traits < 2 then traits[#traits + 1] = t end
+        end
+        if note ~= "" or #rel > 0 or epithet ~= "" or #traits > 0 then
             local max = ns.KNOWN_NOTE_MAX
             local parts = {}
             if epithet ~= "" then table.insert(parts, '"' .. epithet .. '"') end
             if #rel > 0 then table.insert(parts, table.concat(rel, ", ")) end
+            if #traits > 0 then table.insert(parts, "traits: " .. table.concat(traits, ", ")) end
             if note ~= "" then table.insert(parts, ns.ClipCompanionNote(note, max)) end
             local kind = (entry and entry.kind) or copy.kind
             local shown = key or name

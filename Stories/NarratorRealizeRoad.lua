@@ -22,6 +22,40 @@ local Tale = ns.narratorTale
 local WALK = Tale.WALK
 local FOLLOWS, MINOR, FILL = Tale.FOLLOWS, Tale.MINOR, Tale.FILL
 
+-- (1.3, #486) a road line is drawn from the wordings that may follow the
+-- sentence before it: none that ends in "there." after one that does (all of
+-- them when none is left). `extra`: wordings added to the key's own.
+local function Plain(s)
+    return (Tale.Unmark(tostring(s or "")):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+local function EndsThere(s) return Plain(s):lower():find("there%.%s*$") ~= nil end
+local function HeadVerb(tpl)
+    for word in tostring(tpl or ""):gmatch("%S+") do
+        if not word:find("{", 1, true) then return word:lower() end
+    end
+    return nil
+end
+local function Wordings(w, key, drop, extra)
+    local base = w.W.lines[key]
+    if type(base) == "string" then base = { base } end
+    local all = {}
+    for _, l in ipairs(base or {}) do all[#all + 1] = l end
+    for _, l in ipairs(extra or {}) do all[#all + 1] = l end
+    local keep = {}
+    for _, l in ipairs(all) do if not drop(l) then keep[#keep + 1] = l end end
+    return #keep > 0 and keep or all
+end
+local function LastSaid(para) return para and para.s and para.s[#para.s] end
+-- (1.3) a foe with a row in BossWords.lua (a known elite of the road) is
+-- told on its own, by WALK.namedkill, and never inside a list of foes
+local function HasRow(name) return ns.BossWords and ns.BossWords(name) ~= nil or false end
+Tale.RoadHasRow = HasRow
+-- (1.3) the party's pronouns on the road, or the one traveller's own
+local function RoadSlots(W, t, solo)
+    local they = solo and t.he or "they"
+    return { they = they, They = W.Cap(they), them = solo and t.him or "them", their = solo and t.his or "their" }
+end
+
 -- =========================================================
 -- The gathering: who came, one by one, strangers as strangers (1.0)
 -- =========================================================
@@ -52,13 +86,63 @@ end
 -- =========================================================
 -- Quests as errands
 -- =========================================================
+-- (1.3, quest batching) on the open road, the errands a book does not tell
+-- one by one (NarratorErrands.lua E.Pick) are one sentence, at the end of the day's
+-- last errand paragraph (or where the last errand stands); a FILL line
+local function LandNow(w)
+    local st = w.st
+    if st.land ~= nil then return st.land end
+    local z = tostring(w.read.adv and w.read.adv.zone or "")
+    local land = z:match("^(.-) %- ") or z
+    return land ~= "" and land or false
+end
+local function Batch(w)
+    local st, pen, W = w.st, w.pen, w.W
+    local b = st.batch
+    if not b or b.n < 2 or b.said then return end
+    b.said = true
+    local they = "they"
+    if w.solo then
+        local pr = w.P.Pron(w.you)
+        they = pr and pr.sub or pen.Name(w.you)
+    end
+    local key = b.land and "errand.batchPlace" or "errand.batch"
+    local para = st.lastErrandPara
+    local s = pen.Raw(key, { they = they, place = b.land and W.Place(b.land) or nil })
+    if not s then return end
+    if not para then
+        para = w.Into({ errand = true, misc = true, place = true, talk = true }, b.t, 300) or w.Open("errand", b.t)
+    end
+    if para == w.cur then w.Put(s, FILL) else para.s[#para.s + 1] = FILL .. W.Cap(s) end
+end
 function WALK.errand(w, f)
     local pen, W, P, st = w.pen, w.W, w.P, w.st
+    local pick = w.world and w.plan and w.plan.errandPick
+    local last = pick and (st.errands + 1) >= #(w.plan.errands or {})
+    if pick and not pick[f] then
+        st.errands = st.errands + 1
+        st.batch = st.batch or { n = 0 }
+        local b = st.batch
+        local land = LandNow(w)
+        if b.n == 0 then b.land = land elseif b.land ~= land then b.land = false end
+        b.n, b.t = b.n + 1, f.t
+        if last then Batch(w) end
+        return
+    end
     local you = w.you
     local para = w.Into({ errand = true, boss = true, talk = true, misc = true, place = true }, f.t, 150) or w.Open("errand", f.t)
     st.errands = st.errands + 1
     local me = P.Full(you)
     local wasSubj = pen.subj == me and not pen.blur and not pen.Ambiguous(me)
+    -- (pass 2c, the chronicler) "she" only where the sentence just before was
+    -- the reader's own: "She took the head ..." after a sentence about others reads wrong
+    local lastSen = w.cur and w.cur.s and w.cur.s[#w.cur.s]
+    if w.plan and w.plan.voice == 2 and wasSubj then
+        local open = ns.narratorTale.Unmark(lastSen or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(%S+)") or ""
+        local pr = P.Pron(me)
+        local mine = open:gsub("[^%a']", "") == tostring(me):match("^(%S+)") or (pr and open:lower() == pr.sub)
+        if not mine then wasSubj = false pen.subj = nil end
+    end
     local t = pen.Slots(you)
     local subject = t.S
     local giver, to = f.giver, f.to
@@ -117,7 +201,8 @@ function WALK.errand(w, f)
     -- (phase 6: on a road of many errands the first few are the day and
     -- the rest are its bookkeeping too: Plan.ERRANDS_TOLD)
     local told = ns.narratorPlan.ERRANDS_TOLD
-    local many = w.world and w.plan and #(w.plan.errands or {}) > told and st.errands > told
+    -- (1.3: the three a book picked are its highlights, never its bookkeeping)
+    local many = not pick and w.world and w.plan and #(w.plan.errands or {}) > told and st.errands > told
     -- (9 Dec: an errand done that the book would not tell, though the
     -- party spoke of it, is told plainly once, so the line has its end)
     local fallback = false
@@ -134,6 +219,7 @@ function WALK.errand(w, f)
         pen.errandsTold = pen.errandsTold or {}
         pen.errandsTold[#pen.errandsTold + 1] = { s = W.Cap(s), q = f.quest }
     end
+    if pick then st.lastErrandPara = para end
     -- 1.0: the giver's words only when they weigh (NarratorStakes):
     -- the turn when the same person asks for more right away ("As I
     -- had feared, the cure does not work"), else the news it brought.
@@ -153,6 +239,7 @@ function WALK.errand(w, f)
             w.Put(Names(pen.Raw(lead, t)) .. " " .. w.NpcQuote(words), FOLLOWS)
         end
     end
+    if last then Batch(w) end
 end
 
 -- 1.0: the trouble behind the errands, where they were taken
@@ -194,6 +281,7 @@ function WALK.loot(w, e)
     local name = pen.Name(who)
     w.Put(pen.Raw(key, { who = known and pen.Ref(who, "sub") or name, whom = known and pen.Ref(who, "obj") or name, name = name, item = Tale.Item(e.item), foe = e.from and W.A(e.from) }), FILL)
     para.loot = true
+    para.finds = (para.finds or 0) + 1
 end
 
 function WALK.left(w, e)
@@ -214,7 +302,12 @@ function WALK.level(w, e)
         if alone then
             w.Open("level", e.t)
         else
-            local _ = w.Into({ boss = true, misc = true, errand = true, talk = true, place = true }, e.t, 300) or w.Open("misc", e.t)
+            -- (1.2: one step in growing a paragraph at most, and none in a paragraph
+            -- that already holds two finds: it opens the next one, in its own time)
+            local para = w.Into({ boss = true, misc = true, errand = true, talk = true, place = true }, e.t, 300)
+            if para and ((para.steps or 0) >= 1 or (para.finds or 0) >= 2) then para = nil end
+            para = para or w.Open("misc", e.t)
+            para.steps = (para.steps or 0) + 1
         end
         -- (phase 5: a step that is not a tenth is the run's mechanics on
         -- Page 1: it goes before a line someone really said)
@@ -233,6 +326,8 @@ end
 
 function WALK.place(w, e)
     local st = w.st
+    -- (1.3) the land the road is in, for the errands summed up (false: not known)
+    st.land = e.land or false
     -- 1.0: a place waits for the next thing told there (Open); a
     -- place already told is "back to"; the third time, nothing (the to
     -- and fro around one village is no journey)
@@ -278,15 +373,29 @@ function WALK.roadleg(w, leg)
     -- (a place they have just come to opens a paragraph of its own)
     local para = (not st.pendingPlace and w.Into({ road = true }, leg.t, 60)) or w.Open("road", leg.t)
     para.rank = math.max(para.rank or 0, 2)
+    -- (1.3) a known elite is not one of the leg's foes: WALK.namedkill tells it
     local names = {}
-    for i, f in ipairs(leg.foes) do names[i] = W.Plural(f) end
-    if #names == 0 then return end
-    local t = pen.Slots(you)
-    local they, them = w.solo and t.he or "they", w.solo and t.him or "them"
-    local first = not st.legSaid
-    st.legSaid = true
-    w.Put(pen.Raw((first and #para.s == 0) and "road.foesFirst" or "road.foes", { foes = W.List(Tale.Pair(names)), them = them }))
-    if #leg.moves > 0 then w.Put(pen.Raw("road.moves", { who = pen.Name(you), moves = W.List(leg.moves) }), FOLLOWS) end
+    for _, f in ipairs(leg.order or leg.foes) do
+        if #names < 2 and not HasRow(f) then names[#names + 1] = W.Plural(f) end
+    end
+    local rs = RoadSlots(W, pen.Slots(you), w.solo)
+    local they = rs.they
+    if #names > 0 then
+        local first = not st.legSaid
+        st.legSaid = true
+        local key = (first and #para.s == 0) and "road.foesFirst" or "road.foes"
+        local after = EndsThere(LastSaid(para))
+        local lines = Wordings(w, key, function(l)
+            return (after and EndsThere(l)) or (first and l:find("further on", 1, true) ~= nil)
+        end)
+        w.Put(pen.Raw(key, { foes = W.List(Tale.Pair(names)), them = rs.them, They = rs.They, their = rs.their }, lines))
+        if #leg.moves > 0 and (leg.movesBest or not (w.plan and w.plan.roadKinds)) then
+            local last = st.movesVerb
+            lines = Wordings(w, "road.moves", function(l) return last ~= nil and HeadVerb(l) == last end)
+            w.Put(pen.Raw("road.moves", { who = pen.Name(you), moves = W.List(leg.moves) }, lines), FOLLOWS)
+            st.movesVerb = HeadVerb(pen.ring[#pen.ring] and pen.ring[#pen.ring].tpl)
+        end
+    end
     -- (alone, the foes that ran and the fights left are told by NarratorRoad.lua)
     -- (each is said once in a book: the same thing in the next place is no news)
     if not w.solo then
@@ -301,11 +410,18 @@ function WALK.roadleg(w, leg)
     end
     if leg.longest then
         local each = {}
-        for i, f in ipairs(leg.longest) do
+        for _, f in ipairs(leg.longest) do
             local n = f.n or 1
-            each[i] = (n > 4 and ("many " .. W.Plural(f.name))) or (n > 1 and (W.Number(n) .. " " .. W.Plural(f.name))) or W.A(f.name)
+            if not HasRow(f.name) then
+                each[#each + 1] = (n > 4 and ("many " .. W.Plural(f.name))) or (n > 1 and (W.Number(n) .. " " .. W.Plural(f.name))) or W.A(f.name)
+            end
         end
-        w.Put(pen.Raw("road.longest", { foes = W.List(each) }))
+        if #each > 0 then
+            -- (1.3) "put down" only where that fight was won
+            local after = EndsThere(LastSaid(w.cur))
+            local lines = Wordings(w, "road.longest", function(l) return after and EndsThere(l) end, leg.longestWon and w.W.lines["road.longestWon"] or nil)
+            w.Put(pen.Raw("road.longest", { foes = W.List(each), them = rs.them }, lines))
+        end
     end
     -- quest things taken there, unless an errand of the run tells them
     local took = {}
@@ -327,12 +443,124 @@ function WALK.roadleg(w, leg)
 end
 
 -- 1.1.0: the party breaking up at the end of a day on the road
+-- (12 Dec) a named foe of the road (a rare, an elite killed once) is
+-- told by its name, unless the fighting of its place told it already
+-- (1.3) a known elite of the road (a row in BossWords.lua) is told this way
+-- too, by its look the first time (pen.Boss), and never in a leg's list of
+-- foes; a fall in its fight follows it in the same paragraph (WALK.fall)
+function Tale.NamedKill(w, foe, t, inPara)
+    local pen, st = w.pen, w.st
+    st.namedTold = st.namedTold or {}
+    if st.namedTold[foe] or st.foughtTold[foe] then return false end
+    -- (the fighting of its place named it already)
+    local paras = { w.cur }
+    for _, b in ipairs(w.blocks or {}) do paras[#paras + 1] = b end
+    for _, b in ipairs(paras) do
+        for _, x in ipairs(b and b.s or {}) do if tostring(x):find(foe, 1, true) then return false end end
+    end
+    st.namedTold[foe] = true
+    local row = HasRow(foe)
+    if not inPara then
+        local _ = w.Into({ misc = true, errand = true, talk = true, road = row or nil }, t, 90) or w.Open("misc", t)
+    end
+    w.Put(pen.Raw(w.solo and "kill.namedSolo" or "kill.named", { foe = row and pen.Boss(foe) or foe, who = pen.Name(w.you) }))
+    w.cur.rank = math.max(w.cur.rank or 2, 3)
+    return true
+end
+function WALK.namedkill(w, e)
+    Tale.NamedKill(w, e.foe, e.t)
+end
+
+-- (12 Dec) the party changed in the middle of the run: who left, and who
+-- came in after them (NarratorTale.lua pairs them)
+function WALK.swap(w, g)
+    local pen, st = w.pen, w.st
+    st.swapTold = st.swapTold or {}
+    if g.back then return end
+    local who = g.who or g.joined
+    if st.swapTold[who] then
+        -- (the leaving told already, with the hard words before it)
+        if not g.by or st.swapTold[g.by] then return end
+        g = { t = g.t, joined = g.by }
+        who = g.by
+    end
+    st.swapTold[who] = true
+    local _ = w.Into({ talk = true, misc = true, fall = true, boss = true }, g.t, 120) or w.Open("misc", g.t)
+    if g.joined then
+        w.Put(pen.Raw("swap.joined", { who = pen.Name(g.joined) }))
+    elseif g.by then
+        w.Put(pen.Raw("swap.replaced", { who = pen.Name(g.who), by = pen.Name(g.by) }))
+    else
+        w.Put(pen.Raw("swap.left", { who = pen.Name(g.who) }))
+    end
+    -- (12 Dec) a friend who came in is named on Page 1 from then on: the
+    -- change that brought them holds its place before any single fall
+    if g.joined or g.by then w.Tag(Tale.KEEP) end
+    w.cur.rank, w.cur.swap = math.max(w.cur.rank or 2, 3), true
+end
+
+-- (12 Dec) a fire shared on the open road (R.Fire): a scene of its own,
+-- who sat there, then the lines said by it (picked "fire", told as talk)
+function WALK.fire(w, f)
+    local pen, P = w.pen, w.P
+    local para = w.Open("talk", f.t)
+    para.chapterStart, para.title, para.rank, para.soul, para.fire = true, "chapter.fire", 3, true, true
+    local names = {}
+    for _, n in ipairs(f.people or {}) do
+        local full = P.Full(n)
+        if full and P.Is(full) and full ~= w.you then names[#names + 1] = pen.Name(full) end
+    end
+    if #names >= 1 and #names <= 3 then
+        names[#names + 1] = pen.Name(w.you)
+        w.Put(pen.Raw("fire.sat", { who = w.W.List(names) }))
+    else
+        w.Put(pen.Raw("fire.satAll"))
+    end
+end
+
 function WALK.parting(w, e)
     local pen, P = w.pen, w.P
     local _ = w.Into({ road = true, misc = true, errand = true, talk = true }, e.t, 120) or w.Open("misc", e.t)
     local who = P.Full(e.who)
     if #P.list == 2 then w.Put(pen.Raw("road.parted", { a = pen.Name(w.you), b = pen.Name(who) }))
     else w.Put(pen.Raw("road.partedOne", { who = pen.Name(who) })) end
+    pen.roadParted = true
+end
+
+-- (1.3) the road set out on, after the book's first lines (Narrator.lua): a
+-- wording that says "set out" is not drawn after an opening that did
+function Tale.RoadOpen(pen, W, you, solo, opening)
+    local rs = RoadSlots(W, pen.Slots(you), solo)
+    pen.subj, pen.blur = nil, nil
+    local said = Plain(opening):lower()
+    local lines = W.lines["road.open"]
+    local keep = {}
+    for _, l in ipairs(lines or {}) do
+        if not (said:find("set out", 1, true) and l:find("set out", 1, true)) then keep[#keep + 1] = l end
+    end
+    if #keep == 0 then keep = lines end
+    return pen.Raw("road.open", rs, keep)
+end
+-- (1.3) the day's end, as the last sentence of the book's last paragraph,
+-- only where nobody parted ways (WALK.parting); a FILL line
+function Tale.RoadClose(pen, W, you, solo, blocks)
+    -- (nor where the book ends on work still waiting or on getting up again)
+    if pen.roadParted or pen.last["end.ahead"] or pen.last["end.getUp"] then return end
+    local last
+    for n = #blocks, 1, -1 do
+        local b = blocks[n]
+        if b.kind ~= "shot" and b.kind ~= "meanwhile" and b.s and #b.s > 0 then last = b break end
+    end
+    -- (a tenth step or the player's own note stands as a paragraph of its own: the book ends on it)
+    if not last or last.kind == "level" or last.kind == "note" then return end
+    local rs = RoadSlots(W, pen.Slots(you), solo)
+    pen.subj, pen.blur = nil, nil
+    local after = EndsThere(last.s[#last.s])
+    local lines = {}
+    for _, l in ipairs(W.lines["road.close"] or {}) do if not (after and EndsThere(l)) then lines[#lines + 1] = l end end
+    if #lines == 0 then lines = W.lines["road.close"] end
+    local s = pen.Raw("road.close", rs, lines)
+    if s then last.s[#last.s + 1] = FILL .. W.Cap(s) end
 end
 
 -- =========================================================

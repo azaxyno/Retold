@@ -11,8 +11,10 @@ local ADDON_NAME, ns = ...
 --   rec.owner   written on a friend's book (its char is the friend) and
 --               where saved-data step 17 had to guess; otherwise a run or
 --               book belongs to its recorder, rec.char
---   RetoldDB.chars[name] = { setupVersion, setupOffers, guideDone,
+--   RetoldDB.chars[key] = { setupVersion, setupOffers, guideDone,
 --               guideOffers, hints }: each character's first run;
+--               (1.2) key = "First Last-Realm" (ns.CharKey); who it is:
+--               guid, class, level, name, seenAt (Core/CharRename.lua)
 --               signature (1.0.1): the name written on the letter
 --
 -- The UI never filters saved data itself: it asks ns.MyRuns() and
@@ -20,7 +22,7 @@ local ADDON_NAME, ns = ...
 -- character's. ns.IsMine(rec) answers for one record.
 -- =========================================================
 
--- This character's full name ("Aloria Sunwhisper"), or nil while the
+-- This character's full name ("Maren Ashvale"), or nil while the
 -- game can't tell yet
 function ns.Me()
     local n = ns.PlayerName and ns.PlayerName() or nil
@@ -33,10 +35,109 @@ local function Key(name)
     return s and s:lower() or nil
 end
 
--- One character, whatever the case and the realm part
+-- =========================================================
+-- Name and realm (1.2, B5). A character's own table is kept under
+-- "First Last-Realm" (RetoldDB.chars), the realm as the game writes it
+-- in a full name: no spaces, no hyphen. A key from before 1.2 is the bare
+-- name: data step 43 binds every bare key to the realm of the first login
+-- after the upgrade, and ns.CharState binds a bare key it still finds to
+-- the character logging in. The realm is never shown: every name on a
+-- screen is the bare name (ns.StripRealm).
+-- A run and a book from 1.2 keep their recorder's realm (rec.realm), so
+-- two characters of one name on two realms are two; an older record has
+-- none and goes by the name alone.
+-- =========================================================
+function ns.NormRealm(r)
+    r = ns.SafeStr(r)
+    if not r then return nil end
+    r = r:gsub("[%s%-]", "")
+    return r ~= "" and r or nil
+end
+
+-- This character's realm as a key part ("ForeverRP"), or nil while the
+-- game can't tell
+function ns.MyRealm()
+    local fns = { GetNormalizedRealmName or false, GetRealmName or false }
+    for i = 1, 2 do
+        local fn = fns[i]
+        if type(fn) == "function" then
+            local ok, v = pcall(fn)
+            local r = ok and ns.NormRealm(v) or nil
+            if r then return r end
+        end
+    end
+    return nil
+end
+
+-- "First Last-Realm" (or the bare name when no realm is known)
+function ns.CharKey(name, realm)
+    local n = type(name) == "string" and ns.StripRealm(name) or nil
+    n = n and n:match("^%s*(.-)%s*$") or nil
+    if not n or n == "" then return nil end
+    realm = ns.NormRealm(realm)
+    return realm and (n .. "-" .. realm) or n
+end
+
+function ns.MyCharKey()
+    local me = ns.Me()
+    return me and ns.CharKey(me, ns.MyRealm()) or nil
+end
+
+-- name (lower case) and realm (lower case, or nil) of a name or key
+local function Split(name)
+    local s = type(name) == "string" and ns.SafeStr(name) or nil
+    if not s or s == "" then return nil end
+    local n, r = s:match("^([^%-]+)%-(.+)$")
+    n = (n or s):match("^%s*(.-)%s*$"):lower()
+    if n == "" then return nil end
+    r = r and r:gsub("[%s%-]", ""):lower() or nil
+    return n, (r ~= "" and r or nil)
+end
+ns.SplitCharKey = Split
+
+-- A character's name now, after the renames the player confirmed
+-- (RetoldDB.renamed[old name, lower case] = { to = "New Name", realm,
+-- at, from }: Core/CharRename.lua). Nothing recorded under the old name is
+-- rewritten: the old name stays in the runs, books and Full Logs as it
+-- was lived, and counts as this character's.
+local function Resolve(n, r)
+    local map = type(RetoldDB) == "table" and RetoldDB.renamed or nil
+    if type(map) ~= "table" or next(map) == nil then return n, r end
+    for _ = 1, 5 do
+        local e = map[n]
+        if type(e) ~= "table" or type(e.to) ~= "string" then break end
+        local er = type(e.realm) == "string" and e.realm:lower() or nil
+        if r and er and r ~= er then break end
+        local tn = Split(e.to)
+        if not tn or tn == n then break end
+        n, r = tn, r or er
+    end
+    return n, r
+end
+
+-- One character, whatever the case: the names agree (or one is the
+-- other's old name) and, where both carry a realm, so do the realms
 function ns.SameCharacter(a, b)
-    local ka, kb = Key(a), Key(b)
-    return ka ~= nil and ka == kb
+    local na, ra = Split(a)
+    local nb, rb = Split(b)
+    if not na or not nb then return false end
+    if na ~= nb then
+        na, ra = Resolve(na, ra)
+        nb, rb = Resolve(nb, rb)
+        if na ~= nb then return false end
+    end
+    return not (ra and rb and ra ~= rb)
+end
+
+-- True for a name that is one of this account's characters (or an old
+-- name of one)
+function ns.IsMyCharacter(name)
+    if type(name) ~= "string" or name == "" then return false end
+    if ns.SameCharacter(name, ns.MyCharKey() or ns.Me()) then return true end
+    for k, t in pairs(type(RetoldDB) == "table" and type(RetoldDB.chars) == "table" and RetoldDB.chars or {}) do
+        if type(t) == "table" and ns.SameCharacter(k, name) then return true end
+    end
+    return false
 end
 
 -- The character a run or book belongs to, or nil when nobody can tell
@@ -53,9 +154,13 @@ end
 function ns.BelongsTo(rec, who)
     if type(rec) ~= "table" then return false end
     if rec.example then return true end
-    who = who or ns.Me()
+    who = who or ns.MyCharKey() or ns.Me()
     local owner = ns.OwnerOf(rec)
     if not who or not owner then return true end
+    -- (1.2: a record that kept its recorder's realm)
+    if type(rec.realm) == "string" and rec.realm ~= "" and not owner:find("-", 1, true) then
+        owner = owner .. "-" .. rec.realm
+    end
     return ns.SameCharacter(owner, who)
 end
 
@@ -83,19 +188,48 @@ local spare = {}   -- (while the game can't name you: kept for this session only
 -- This character's own table in RetoldDB.chars. The first character
 -- to log in after the upgrade takes the account's old first-run state
 -- when step 17 could not tell whose it was (db.firstRunInherit).
+-- (1.2) This character's table under any spelling: its own key, else a
+-- bare key from before 1.2 (bound to this realm here, the table moves to
+-- the new key), else, while the realm is not known yet, its key on any
+-- realm. Nil when there is none.
+local function FindMine(db, me, key)
+    local t = db.chars[key]
+    if type(t) == "table" then return t end
+    local n, r = Split(key)
+    local bare, any
+    for k, c in pairs(db.chars) do
+        if type(k) == "string" and type(c) == "table" then
+            local kn, kr = Split(k)
+            if kn == n then
+                if not kr then bare = bare or k elseif not r then any = any or k end
+            end
+        end
+    end
+    if bare and r then
+        t = db.chars[bare]
+        db.chars[bare] = nil
+        db.chars[key] = t
+        if type(db.peopleOf) == "string" and db.peopleOf == bare then db.peopleOf = key end
+        if ns.Debug then ns.Debug("info", "character " .. tostring(me) .. ": kept by name and realm now") end
+        return t
+    end
+    return db.chars[bare or any]
+end
+
 function ns.CharState()
     local db = RetoldDB
     local me = ns.Me()
     if type(db) ~= "table" or not me then return spare end
     db.chars = type(db.chars) == "table" and db.chars or {}
-    local t = db.chars[me]
+    local key = ns.MyCharKey() or me
+    local t = FindMine(db, me, key)
     if type(t) ~= "table" then
         t = {}
         if type(db.firstRunInherit) == "table" then
             for k, v in pairs(db.firstRunInherit) do t[k] = v end
             db.firstRunInherit = nil
         end
-        db.chars[me] = t
+        db.chars[key] = t
     end
     return t
 end
@@ -307,7 +441,7 @@ function ns.BookSignatureDrawn(st)
 end
 
 -- 1.0.1 (the author 5 Dec): with no signature written, a character signs with
--- its first name and the first letter of its last ("Elaini S."), or the
+-- its first name and the first letter of its last ("Isolde S."), or the
 -- first name alone
 function ns.DefaultSignature(name)
     name = ns.StripRealm and ns.StripRealm(name) or name
@@ -359,11 +493,13 @@ end
 -- (RetoldDB.peopleOf: whose the loaded ones are).
 -- =========================================================
 -- (1.0: whom you passed over and your letters, Features/People/NearFriends.lua;
--- 1.1.0: the receipts of times together that made no book, BondReceipts.lua)
-ns.CHAR_PEOPLE = { "players", "met", "metSeen", "metPassed", "metLetters", "bondReceipts" }
+-- 1.1.0: the receipts of times together that made no book, BondReceipts.lua;
+-- 1.2: whom you hid from or removed after an import, ImportCore.lua)
+ns.CHAR_PEOPLE = { "players", "met", "metSeen", "metPassed", "metLetters", "bondReceipts", "importDismissed" }
 
 local function CharTable(db, name)
     db.chars = type(db.chars) == "table" and db.chars or {}
+    if type(db.chars[name]) == "table" then return db.chars[name] end
     for k, t in pairs(db.chars) do
         if type(t) == "table" and ns.SameCharacter(k, name) then return t end
     end
@@ -374,7 +510,7 @@ end
 
 function ns.UsePeopleOf(me, db)
     db = db or RetoldDB
-    me = me or ns.Me()
+    me = me or ns.MyCharKey() or ns.Me()
     if type(db) ~= "table" or not me then return false end
     if db.peopleOf and ns.SameCharacter(db.peopleOf, me) then return false end
     local loaded = {}
@@ -490,6 +626,9 @@ end
 
 ns.On("PLAYER_LOGIN", function()
     ns.EnsureDB()
+    -- (1.2: a name given back to a living character ends its rename first)
+    if ns.RenameLoginCheck then pcall(ns.RenameLoginCheck) end
+    ns.CharState()
     ns.UsePeopleOf()
     ns.ClaimUnowned()
     -- (the session report says whose Library this login shows)

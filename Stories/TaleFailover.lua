@@ -113,7 +113,10 @@ local function CardWords(scenes, byFirst, into, seen)
                 for _, l in ipairs(type(tk.lines) == "table" and tk.lines or {}) do
                     local who = type(l) == "table" and type(l.who) == "string" and First(l.who) or nil
                     local said = who and Key(l.text) or ""
-                    if who and byFirst[who] and want ~= "" and (said:find(want, 1, true) or (said ~= "" and want:find(said, 1, true))) then
+                    -- (a line under three letters, ":D" or "k", is inside almost any line: it never counts as a match)
+                    local function Letters(s) return #(s:gsub("[^%a]", "")) end
+                    if who and byFirst[who] and Letters(want) >= 3 and Letters(said) >= 3
+                        and (said:find(want, 1, true) or want:find(said, 1, true)) then
                         local line = Tale.KeptLine(tk.w)
                         if line and not seen[line:lower()] then
                             seen[line:lower()] = true
@@ -268,6 +271,22 @@ local function Events(st)
     return Tale.Events(st)
 end
 local function Twice(n) return (n == 2 and "twice") or (Count(n) .. " times") end
+-- (12 Dec) a foe as a row says it: a lord of the run (a kill, an engage,
+-- the saved bosses) or a name of its own goes bare ("Charlga Razorflank",
+-- "the Candle Twins"); only a plain foe takes "a"
+function Tale.FoeWord(foe, st, ev)
+    foe = tostring(foe or "")
+    if foe:find("^The ") then return (foe:gsub("^The ", "the ")) end
+    local lord = false
+    for _, e in ipairs(ev or {}) do
+        if (e.kind == "kill" or e.kind == "engage" or e.kind == "bosskill") and e.foe == foe then lord = true break end
+    end
+    for _, b in ipairs(type(st) == "table" and type(st.bossKills) == "table" and st.bossKills or {}) do
+        if b == foe or (type(b) == "table" and b.name == foe) then lord = true end
+    end
+    if lord then return foe end
+    return ns.NarratorWords().A(foe)
+end
 
 function Tale.MomentsRemembered(st, ev, party)
     local byFirst = {}
@@ -310,10 +329,13 @@ function Tale.MomentsRemembered(st, ev, party)
     for _, f in ipairs(order) do if fell[f] >= 2 and fell[f] > wipes and (not again or fell[f] > fell[again]) then again = f end end
     if again then
         local foe = foeOf[again]
-        Add("fellAgain", Name(again) .. " fell " .. Twice(fell[again]) .. (foe and (", both times to " .. ns.NarratorWords().A(foe)) or "") .. ".", true)
+        -- (12 Dec) "both times" only for two; a lord by its own name, "the"
+        -- for one whose name begins with "The", "a" only for a plain foe
+        local n = fell[again]
+        Add("fellAgain", Name(again) .. " fell " .. Twice(n) .. (foe and ((n == 2 and ", both times to " or ", every time to ") .. Tale.FoeWord(foe, st, ev)) or "") .. ".", true)
     elseif wipes == 0 and #order == 1 then
         local f = order[1]
-        Add("fall", Name(f) .. " fell" .. (foeOf[f] and (" to " .. ns.NarratorWords().A(foeOf[f])) or "") .. ".", true)
+        Add("fall", Name(f) .. " fell" .. (foeOf[f] and (" to " .. Tale.FoeWord(foeOf[f], st, ev)) or "") .. ".", true)
     elseif wipes == 0 and #order > 1 then
         local names = {}
         for _, f in ipairs(order) do names[#names + 1] = Name(f) end
@@ -326,7 +348,7 @@ function Tale.MomentsRemembered(st, ev, party)
     end
     -- 2. the fight that held out
     local R = ns.narrator
-    local hard = ev and R and R.Hardest and R.Bosses and R.Hardest((R.Bosses(ev))) or nil
+    local hard = ev and R and R.HardestLord and R.Bosses and R.HardestLord((R.Bosses(ev))) or nil   -- (pass 2c: one definition)
     local lords = type(st.bossKills) == "table" and st.bossKills or {}
     if hard and hard.foe then
         Add("boss", hard.foe .. ((hard.failed or 0) > 0 and " had to be tried more than once." or " held out the longest."), true)

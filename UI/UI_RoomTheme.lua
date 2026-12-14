@@ -54,7 +54,7 @@ local study = {
     -- line up and change with the light)
     layers = {
         bookcase = { rect = { 0.0206, 0.1667, 0.3187, 0.7667 },
-            day = ART .. "bookcase-day.png", night = ART .. "bookcase-night.png" },
+            day = ART .. "bookcase2-day.png", night = ART .. "bookcase2-night.png" },
         hearth = { rect = { 0.7184, 0.5500, 0.2033, 0.2833 },
             day = ART .. "hearth-day.png", night = ART .. "hearth-night.png" },
     },
@@ -1059,6 +1059,15 @@ local study = {
 
     -- the glow and the gold name of the object under the mouse
     hover = { glow = ART .. "glow.png", color = { 1.00, 0.84, 0.40, 0.55 }, grow = 1.5 },
+    -- 1.1.1 (the author 10 Dec: the room looked cluttered with every name
+    -- out): the parchment names that float by the room's things (Journal,
+    -- Record, Companions, Import, Options) show only while the mouse is on
+    -- the thing, fading in over `fadeIn` seconds and out over `fadeOut`.
+    -- A thing never used yet keeps its name out (the first visit), and
+    -- Options > Effects > Always show room labels keeps them all out. The
+    -- bookcase's plates and the stand's bookmark belong to the furniture
+    -- and always show.
+    labels = { fadeIn = 0.18, fadeOut = 0.35 },
     -- 0.8.2: the tooltip in the window, on the shelf tags' parchment (it
     -- was the game's grey one, and the room's objects had a gold name and
     -- a glow): the paper (Dev/room/make_tip_art.py), drawn in nine pieces

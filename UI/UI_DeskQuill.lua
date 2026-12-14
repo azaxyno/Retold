@@ -276,7 +276,12 @@ function D.Sync(state)
     -- which would glow again around the inkwell)
     if UI.quill then
         R.Unlit(UI.quill, out, true)
-        if UI.quill.tag then UI.quill.tag:SetAlpha(out and 0.45 or 1) end
+        if UI.quill.tag then
+            -- (1.1.1: its Record tag is faint while the quill is out; how
+            -- much of it shows is the room's labels' say, UI_RoomHints)
+            UI.quill.tag.dim = out and 0.45 or nil
+            if R.SyncTag then R.SyncTag(UI.quill.tag, 0.2) else UI.quill.tag:SetAlpha(out and 0.45 or 1) end
+        end
     end
     if moving then
         if not D.ag:IsPlaying() then D.ag:Play() end

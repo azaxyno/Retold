@@ -528,10 +528,10 @@ end
 
 -- The [DEATH] line. With the game's death recap (fell = { foe, blow } or
 -- { env }, your own deaths only):
---   "Aloria fell to Twilight Reaver's Arcing Smash (last seen at 12% HP)"
---   "Aloria fell to a blow from Twilight Reaver (last seen at 12% HP)"
---   "Aloria died (a long fall)"
--- Without it, as before: "Aloria died (fighting Twilight Reaver, last
+--   "Maren fell to Twilight Reaver's Arcing Smash (last seen at 12% HP)"
+--   "Maren fell to a blow from Twilight Reaver (last seen at 12% HP)"
+--   "Maren died (a long fall)"
+-- Without it, as before: "Maren died (fighting Twilight Reaver, last
 -- seen at 12% HP)". NarratorRead.lua reads all of them: in the first
 -- form the foe is what stands before the last "'s ", so a blow with one
 -- in its own name goes into the brackets of the second form.

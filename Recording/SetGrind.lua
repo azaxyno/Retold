@@ -126,7 +126,7 @@ function ns.SetGrindWhole(setID, itemId, setName, run)
     local fact = { setID = setID, setName = e.setName, itemId = tonumber(itemId) or e.doneItem,
         secs = tonumber(e.missingSinceT) and math.max(0, now - e.missingSinceT) or nil,
         tries = tonumber(e.missingSinceT) and tries or nil, place = here and run.instanceName or nil }
-    if type(run) == "table" and not run.setGrindEnd then
+    if type(run) == "table" and not run.setGrindEnd and (not ns.Get or ns.Get("endgameBooks")) then
         fact.t = RunSecs(run)
         run.setGrindEnd = fact
     end

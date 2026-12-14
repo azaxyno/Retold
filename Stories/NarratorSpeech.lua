@@ -22,6 +22,14 @@ function S.Near(a, b, max)
     local la, lb = #a, #b
     if math.abs(la - lb) > max then return false end
     if a == b then return true end
+    if max == 1 then
+        -- one slip (a letter changed, dropped or added): a straight walk, the same answer as the table below
+        local i = 1
+        while i <= la and i <= lb and a:byte(i) == b:byte(i) do i = i + 1 end
+        if la == lb then return a:sub(i + 1) == b:sub(i + 1) end
+        if la > lb then return a:sub(i + 1) == b:sub(i) end
+        return a:sub(i) == b:sub(i + 1)
+    end
     local prev = {}
     for j = 0, lb do prev[j] = j end
     for i = 1, la do
@@ -48,7 +56,10 @@ end
 
 local function NoSmileys(text)
     text = " " .. text .. " "
-    for _, p in ipairs(Lex().smiley) do text = text:gsub("(%s)" .. p, "%1") end
+    -- (every smiley holds one of these marks or an "xd": a line with none is left as it is, without trying each)
+    if text:find("[:;%^_<=/\\]") or text:find("[xX][dD]") then
+        for _, p in ipairs(Lex().smiley) do text = text:gsub("(%s)" .. p, "%1") end
+    end
     return Trim(text:gsub("%s+", " "))
 end
 S.NoSmileys = NoSmileys
@@ -429,7 +440,7 @@ local function Any(low, patterns)
 end
 
 -- The one a line is said to, when it opens (or closes) on a name or a
--- class: "Oshan do you have ...", "hunter kill that one", "... morai"
+-- class: "Brenna do you have ...", "hunter kill that one", "... tavish"
 local function Addressee(low, ctx)
     local first, rest = low:match("^([%a']+)[,:]?%s+(.+)$")
     if first then
@@ -447,7 +458,7 @@ end
 -- Game words the narrator never says in its own voice (their plurals
 -- too). The speaker's own words in quotes may hold them. The narrative
 -- linter (Dev/writer/narrative_lint.lua) reads the same list.
-S.GAME_WORDS = { "level", "xp", "aggro", "dps", "mob", "loot", "quest", "raid", "npc", "boss", "oom", "afk", "pull" }
+S.GAME_WORDS = { "level", "xp", "aggro", "dps", "mob", "loot", "quest", "raid", "npc", "boss", "oom", "afk", "pull", "wipe", "wiped", "wiping" }
 -- (the three of them the narrator has a word of its own for)
 S.GAME_SAID = { mob = "foe", mobs = "foes", quest = "errand", quests = "errands", boss = "great foe", bosses = "great foes" }
 -- 1.1.0: the narrator's word for a game word keeps its grammar: "a quest"

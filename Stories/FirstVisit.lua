@@ -143,7 +143,7 @@ function ns.ExampleLine()
     return (ok and me and me.first) or "You", ns.EXAMPLE_LINE
 end
 
--- (Mor 9 Dec) The example's finds: real Wailing Caverns drops by their
+-- (the author 9 Dec) The example's finds: real Wailing Caverns drops by their
 -- game ids, so their colour, icon and tooltip are the game's own. Facts
 -- only: who took it, from which lord, its quality (all rare).
 -- who: "you" or a friend's full name

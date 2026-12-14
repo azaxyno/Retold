@@ -214,12 +214,8 @@ function RR.Opening(d, o)
     end
     if crew then parts[#parts + 1] = crew end
 
-    -- (a dungeon's: something worth the keeping came home this time)
-    if d.find then
-        slots.who = d.find
-        local line = Say("find", { find = true, who = true }, slots, o, 4)
-        if line then parts[#parts + 1] = line end
-    end
+    -- (13 Dec: a prize this time still makes a visit worth a Return, but the
+    -- opening never says how the night ended: no line for it, d.find stays a fact)
     if #parts == 0 then return nil end
     return table.concat(parts, " "), parts
 end

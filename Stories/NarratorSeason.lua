@@ -74,6 +74,38 @@ local function Crew(season)
     return List(names), #core == 0
 end
 
+-- (1.3) the clean-visit line of an entry: the wordings that do not fit are
+-- dropped before the draw (night only at night, day only by day, the crowd
+-- ones never on a solo season). Returns the text and whether it names the
+-- crew and the place (then it stands in place of the entry's go line).
+local function CleanLine(e, solo, slots, seed, ring)
+    local lines = ns.BankLines and ns.BankLines("season", "entry.clean", { clean = true })
+    if type(lines) ~= "table" or #lines == 0 then return nil end
+    local part = tostring(e.dayPart or "")
+    local drop = { crowd = solo or nil, night = part ~= "night" or nil, day = part ~= "day" or nil }
+    local use = ns.BankUnclaimed("season", "entry.clean", lines, drop)
+    local at = (ns.BankHash(seed) % #use) + 1
+    if ring and #use > 1 then
+        local warm = {}
+        for _, key in ipairs(ring) do warm[key] = true end
+        for step = 0, #use - 1 do
+            local cand = ((at - 1 + step) % #use) + 1
+            local orig = 1
+            for k, l in ipairs(lines) do if l == use[cand] then orig = k break end end
+            if not warm[ns.BankFrameKey("season", "entry.clean", orig)] then at = cand break end
+        end
+    end
+    local line = use[at]
+    local orig = 1
+    for k, l in ipairs(lines) do if l == line then orig = k break end end
+    if ring and ns.BankFrameKey then ring[#ring + 1] = ns.BankFrameKey("season", "entry.clean", orig) end
+    local text = line:gsub("{(%w+)}", function(k)
+        local v = slots and slots[k]
+        return v ~= nil and tostring(v) or ""
+    end)
+    return text, orig >= 4
+end
+
 function NS.Entry(season, i, ring)
     local e = season.entries[i]
     local seed = tostring(season.id) .. "|" .. tostring(e.runId or i)
@@ -83,7 +115,11 @@ function NS.Entry(season, i, ring)
     local slots = { place = place, Place = Cap(place), crew = crew, Crew = Cap(crew) }
     local out = {}
     local function Add(s) if s then out[#out + 1] = s end end
-    Add(Say(solo and "entry.go.solo" or "entry.go", { go = true, solo = solo or nil }, slots, seed .. "|go", ring))
+    local isClean = (tonumber(e.wipes) or 0) == 0 and not e.fell and (tonumber(e.deaths) or 0) == 0 and (tonumber(e.kills) or 0) > 0
+    local cleanText, replacesGo
+    if isClean then cleanText, replacesGo = CleanLine(e, solo, slots, seed .. "|clean", ring) end
+    if replacesGo then Add(cleanText)
+    else Add(Say(solo and "entry.go.solo" or "entry.go", { go = true, solo = solo or nil }, slots, seed .. "|go", ring)) end
     if type(e.joined) == "table" and #e.joined > 0 then
         local who = {}
         for _, n in ipairs(e.joined) do who[#who + 1] = First(n) end
@@ -105,7 +141,7 @@ function NS.Entry(season, i, ring)
     elseif (tonumber(e.deaths) or 0) > 0 then
         Add(Say("entry.fall", { fall = true }, slots, seed .. "|fall", ring))
     elseif (tonumber(e.kills) or 0) > 0 then
-        Add(Say("entry.clean", { clean = true }, slots, seed .. "|clean", ring))
+        if not replacesGo then Add(cleanText) end
     else
         Add(Say("entry.short", { short = true }, slots, seed .. "|short", ring))
     end

@@ -7,9 +7,10 @@ local UI = ns.UI
 -- help lines, read from the rows the pages built, so nothing is written
 -- twice); a click opens that page with the setting lit for a moment. An
 -- empty box shows the pages as before. Nothing is saved.
--- A row is found when it carries findLabel (and findTip), as the rows of
--- O.SettingRows, O.NumberRow and O.CheckGrid do, or a tipTitle (the
--- pages' buttons).
+-- A row is found when it carries findLabel (and findTip), as every
+-- control of UI_OptionsKit.lua does, or a tipTitle (the tabs' buttons).
+-- 1.1.1: eight tabs of sections; a section's heading is found too, and
+-- a found row's tab scrolls to it before it is lit.
 -- =========================================================
 local O = UI.options
 local F = { rows = 14, rowH = 20, litColor = { 1.00, 0.86, 0.62 }, litAlpha = 0.30, litSecs = 1.6 }
@@ -21,29 +22,41 @@ local function Plain(text)
     return (text:gsub("||", "|"):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- every findable row of a page, in the order the page holds them
+-- every findable row of a tab, in the order the tab holds them (a part
+-- hidden on its tab, as the Copy tabs while RP Copy is off, is skipped)
 local function Collect(frame, page, out, seen)
     for _, c in ipairs({ frame:GetChildren() }) do
-        local label = c.findLabel or (c.tipTitle and Plain(c.tipTitle))
-        if type(label) == "string" and label ~= "" and not seen[label:lower()] then
-            seen[label:lower()] = true
-            out[#out + 1] = { page = page, label = Plain(label), tip = Plain(c.findTip or c.tipText), widget = c }
+        if not c.optHidden then
+            local label = c.findLabel or (c.tipTitle and Plain(c.tipTitle))
+            if type(label) == "string" and label ~= "" and not seen[label:lower()] then
+                seen[label:lower()] = true
+                out[#out + 1] = { page = page, label = Plain(label), tip = Plain(c.findTip or c.tipText), widget = c }
+            end
+            Collect(c, page, out, seen)
         end
-        Collect(c, page, out, seen)
     end
 end
 
--- The matches for a text: names first, then help lines, then whole pages
--- whose name matches. Each: { page, label, tip, widget, pageLabel }
+-- The matches for a text: names first, then help lines, then whole tabs
+-- and sections whose name matches. Each: { page (the tab), label, tip,
+-- widget, pageLabel }
 function O.FindSettings(text)
     local q = Plain(text):lower()
     if q == "" then return {} end
     local byName, byTip, pagesFound = {}, {}, {}
     for _, item in ipairs(O.PAGE_ORDER) do
         local p = O.pages[item.key]
-        if p and O.PageShown(item) then
+        if p then
+            -- (laid out first, so what a tab hides right now is known)
+            pcall(O.LayTab, item.key)
             if item.label:lower():find(q, 1, true) then
                 pagesFound[#pagesFound + 1] = { page = item.key, label = item.label, tip = "", pageLabel = item.label }
+            end
+            for _, sec in ipairs(O.tabs[item.key].sections) do
+                if sec.head and not sec.frame.optHidden and sec.head:lower():find(q, 1, true) then
+                    pagesFound[#pagesFound + 1] = { page = item.key, section = sec.key, label = sec.head, tip = "",
+                        pageLabel = item.label, widget = sec.headFs }
+                end
             end
             local rows = {}
             Collect(p, item.key, rows, {})
@@ -161,6 +174,9 @@ function F.Open(r)
     results:Hide()
     UI.ShowOptionsPage(r.page)
     ns.Debug("ui", "options search: opened " .. tostring(r.page) .. " > " .. tostring(r.label))
+    -- (the tab scrolls to it, then it is lit)
+    local y = r.widget and O.OffsetOf(r.page, r.widget)
+    if y then O.ScrollTo(r.page, y - 40) end
     if r.widget then F.Light(r.widget) end
 end
 
@@ -184,7 +200,7 @@ function F.Show(text)
         if b then
             if r and i <= F.rows then
                 b.found = r
-                local where = (r.label == r.pageLabel) and "page" or ("in " .. r.pageLabel)
+                local where = (r.label == r.pageLabel) and "tab" or ("in " .. r.pageLabel)
                 b:SetText("|cffd8dee9" .. r.label .. "|r  |cff8f9ba8" .. where .. "|r")
                 b.tipTitle = "|cffffd100" .. r.label .. "|r"
                 b.tipText = (r.tip ~= "" and r.tip) or ("Opens " .. r.pageLabel .. ".")

@@ -90,7 +90,7 @@ local function NewRow()
     r:SetScript("OnEnter", function(self)
         self.over = true
         self:Look()
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
     r:SetScript("OnLeave", function(self)
         self.over = nil

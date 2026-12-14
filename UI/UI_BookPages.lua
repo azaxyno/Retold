@@ -118,156 +118,9 @@ local function Add(page, item)
     return item
 end
 
--- 0.8.1: the large first letter of a chapter. The letter stands in the
--- title face, as tall as the theme's lines of type, with the start of
--- the paragraph beside it and the rest under it at full width. Returns
--- what is left of the paragraph (or nil) and the new y. A paragraph that
--- opens with a quote, an icon or a link keeps its plain start.
-function K.DropCap(page, t, y, H, lineH)
-    local DC = UI.BOOK_THEME.type.dropCap
-    local pre, letter, rest = t:match("^(|c%x%x%x%x%x%x%x%x)(%a)(.*)$")
-    if not pre then
-        letter, rest = t:match("^(%a)(.*)$")
-        pre = nil
-    end
-    if not letter or (rest or "") == "" then return t, y end
-    local capH = lineH * DC.lines + K.SPACING
-    if y + capH + lineH > H then return t, y end
-    local size = math.floor(K.size * DC.size + 0.5)
-    local ink = pre or ("|cff" .. K.Style().head)
-    local capText = ink .. letter .. "|r"
-    local capW = math.ceil(K.MeasureWidth(capText, size, "title")) + 2
-    local w = K.cw - capW
-    if w < 80 then return t, y end
-    local beside = (pre or "") .. rest
-    Add(page, { type = "text", text = capText, size = size, font = "title", y = y - 2, h = capH, w = capW })
-    local h = K.Measure(beside, nil, nil, w)
-    if h <= capH then
-        Add(page, { type = "text", text = beside, y = y, h = h, x = capW, w = w })
-        return nil, y + math.max(capH, h) + K.PARA_GAP
-    end
-    local head, tail = K.SplitToFit(beside, capH, w)
-    if not head then return t, y end
-    Add(page, { type = "text", text = head, y = y, h = capH, x = capW, w = w })
-    return tail, y + capH + K.SPACING
-end
-
--- =========================================================
--- 0.8.1 part 3: spoken words. K.SpeechParts(text) cuts a paragraph into
--- its parts: { text, spoken }. A quote is spoken when it is a sentence
--- (it ends in . ! ? , or has four words or more); a word in quotes
--- ("the so-called "Lord"") stays in its line. Colours carry over each
--- cut, links are never cut, and a part that is only the words around
--- a quote loses its loose comma.
--- =========================================================
-do
-    local OPEN = { ['"'] = '"', ["\226\128\156"] = "\226\128\157" }
-    local function Plain(t)
-        return ns.StripColors(t):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
-    end
-    local function Spoken(q)
-        local inner = Plain(q):gsub('^%s*["\226\128\156]+', ""):gsub('["\226\128\157]+%s*$', "")
-        local _, words = inner:gsub("%S+", "")
-        return words >= 4 or inner:match("[%.!?,]%s*$") ~= nil or inner:match("%.%.%.") ~= nil
-    end
-    -- the colour code open at the end of `t`
-    local function Open(t)
-        local open, i = nil, 1
-        while true do
-            local a = t:find("|", i, true)
-            if not a then return open end
-            local nx = t:sub(a + 1, a + 1)
-            if nx == "c" and t:sub(a + 2, a + 9):match("^%x%x%x%x%x%x%x%x$") then
-                open, i = t:sub(a, a + 9), a + 10
-            elseif nx == "r" then
-                open, i = nil, a + 2
-            else
-                i = a + 1
-            end
-        end
-    end
-    function K.SpeechParts(text)
-        if type(text) ~= "string" or not (text:find('"', 1, true) or text:find("\226\128\156", 1, true)) then
-            return { { text = text } }
-        end
-        -- the quotes: { from, to } outside links and codes
-        local quotes, i, n = {}, 1, #text
-        local qStart, qClose
-        while i <= n do
-            local c = text:sub(i, i)
-            if c == "|" then
-                local nx = text:sub(i + 1, i + 1)
-                if nx == "H" then
-                    local e = text:find("|h", i + 2, true)
-                    e = e and text:find("|h", e + 2, true)
-                    i = e and (e + 2) or (n + 1)
-                elseif nx == "T" or nx == "A" then
-                    local e = text:find(nx == "T" and "|t" or "|a", i + 2, true)
-                    i = e and (e + 2) or (n + 1)
-                elseif nx == "c" then
-                    i = i + 10
-                else
-                    i = i + 2
-                end
-            else
-                local three = text:sub(i, i + 2)
-                local mark = OPEN[c] and c or (OPEN[three] and three) or nil
-                local closing = qStart and ((qClose == '"' and c == '"' and '"') or (qClose ~= '"' and three == qClose and three))
-                if closing then
-                    table.insert(quotes, { qStart, i + #closing - 1 })
-                    qStart, qClose = nil, nil
-                    i = i + #closing
-                elseif mark and not qStart then
-                    qStart, qClose = i, OPEN[mark]
-                    i = i + #mark
-                else
-                    i = i + 1
-                end
-            end
-        end
-        local parts, carry, from = {}, nil, 1
-        local function Push(a, b, spoken)
-            if b < a then return end
-            local raw = text:sub(a, b)
-            local body = (carry or "") .. raw
-            local open = Open(body)
-            carry = open
-            if open then body = body .. "|r" end
-            local plain = Plain(body):match("^%s*(.-)%s*$")
-            if plain == "" then return end
-            if not plain:find("[%w]") and #parts > 0 then
-                -- a stray mark after a quote ("!") goes back on the quote
-                local last = parts[#parts]
-                last.text = last.text .. body:gsub("^%s+", "")
-                return
-            end
-            body = body:gsub("^%s+", ""):gsub("%s+$", "")
-            if not spoken then
-                -- the loose comma that tied it to the quote before it
-                -- (a Lua pattern can't repeat a group, so the colour code
-                -- a part may open with is set aside first)
-                local code, rest = body:match("^(|c%x%x%x%x%x%x%x%x)(.*)$")
-                rest = (rest or body):gsub("^[,;:]%s*", "")
-                body = (code or "") .. rest
-            end
-            table.insert(parts, { text = body, spoken = spoken or nil })
-        end
-        for _, q in ipairs(quotes) do
-            local seg = text:sub(q[1], q[2])
-            if Spoken(seg) then
-                Push(from, q[1] - 1, false)
-                Push(q[1], q[2], true)
-                from = q[2] + 1
-            end
-        end
-        if from == 1 then return { { text = text } } end
-        Push(from, n, false)
-        if #parts == 0 then return { { text = text } } end
-        return parts
-    end
-end
-
 -- A title page and the chapters of one story
+K.SQUEEZE = { 1, 0.8, 0.6 }   -- 1.2: the paragraph gap tried for a chapter that spills
+K.SPILL_LINES = 3
 function K.AddStory(pages, st, index, total)
     local info = ns.GetBookInfo(st)
     local style = K.Style()
@@ -387,11 +240,20 @@ function K.AddStory(pages, st, index, total)
         table.insert(pages, cur)
         cy = 0
     end
-    for ci, ch in ipairs(chapters) do
+    local function Lay(ci, ch, sc, join)
+        local spacing, paraGap = SPACING * sc, PARA_GAP * sc
         -- every chapter starts on a page of its own (0.8.1: a chapter begins
         -- and ends on its own pages, even a short one)
         inChapter = { n = ci, head = ch.head and ns.StripColors(ch.head) or nil }
-        NewPage()
+        if join then
+            -- (1.2: the chapter before spilled one to three lines onto this
+            -- page: this one opens under them, after a flourish)
+            Add(cur, { type = "flourish", y = cy + 6, h = 14 })
+            cy = cy + 6 + 14 + 14
+            cur.chapter2 = inChapter
+        else
+            NewPage()
+        end
         starts[ci] = #pages
         -- 0.7.0: the chapter's emblem over its heading (default when the
         -- story names none or an unknown one)
@@ -422,7 +284,20 @@ function K.AddStory(pages, st, index, total)
             -- emblem, the words centred and larger, a thin rule under them
             local ms, msWords = nil, nil
             if UI.levelCard then ms, msWords = UI.levelCard.Milestone(para) end
-            local parts = ms and {} or K.SpeechParts(para)
+            -- (1.3, pass 2b) a staged line of talk ("Name: line" after a lead that
+            -- ends on a colon) is set indented, close to the next one, as typed
+            local staged = not ms and K.StagedLine and K.StagedLine(ch.paras, pi)
+            if staged then
+                local ind = K.STAGE_INDENT
+                local h = K.Measure(staged, nil, nil, K.cw - ind)
+                if cy > 0 and cy + h > H then NewPage() end
+                Add(cur, { type = "text", text = staged, y = cy, h = h, x = ind, w = K.cw - ind })
+                local nextOne = K.StagedLine(ch.paras, pi + 1)
+                cy = cy + h + (nextOne and spacing or paraGap)
+                K.stageStats.lines = K.stageStats.lines + 1
+                if not K.StagedLine(ch.paras, pi - 1) then K.stageStats.blocks = K.stageStats.blocks + 1 end
+            end
+            local parts = (ms or staged) and {} or K.SpeechParts(para)
             if ms then
                 local LV = UI.BOOK_THEME.level
                 local eh = UI.BOOK_THEME.emblemSize
@@ -438,14 +313,14 @@ function K.AddStory(pages, st, index, total)
                 Add(cur, { type = "text", text = t, size = size, center = true, y = cy, h = th })
                 cy = cy + th + 4
                 Add(cur, { type = "flourish", y = cy, h = 14 })
-                cy = cy + 14 + PARA_GAP + 4
+                cy = cy + 14 + paraGap + 4
             end
             -- 0.8.1 part 3: what is spoken stands on its own line in the
             -- italic face, as books set it (the game can't change the face
             -- inside one line); the parts of one paragraph keep close
             for qi, part in ipairs(parts) do
                 local t, guard, font = part.text, 0, part.spoken and "italic" or nil
-                local gap = qi < #parts and SPACING or PARA_GAP
+                local gap = qi < #parts and spacing or paraGap
                 -- 0.8.1: a large first letter opens each chapter
                 if pi == 1 and qi == 1 and not font and K.DropCap then t, cy = K.DropCap(cur, t, cy, H, lineH) end
                 -- (1.1.0: words that lead into what is said keep their last
@@ -485,6 +360,77 @@ function K.AddStory(pages, st, index, total)
                     end
                 end
             end
+        end
+    end
+    -- (1.2) a chapter of two pages or more that ends with three lines or
+    -- fewer on its last page leaves a nearly blank page. First its gaps
+    -- between paragraphs are squeezed (never below K.SQUEEZE_MIN of the
+    -- usual, the spacing of lines untouched); if it still spills, the next
+    -- chapter opens on that page, under the spill. The first chapter never
+    -- joins. What each book came to is kept for the self-check.
+    local stat = { squeezed = 0, joined = 0 }
+    K.speechStats = { apart = 0, inline = 0 }
+    K.stageStats = { blocks = 0, lines = 0 }
+    local join
+    for ci, ch in ipairs(chapters) do
+        local base, back, backY = #pages, cur, cy
+        local backN = back and #back.items or 0
+        local may = K.JOIN ~= false and join and back and (H - backY) >= lineH * 3 + UI.BOOK_THEME.emblemSize + 60
+        local function Undo()
+            while #pages > base do table.remove(pages) end
+            if back then
+                for i = #back.items, backN + 1, -1 do back.items[i] = nil end
+                back.chapter2 = nil
+            end
+            cur, cy = back, backY
+        end
+        local kept
+        for _, sc in ipairs(K.SQUEEZE) do
+            Undo()
+            Lay(ci, ch, sc, may)
+            local span = #pages - base + (may and 1 or 0)
+            if not (span >= 2 and #pages > base and cy - PARA_GAP * sc <= lineH * K.SPILL_LINES + K.SPILL_LINES) then kept = sc break end
+        end
+        if not kept then Undo() Lay(ci, ch, 1, may) end
+        if kept and kept < 1 then stat.squeezed = stat.squeezed + 1 end
+        if may then stat.joined = stat.joined + 1 end
+        join = (not kept) and ci < #chapters
+    end
+    -- (1.2, proof in the game: what this book's pages came to, kept in the
+    -- self-check; the emptiest page leaves out a story's last one)
+    stat.chapters = #chapters
+    do
+        local first, emptiest = nil, nil
+        for n, pg in ipairs(pages) do if pg.storyId == st.id and pg.chapter then first = first or n end end
+        local last = #pages
+        for n = first or last + 1, last - 1 do
+            local pg = pages[n]
+            if pg.chapter then
+                local low = 0
+                for _, it in ipairs(pg.items) do low = math.max(low, (it.y or 0) + (it.h or 0)) end
+                local pct = math.floor(100 * low / math.max(1, H))
+                if not emptiest or pct < emptiest then emptiest = pct end
+            end
+        end
+        stat.pages = first and (last - first + 1) or 0
+        stat.emptiest = emptiest
+        K.pageStats = K.pageStats or {}
+        K.pageStats[st.id] = stat
+        local line = string.format("%s: %d chapters on %d pages, %d squeezed, %d joined, emptiest page %s",
+            tostring(st.id), stat.chapters, stat.pages, stat.squeezed, stat.joined, emptiest and (emptiest .. "%") or "-")
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("book pages", line) end
+        if ns.Debug then ns.Debug("ui", "book page fill: " .. line) end
+        -- (1.2) how the quotes were set: on a line of their own, or left in the sentence
+        local sp = K.speechStats or { apart = 0, inline = 0 }
+        local said = string.format("%s: %d quotes set apart, %d left in line", tostring(st.id), sp.apart, sp.inline)
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("book quotes", said) end
+        if ns.Debug then ns.Debug("ui", "book quotes: " .. said) end
+        -- (1.3, pass 2b) the staged talk the page drew: blocks and lines, indented
+        local sg = K.stageStats or { blocks = 0, lines = 0 }
+        if sg.lines > 0 then
+            local line2 = string.format("%s: %d staged block(s), %d lines, indented %d px", tostring(st.id), sg.blocks, sg.lines, K.STAGE_INDENT)
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("book staged talk", line2) end
+            if ns.Debug then ns.Debug("ui", "book staged talk: " .. line2) end
         end
     end
     -- the end of the story

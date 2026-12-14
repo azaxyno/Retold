@@ -36,7 +36,7 @@ local function Build(run)
         raidSize = tonumber(run.raidSize), totalBosses = tonumber(run.totalBosses),
         listSaved = type(run.raidBosses) == "table" and #run.raidBosses or 0,
         wipes = tonumber(run.wipes) or 0, falsePulls = tonumber(run.falsePulls) or 0,
-        encounters = {}, sets = {}, unknown = {} }
+        encounters = {}, sets = {}, unknown = {}, idlessSets = {} }
     -- what the game says right now (only when you still stand in that place)
     local now = Info()
     if now.kind == "raid" and (not out.instanceID or now.id == out.instanceID) then
@@ -74,6 +74,7 @@ local function Build(run)
                 tostring(s.stepsFrom or "?"))
         end
     end
+    out.idlessSets = ns.RaidIdlessSeen and ns.RaidIdlessSeen(run) or {}
     if not out.totalBosses then out.unknown[#out.unknown + 1] = "count of lords" end
     if out.listSaved == 0 then out.unknown[#out.unknown + 1] = "list of lords" end
     if ns.InstanceIconKey and not ns.InstanceIconKey(out.instanceID, out.place) then out.unknown[#out.unknown + 1] = "place icon" end

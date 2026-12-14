@@ -291,7 +291,7 @@ function ns.BuildSnapshot(filterId, note, isExpanded)
         end
     end
     if tabCfg and tabCfg.prefix and tabCfg.prefix ~= "" then
-        -- Line 1 invokes the character skill in the AI, e.g. "[Skill Call] use aloria"
+        -- Line 1 invokes the character skill in the AI, e.g. "[Skill Call] use maren"
         table.insert(lines, ns.ColorText("[Skill Call]", ns.COLORS.header) .. " " .. ns.SkillCall(tabCfg.prefix))
     end
 

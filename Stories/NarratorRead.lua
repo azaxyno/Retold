@@ -14,6 +14,10 @@ local _, ns = ...
 
 local R = {}
 ns.narrator = R
+-- (1.3) the deaths the game's own recap told ("fell to ..."): only these may
+-- say the foe put the reader down (NarratorFalls.lua). Kept beside the
+-- events, not in them, so the plan and the book read as before.
+R.RECAP = setmetatable({}, { __mode = "k" })
 
 local CHAT = { Party = true, ["Party Leader"] = true, Raid = true, ["Raid Leader"] = true, Instance = true,
     ["Instance Leader"] = true, Say = true, Yell = true }
@@ -169,10 +173,10 @@ local function Parse(line)
     end
     if tag == "DEATH" then
         local who, foe = rest:match("^(.-) died %(fighting ([^,%)]+)")
-        local blow
+        local blow, recap
         if not who then
-            -- 0.8.1: "Aloria fell to Twilight Reaver's Arcing Smash (...)"
-            -- (the foe stands before the last "'s ") or "Aloria fell to
+            -- 0.8.1: "Vessa fell to Twilight Reaver's Arcing Smash (...)"
+            -- (the foe stands before the last "'s ") or "Vessa fell to
             -- a blow from Twilight Reaver (...)"
             local name, to = rest:match("^(.-) fell to ([^%(]+)")
             if name then
@@ -181,9 +185,13 @@ local function Parse(line)
                 foe = to:match("^a blow from (.+)$")
                 if not foe then foe, blow = to:match("^(.+)'s (.-)$") end
                 foe = foe or to
+                -- (1.3: only the game's death recap says "fell to": it named this foe)
+                recap = true
             end
         end
-        return { kind = "death", who = who or rest:match("^(.-) died") or rest, foe = foe, blow = blow }
+        local ev = { kind = "death", who = who or rest:match("^(.-) died") or rest, foe = foe, blow = blow }
+        if recap then R.RECAP[ev] = true end
+        return ev
     end
     if tag == "REZ" then
         local who, target = rest:match("^(.-) resurrected (.+)$")
@@ -197,7 +205,7 @@ local function Parse(line)
         local by, spell = rest:match(" by (.-)'s (.-), fighting ")
         if not by then by, spell = rest:match(" by (.-)'s (.+)$") end
         if not by then
-            -- "(Aloria's Flash Heal)" or "(Flash Heal)"
+            -- "(Vessa's Flash Heal)" or "(Flash Heal)"
             local inner = rest:match("%((.-)%)")
             if inner then by, spell = inner:match("^(.-)'s (.+)$") spell = spell or inner end
         end
@@ -213,6 +221,8 @@ local function Parse(line)
     if tag == "PARTY" then
         local who, what = rest:match("^(.-) (%a+)$")
         if what == "joined" or what == "left" then return { kind = "party", who = who, joined = what == "joined" } end
+        -- (12 Dec: back after a lost connection, Recording/RunGrace.lua)
+        if what == "rejoined" then return { kind = "party", who = who, joined = true, rejoin = true } end
         return nil
     end
     if tag == "FIGHT" then
@@ -243,9 +253,9 @@ local function Parse(line)
             flee = tonumber(rest:match("(%d+) tried to flee")) or 0 } or nil
     end
     if tag == "KILL" then
-        local who, foe = rest:match("^(.-) defeats (.-) %(")
+        local who, foe, tag2 = rest:match("^(.-) defeats (.-) %((.-)%)")
         if not who then who, foe = rest:match("^(.-) defeats (.+)$") end
-        return foe and { kind = "kill", who = who, foe = foe } or nil
+        return foe and { kind = "kill", who = who, foe = foe, rank = tag2 } or nil
     end
     if tag == "QUEST" then
         -- 0.8.3: "Objective done: Allegiance to the Old Gods - 1/1 Lorgus Jett slain"
@@ -289,10 +299,11 @@ local function Parse(line)
     if tag == "PLACE" then
         local p = rest:match("^Entered (.-) %(") or rest:match("^Travelled to (.-)%s*%(") or rest:match("^Travelled to (.+)$") or rest:match("^Entered (.+)$")
         if p then p = p:gsub(" at night$", ""):gsub(" at dawn$", ""):gsub(" at dusk$", ""):gsub(" by day$", "") end
-        return p and { kind = "place", place = p, night = rest:match(" at night") ~= nil } or nil
+        -- (1.3) the land it lies in, where the line names it ("Entered Lakeshire (Redridge Mountains)")
+        return p and { kind = "place", place = p, night = rest:match(" at night") ~= nil, land = rest:match("%(([^%)]+)%)%s*$") } or nil
     end
     if tag == "LOOT" then
-        -- "Aloria left [Band of the Fallen] behind on the body of Wolfguard Worg"
+        -- "Vessa left [Band of the Fallen] behind on the body of Wolfguard Worg"
         local who, item, foe = rest:match("^(.-) left (%[.-%]) behind on (.+)$")
         if who then return { kind = "left", who = who, item = item, foe = foe:gsub("^the body of ", "") } end
         local e = LootDetails({ kind = "loot" }, rest)
@@ -341,7 +352,7 @@ local function Parse(line)
             vs = during and during:match("^vs (.+)$") } or nil
     end
     if base == "Emote" then
-        -- "Oshan Wildwalker: Oshan Wildwalker moos at Ghamoo-ra." (your
+        -- "Brenna Thistlemoor: Brenna Thistlemoor moos at Ghamoo-ra." (your
         -- own reads "You thank Honan.")
         local who, msg = rest:match("^(.-): (.+)$")
         if not who then return nil end
@@ -450,6 +461,8 @@ function R.Events(adv)
                 .. (e.kind == "death" and ("|" .. tostring(e.who) .. "|" .. tostring(e.t)) or "")
                 -- (and a healer's raises in a row are each one: who was raised tells them apart)
                 .. (e.kind == "rez" and ("|" .. tostring(e.target)) or "")
+                -- (12 Dec: one who left and came back are two lines)
+                .. (e.kind == "party" and ("|" .. tostring(e.joined)) or "")
                 .. (e.kind == "apart" and ("|" .. e.what .. "|" .. tostring(e.who) .. "|" .. tostring(e.n or "")) or "")
             -- two fights with the same foes are two fights when the log
             -- says how long each ran
@@ -474,15 +487,120 @@ function R.Events(adv)
             end
         end
     end
+    -- (397) a person who has left the party is no longer of the run's
+    -- company: what they type after their leave line (until a join line
+    -- brings them back) is not the party's talk and is not read. A line
+    -- before their leave, or of one the log never had in the party, stays
+    do
+        local gone, kept, dropped = {}, {}, 0
+        local function Key(w) return tostring(w or ""):match("^(%S+)") or "" end
+        for _, e in ipairs(events) do
+            if e.kind == "party" and e.who then
+                gone[e.who] = not e.joined or nil
+                if not e.who:find(" ", 1, true) then gone[Key(e.who)] = not e.joined or nil end
+            elseif e.kind == "chat" and e.who and (gone[e.who] or (not e.who:find(" ", 1, true) and gone[Key(e.who)])) then
+                dropped = dropped + 1
+                e = nil
+            end
+            if e then kept[#kept + 1] = e end
+        end
+        if dropped > 0 then
+            events = kept
+            if ns.Debug then ns.Debug("info", "chat after a leave line not read: " .. dropped) end
+        end
+    end
     for i, e in ipairs(events) do e.i = i end
+    -- (1.3) the land of a place is read for the open road only (its errands summed up)
+    -- (a run that met a lord is read as a delve: NarratorMoments.lua)
+    local road = type(adv) == "table" and adv.kind == "world"
+    for _, e in ipairs(events) do if e.kind == "engage" or e.kind == "bosskill" then road = false end end
+    if not road then
+        for _, e in ipairs(events) do if e.kind == "place" then e.land = nil end end
+    end
+    -- (12 Dec) a foe with a name of its own (a rare, or an elite of the
+    -- open road killed once) is never made many: "Chok'sul", not "Chok'suls"
+    local W = ns.NarratorWords and ns.NarratorWords()
+    if W then
+        local count, rank = {}, {}
+        for _, e in ipairs(events) do
+            if e.kind == "kill" and e.foe then
+                count[e.foe] = (count[e.foe] or 0) + 1
+                rank[e.foe] = e.rank or rank[e.foe]
+            end
+        end
+        -- (an elite the fights show as several, "4 Tide Priestess", or in
+        -- more than one fight, is of a kind, not a name)
+        local many = {}
+        for _, e in ipairs(events) do
+            if e.kind == "fight" and e.foes then
+                local text = type(e.foes) == "table" and table.concat(e.foes, ", ") or tostring(e.foes)
+                for foe in pairs(count) do
+                    local at = text:find(foe, 1, true)
+                    if at then
+                        many[foe] = (many[foe] or 0) + 1
+                        if (e.n or 1) > 1 or text:sub(1, at - 1):find("%d+%s*$") then many[foe] = 99 end
+                    end
+                end
+            end
+        end
+        local named = {}
+        for foe, n in pairs(count) do
+            local r = tostring(rank[foe] or "")
+            if r:find("rare") or (r == "elite" and n == 1 and (many[foe] or 0) <= 1) then named[foe] = true end
+        end
+        W.named = named
+    end
     return events
 end
 
 -- =========================================================
 -- Boss blocks: each boss from its first pull to its kill (or last try)
 -- =========================================================
+-- (12 Dec) A fire shared on the open road during this run: the bond
+-- receipt Features/People/BondReceipts.lua keeps for it (kind "fire",
+-- written once a friend had sat with you about two minutes), read as run
+-- seconds. { t, to, people } or nil. The fire's end is the next fight, or
+-- R.FIRE_SPAN later at most. Nothing of the chat decides it.
+R.FIRE_SHARE = 180      -- seconds the receipt comes after the sitting down (and a little before)
+R.FIRE_SPAN = 900
+function R.Fire(adv, events)
+    if type(adv) ~= "table" or adv.isRaid or adv.kind ~= "world" then return nil end
+    local start, stop = tonumber(adv.startTime), tonumber(adv.endTime)
+    local list = type(RetoldDB) == "table" and type(RetoldDB.bondReceipts) == "table" and RetoldDB.bondReceipts or nil
+    if not (start and list) then return nil end
+    stop = stop or (start + (tonumber(adv.duration) or 0))
+    for _, r in ipairs(list) do
+        local at = type(r) == "table" and r.kind == "fire" and tonumber(r.at)
+        if at and at >= start and at <= stop then
+            local t = math.max(0, at - start - R.FIRE_SHARE)
+            local to = t + R.FIRE_SPAN
+            for _, e in ipairs(events or {}) do
+                if (e.kind == "fight" or e.kind == "engage" or e.kind == "kill") and (tonumber(e.t) or 0) > at - start then
+                    to = math.min(to, (tonumber(e.t) or to) - (tonumber(e.dur) or 0))
+                    break
+                end
+            end
+            local people = {}
+            for _, n in ipairs(type(r.people) == "table" and r.people or {}) do people[#people + 1] = n end
+            return { t = t, to = math.max(t + 60, to), people = people }
+        end
+    end
+    return nil
+end
+
+-- (pass 2c) ONE definition of how long a lord's fight lasted, for the book,
+-- Page 1 and Page 2 alike: the kill line's own length, else the clock from
+-- the engage to the kill (an older log has no length on the kill line)
+function R.KillDur(e, engageT)
+    if not e then return nil end
+    if tonumber(e.dur) then return tonumber(e.dur) end
+    if tonumber(engageT) and tonumber(e.t) then return tonumber(e.t) - tonumber(engageT) end
+    return nil
+end
+
 function R.Bosses(events)
     local list, by = {}, {}
+    local engageT = {}
     for i, e in ipairs(events) do
         if (e.kind == "engage" or e.kind == "bosskill" or e.kind == "reset" or (e.kind == "wipe" and e.foe)) and e.foe and e.foe ~= "" then
             local b = by[e.foe]
@@ -492,17 +610,41 @@ function R.Bosses(events)
                 table.insert(list, b)
             end
             b.last = i
-            if e.kind == "engage" then b.pulls = b.pulls + 1
+            if e.kind == "engage" then b.pulls = b.pulls + 1 engageT[e.foe] = e.t
             elseif e.kind == "reset" then b.failed = b.failed + 1; b.pct = e.pct
             elseif e.kind == "wipe" then b.wiped = (b.wiped or 0) + 1; b.pct = b.pct or e.pct
             elseif e.kind == "bosskill" then
                 b.killed, b.dur = true, e.dur
+                -- (pass 2c) the span by the one definition (b.dur stays the kill line's own)
+                b.span = R.KillDur(e, engageT[e.foe])
                 if e.attempt and e.attempt > 1 then b.failed = math.max(b.failed, e.attempt - 1) end
             end
         end
     end
     for _, b in ipairs(list) do b.failed = math.max(b.failed, b.wiped or 0) end
     return list, by
+end
+
+-- (pass 2c) the hardest lord for Page 2's row and highlight, by the same
+-- spans the book and Page 1 use: the most failed tries, then the longest.
+-- "The longest" holds only when every lord that fell has a span; with no
+-- failed try and no span to compare there is no hardest lord at all (nil).
+-- Returns the lord and whether he is the longest by time.
+function R.HardestLord(bosses)
+    local best, allTimed, any = nil, true, false
+    for _, b in ipairs(bosses or {}) do
+        if b.killed then
+            any = true
+            if not ((tonumber(b.span) or 0) > 0) then allTimed = false end
+        end
+    end
+    for _, b in ipairs(bosses or {}) do
+        if not best or b.failed > best.failed or (b.failed == best.failed and (b.span or 0) > (best.span or 0)) then best = b end
+    end
+    if not best then return nil end
+    if (best.failed or 0) > 0 then return best, false end
+    if any and allTimed and best.killed then return best, true end
+    return nil
 end
 
 -- The hardest fight: the most failed pulls, then the longest

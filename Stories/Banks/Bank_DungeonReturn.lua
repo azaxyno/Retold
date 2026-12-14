@@ -7,7 +7,6 @@
 -- own spans of time and one more group:
 --   back.day back.days back.weeks back.long back.plain back.often
 --   progress.*  crew.*  as the raid's
---   find        {who} came home with something worth the keeping
 -- {crowd} is "the party". The opening follows the book's first sentence,
 -- which has already named the place and the people.
 -- Rules for a line: only what the two books' saved facts hold; it
@@ -53,27 +52,27 @@ local enUS = {
 
     -- ---- what changed ----------------------------------------------
     ["progress.wallFell"] = { need = { "progress", "wallFell", "lord" }, lines = {
-        "The last time, {lord} had sent them home. This time it would be otherwise.",
-        "{Lord} had held the way against them the last time. Not today.",
-        "They had left {lord} standing the last time. That would be settled now.",
+        "The last time, {lord} had sent them home.",
+        "{Lord} had held the way against them the last time.",
+        "They had left {lord} standing the last time.",
     } },
     ["progress.wallFell.plain"] = { need = { "progress", "wallFell" }, lines = {
-        "The last time, the way had been barred to them. This time it would be otherwise.",
-        "What had stopped them the last time would not stop them now.",
-        "They had been turned away here the last time. Not now.",
+        "The last time, the way had been barred to them.",
+        "Something had stopped them the last time, short of the end.",
+        "They had been turned away here the last time.",
     } },
     ["progress.further"] = { need = { "progress", "further", "lord" }, lines = {
-        "The last time, the road had ended with {lord}. This time it went on.",
-        "{Lord} had been the end of it the last time; now it was only a step on the way.",
+        "The last time, the road had ended with {lord}.",
+        "{Lord} had been the end of it the last time.",
         "They had gone no further than {lord} the last time.",
     } },
     ["progress.further.plain"] = { need = { "progress", "further" }, lines = {
-        "This time they would go deeper than before.",
-        "The last time had ended sooner.",
-        "They had not come this far the last time.",
+        "The last time, they had stopped short of the end.",
+        "There was more of the place left unseen from the last time.",
+        "The last road had left parts of the place untouched.",
     } },
     ["progress.newLord"] = { need = { "progress", "newLord", "lord" }, lines = {
-        "The last time, they had not faced {lord}. This time they would.",
+        "The last time, they had not faced {lord}.",
         "{Lord} had not been part of the last tale.",
         "There had been no meeting with {lord} the last time.",
     } },
@@ -93,9 +92,9 @@ local enUS = {
         "The last time had ended against a wall, and the wall had not moved.",
     } },
     ["progress.less"] = { need = { "progress", "less" }, lines = {
-        "The last time had taken them deeper.",
-        "They would not go as far as they had the last time.",
-        "It was to be a shorter road than the last one.",
+        "The last time had taken them deep into these halls.",
+        "They had walked far into the place the last time.",
+        "The last road through here had been a long one.",
     } },
     ["progress.same"] = { need = { "progress", "same" }, lines = {
         "They knew these halls now, every turning and every door.",
@@ -133,13 +132,6 @@ local enUS = {
         "Few of the faces were the ones from the last time.",
         "The place was known; most of the company was new.",
         "It was the same door, and almost none of the same people before it.",
-    } },
-
-    -- ---- something worth the keeping ----------------------------------
-    ["find"] = { need = { "find", "who" }, lines = {
-        "And this time {who} would not leave empty-handed.",
-        "This visit would send {who} home with something worth the keeping.",
-        "Before the end, the place would give {who} something to remember it by.",
     } },
 }
 

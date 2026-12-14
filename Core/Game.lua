@@ -311,7 +311,7 @@ function ns.ForEachHereUnit(fn)
     end)
 end
 
--- Your own full name ("Aloria Sunwhisper"), or your short name
+-- Your own full name ("Maren Ashvale"), or your short name
 function ns.PlayerName()
     return ns.GetUnitFullName("player") or ns.StripRealm(UnitName("player")) or "You"
 end

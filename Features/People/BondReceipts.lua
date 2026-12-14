@@ -17,12 +17,13 @@ local ADDON_NAME, ns = ...
 --   { runId (none for a fire), at, secs, zone, evening, kind = "dungeon" |
 --     "world" | "fire", people = { "First Last", ... },
 --     moments = { ["First Last"] = { "whole", "talk", ... } },
---     wipes, few, foe, foeN, foeBoss (a dungeon only, when it had them) }
+--     wipes, few, foe, foeN, foeBoss (a dungeon only, when it had them),
+--     1.2: source = "rts", journeyId, instanceId (an imported run) }
 -- Plain facts only: never a word anyone said, never a boss killed or an
 -- item. Nothing is kept while "Remember people you meet" is off, and
 -- Forget (Options > Who to remember) takes away everyone not a companion.
 -- In character later: a receipt is never shown as such; the letters
--- word its moments ("You shared a fire with Morai in Elwynn Forest").
+-- word its moments ("You shared a fire with Tavish in Elwynn Forest").
 -- =========================================================
 
 ns.BOND_RECEIPTS_MAX = 200
@@ -86,6 +87,19 @@ end
 local function Add(r)
     local list = Store()
     list[#list + 1] = r
+    while #list > ns.BOND_RECEIPTS_MAX do table.remove(list, 1) end
+    ns.Notify("bondReceipt", r)
+    return r
+end
+
+-- 1.2: a receipt made elsewhere (an imported run, ImportCore.lua) goes in
+-- at its own time, so the oldest still leave first when the list is full
+function ns.AddBondReceipt(r)
+    if type(r) ~= "table" or (tonumber(r.at) or 0) <= 0 or type(r.people) ~= "table" then return nil end
+    local list = Store()
+    local at, i = tonumber(r.at), #list + 1
+    while i > 1 and (tonumber(type(list[i - 1]) == "table" and list[i - 1].at) or 0) > at do i = i - 1 end
+    table.insert(list, i, r)
     while #list > ns.BOND_RECEIPTS_MAX do table.remove(list, 1) end
     ns.Notify("bondReceipt", r)
     return r

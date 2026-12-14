@@ -183,7 +183,11 @@ local function Needle(w)
 end
 -- The first page of the story `id` in `list` (the book's pages) that holds
 -- the moment: its words in their order (the best first), else its level
--- mark; nil when the book does not hold it (a freely told one may not)
+-- mark; nil when the book does not hold it (a freely told one may not).
+-- Second result: what matched ("word", "look", "level"), for the debug line.
+-- A book names a lord by his look ("a trogg chieftain of the caves"), so
+-- when no word is on a page the lord's long, then short, look is tried.
+-- A player's name alone is on every page and is never a fallback by itself.
 function R.MomentPage(list, id, moment)
     if type(list) ~= "table" or type(moment) ~= "table" then return nil end
     local texts = {}
@@ -202,14 +206,28 @@ function R.MomentPage(list, id, moment)
         local needle = Needle(w)
         if needle then
             for _, t in ipairs(texts) do
-                if t.plain:find(" " .. needle .. " ", 1, true) then return t.n end
+                if t.plain:find(" " .. needle .. " ", 1, true) then return t.n, "word" end
+            end
+        end
+    end
+    if ns.BossWords then
+        for which = 1, 2 do
+            for _, w in ipairs(type(moment.words) == "table" and moment.words or {}) do
+                local ok, a, b = pcall(ns.BossWords, w)
+                local look = ok and (which == 1 and a or b) or nil
+                local needle = type(look) == "string" and Needle(look) or nil
+                if needle then
+                    for _, t in ipairs(texts) do
+                        if t.plain:find(" " .. needle .. " ", 1, true) then return t.n, "look" end
+                    end
+                end
             end
         end
     end
     if moment.level then
         local tag = "rpclevel:" .. tostring(moment.level) .. ":"
         for _, t in ipairs(texts) do
-            if t.raw:find(tag, 1, true) then return t.n end
+            if t.raw:find(tag, 1, true) then return t.n, "level" end
         end
     end
     return nil
@@ -221,8 +239,8 @@ function R.OpenAt(id, moment)
     if not UI.OpenStoryBook then return end
     if type(moment) ~= "table" then return UI.OpenStoryBook(id) end
     UI.OpenStoryBook(id, function(list)
-        local n = R.MomentPage(list, id, moment)
-        ns.Debug("ui", "memory: book opened " .. (n and ("at page " .. n) or "at the front (moment not found)"))
+        local n, how = R.MomentPage(list, id, moment)
+        ns.Debug("ui", "memory: book opened " .. (n and ("at page " .. n .. " (matched by " .. tostring(how) .. ")") or "at the front (moment not found)"))
         return n
     end)
 end
@@ -263,7 +281,7 @@ function R.Menu(anchor)
         { text = "Quiet until tomorrow", fn = Answer("quiet") },
         { text = "Memory options", fn = function()
             R.End(0.3)
-            UI.OpenOptionsPage("NOTES")
+            UI.OpenOptionsPage("MEMORIES")
         end },
     }, { width = 210 })
 end
@@ -382,6 +400,74 @@ ns.Listen("setting", function(key, value)
     if key == "recall" and not value and R.cur then R.End(0.3) end
 end)
 
+-- With Alt+Z the whole interface is hidden, and a frame under UIParent hides
+-- with it. A memory that shows then stands under WorldFrame instead, at the
+-- size and place it would have had (it is still anchored to UIParent, which
+-- keeps its shape while hidden). The look calls this when it shows.
+function R.Stage(f, strata)
+    if not f or not f.SetParent then return end
+    local hidden = UIParent and UIParent.IsShown and not UIParent:IsShown()
+    local ui = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+    local worldScale = (WorldFrame and WorldFrame.GetEffectiveScale and WorldFrame:GetEffectiveScale()) or 1
+    if hidden and WorldFrame then
+        f:SetParent(WorldFrame)
+        f:SetScale(R.Scale() * ui / worldScale)
+    else
+        f:SetParent(UIParent)
+        f:SetScale(R.Scale())
+    end
+    R.stagedHidden = hidden and true or false
+    R.staged = { f = f, strata = strata }
+    if f.GetName and ns.SelfCheckNote then
+        local ok, w, h = pcall(function() return f:GetWidth(), f:GetHeight() end)
+        ns.SelfCheckNote("memory with UI hidden", string.format("%s: %s (scale %.2f, %sx%s, strata %s)",
+            tostring(f:GetName()), hidden and "under WorldFrame" or "under UIParent", f:GetScale() or 0,
+            tostring(ok and w and math.floor(w) or "?"), tostring(ok and h and math.floor(h) or "?"), tostring(strata or f:GetFrameStrata())))
+    end
+    if hidden and ns.SelfCheckSeen then ns.SelfCheckSeen("memory shown with UIParent hidden", f:GetName() or "?") end
+end
+
+-- Alt+Z while a memory is already showing: it moves under WorldFrame at
+-- once, with the same size, place, strata and level, and back under
+-- UIParent when the interface comes back.
+function R.Restage(why)
+    local c, s = R.cur, R.staged
+    if not (c and not c.ended and s and s.f and s.f.IsShown and s.f:IsShown()) then return false end
+    local f = s.f
+    -- (a drag never carries over to the other parent)
+    if R.thought and R.thought.frame == f and R.thought.EndDrag then R.thought.EndDrag("interface") end
+    local strata = f.GetFrameStrata and f:GetFrameStrata() or s.strata
+    local level = f.GetFrameLevel and f:GetFrameLevel()
+    R.Stage(f, strata)
+    if strata and f.SetFrameStrata then f:SetFrameStrata(strata) end
+    if level and f.SetFrameLevel then f:SetFrameLevel(level) end
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("memory moved as the interface " .. tostring(why), f:GetName() or "?") end
+    return true
+end
+if UIParent and UIParent.HookScript then
+    pcall(UIParent.HookScript, UIParent, "OnHide", function() R.Restage("hid") end)
+    pcall(UIParent.HookScript, UIParent, "OnShow", function() R.Restage("came back") end)
+end
+
+-- The key: one memory now (the example book when there are none yet),
+-- outside the pace and the switches, but not through a fight, a loading
+-- screen, a cinematic and the rest. Counts for nothing.
+function R.Call()
+    R.nPreview = R.nPreview + 1
+    R.previewing = true
+    local m, why = ns.RecallShow("campfire", { preview = true, call = true, n = R.nPreview })
+    R.previewing = false
+    if not m then
+        local text = why == "dry" and "Nothing is worth showing from your books just now."
+            or (why and why ~= "no books" and ("A memory waits: not now (" .. tostring(why) .. ")."))
+            or "There is no memory to show yet."
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("call a memory refused", tostring(why)) end
+        if UIParent and UIParent:IsShown() and UI.SetStatus then UI.SetStatus(text, "warn")
+        elseif UIErrorsFrame and UIErrorsFrame.AddMessage then pcall(UIErrorsFrame.AddMessage, UIErrorsFrame, text, 0.9, 0.8, 0.5) end
+    end
+    return m
+end
+
 -- One memory now, from the player's own books (the example book when there
 -- are none yet), outside every rule. It says so when it is the example.
 function R.Preview()
@@ -395,3 +481,6 @@ function R.Preview()
     end
     return m
 end
+
+-- (the key "Call up a memory" that calls R.Call is a test build's only:
+-- UI/UI_TestCommands.lua and Bindings.xml's dev-only block)

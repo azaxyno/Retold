@@ -145,7 +145,7 @@ local look = {}
 function look.Show(c)
     local m = c.m
     cur, t, S.dragged = c, 0, false
-    f:SetScale(R.Scale())
+    R.Stage(f, m.trigger == "flight" and "FULLSCREEN_DIALOG" or "HIGH")
     -- the cover of its book, and its first emblem
     local story = ns.FindStory and ns.FindStory(m.storyId) or nil
     local art

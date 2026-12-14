@@ -3,7 +3,7 @@ local UI = ns.UI
 local TL = UI.tale
 
 -- =========================================================
--- A dungeon's Page 2 as the run ledger (1.1.0, Ledger v2, Neon's spec of
+-- A dungeon's Page 2 as the run ledger (1.1.0, Ledger v2, the spec of
 -- 10 Dec, laid out as the approved spread mockups/two-pager-spread-v2.html,
 -- trimmed about 30 px). No title here: the left page's kicker names the
 -- place and the night. From the top, each block laid from a running top:
@@ -299,7 +299,7 @@ local function Bar(i)
     TL.paceBars[i] = b
     return b
 end
--- (Mor 10 Dec, second look: a wipe reads as one: the crimson skull, a thin
+-- (the author 10 Dec, second look: a wipe reads as one: the crimson skull, a thin
 -- crimson dashed line, then "everyone fell, 55m in")
 TL.WIPE_MARK = { skull = 16, dash = 5, gap = 3, dashes = 6 }
 local function Spike(i)
@@ -340,7 +340,7 @@ local function Paint(b)
     local lit = b.hover or b.lit
     if b.hl then b.hl:SetShown(lit and true or false) end
     if b.fill then
-        -- (Mor 10 Dec: the inked bar read too dark; it stands at half ink)
+        -- (the author 10 Dec: the inked bar read too dark; it stands at half ink)
         local c = lit and { 1, 0.62, 0.35, 0.85 } or (b.hard and { 1, 0.55, 0.35, 0.7 }) or { 1, 1, 1, TL.BAR_ALPHA }
         if not TL.V2Art("bar") then c = lit and INK_LIT or INK_REST end
         b.fill:SetVertexColor(c[1], c[2], c[3], c[4])
@@ -462,14 +462,54 @@ function TL.LayPace(p, hardest)
             b.time:SetPoint("LEFT", b, "LEFT", x, 0)
             if tt then x = x + Width(b.time) + 8 end
             local note = Note(d)
+            -- (1.3, the death mark) under the chronicler a fight's falls are skulls: one to three
+            -- falls that many, four or more one and "x7"; the red dot and "N falls" give way
+            local graves = TL.tale and TL.tale.voice == 2 and N(d.falls, 0) > 0 and N(d.falls, 0) or nil
             b.dot:ClearAllPoints()
             b.dot:SetPoint("LEFT", b, "LEFT", x, 0)
             b.dot:SetVertexColor(CRIMSON[1], CRIMSON[2], CRIMSON[3], 1)
-            b.dot:SetShown(note ~= nil)
+            b.dot:SetShown(note ~= nil and not graves)
             b.note:ClearAllPoints()
             b.note:SetPoint("LEFT", b, "LEFT", x + 10, 0)
-            b.note:SetText(note and ("|cff" .. TL.RED .. note .. "|r") or "")
-            b.note:SetShown(note ~= nil)
+            b.note:SetText(note and not graves and ("|cff" .. TL.RED .. note .. "|r") or "")
+            b.note:SetShown(note ~= nil and not graves)
+            b.graves = b.graves or {}
+            local shown = graves and (graves >= 4 and 1 or graves) or 0
+            local size = TL.GRAVE.rowSize
+            for k = 1, math.max(#b.graves, 3) do
+                local g = b.graves[k]
+                if not g and k <= 3 then
+                    g = b:CreateTexture(nil, "OVERLAY")
+                    b.graves[k] = g
+                end
+                if g then
+                    g:ClearAllPoints()
+                    if k <= shown then
+                        g:SetTexture(ART .. TL.GraveFile())
+                        g:SetSize(size, size)
+                        g:SetPoint("LEFT", b, "LEFT", x + (k - 1) * (size + 1), 0)
+                        g:Show()
+                    else
+                        g:Hide()
+                    end
+                end
+            end
+            b.graveCount = b.graveCount or Text(b, "italic", 12.5)
+            b.graveCount:SetWordWrap(false)
+            if graves and graves >= 4 then
+                b.graveCount:ClearAllPoints()
+                b.graveCount:SetPoint("LEFT", b, "LEFT", x + size + 3, 0)
+                b.graveCount:SetText("|cff" .. TL.RED .. "x" .. graves .. "|r")
+                b.graveCount:Show()
+            else
+                b.graveCount:SetText("")
+                b.graveCount:Hide()
+            end
+            if graves then
+                TL.paceSeen.graves = (TL.paceSeen.graves or 0) + 1
+                TL.paceSeen.graveRows = TL.paceSeen.graveRows or {}
+                TL.paceSeen.graveRows[#TL.paceSeen.graveRows + 1] = tostring(d.name) .. " " .. (graves >= 4 and ("1 and x" .. graves) or tostring(shown))
+            end
             if note then x = x + FALL_W end
             local seen = TL.paceSeen
             if d.kind == "place" then seen.places = seen.places + 1 end
@@ -792,6 +832,9 @@ function TL.SeeLedger(tale, used, vitalSize)
     if ns.SelfCheckSeen then
         -- (each kind keeps its own line too, so one logout proves every kind opened)
         ns.SelfCheckSeen("tale ledger " .. tostring(tale.kind or "?"), fit .. "; " .. paced .. "; highlights " .. lit .. "; " .. co)
+        if (s.graves or 0) > 0 then
+            ns.SelfCheckSeen("tale death marks page 2", s.graves .. " fight row(s) with marks (" .. tostring(TL.GraveFile()) .. "): " .. table.concat(s.graveRows or {}, "; "))
+        end
         ns.SelfCheckSeen("tale ledger fit", fit)
         ns.SelfCheckSeen("tale ledger pace", paced)
         ns.SelfCheckSeen("tale ledger highlights", lit)

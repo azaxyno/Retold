@@ -182,7 +182,7 @@ function LC.Facts(name, level, story)
     end
     local when = e and LC.When(e.t)
     -- (1.0, the author: it read like a raw list) one short line: who, where,
-    -- then when: "Elaini, in Auberdine, Darkshore - 3 Dec, in the evening"
+    -- then when: "Isolde, in Auberdine, Darkshore - 3 Dec, in the evening"
     local line = first
     if where and where ~= "" then line = line .. ", in " .. where end
     if when then line = line .. " - " .. when end

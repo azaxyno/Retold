@@ -35,25 +35,25 @@ local enUS = {
         "{who} fought with {moves}.", "{who} threw {moves} into the fight.", "{whose} part in it was {moves}.",
         "{who} answered with {moves}." } },
     ["moves.fire"] = { need = { "myMoves", "fire" }, lines = {
-        "{who} answered with fire: {moves}.", "{who} burned at it with {moves}.", "{whose} part in it was fire, {moves}." } },
+        "{who} answered in fire with {moves}.", "{who} burned at it with {moves}.", "{whose} part in it was fire, {moves}." } },
     ["moves.frost"] = { need = { "myMoves", "frost" }, lines = {
-        "{who} answered with frost: {moves}.", "{who} met it with cold, {moves}.", "{whose} part in it was {moves}, all of it cold." } },
+        "{who} answered in frost with {moves}.", "{who} met it with cold, {moves}.", "{whose} part in it was cold, {moves}." } },
     ["moves.arcane"] = { need = { "myMoves", "arcane" }, lines = {
-        "{who} answered with the arcane: {moves}.", "{who} poured {moves} into it.", "{whose} part in it was {moves}." } },
+        "{who} answered in arcane with {moves}.", "{who} poured {moves} into it.", "{whose} part in it was {moves}." } },
     ["moves.shadow"] = { need = { "myMoves", "shadow" }, lines = {
-        "{who} answered with shadow: {moves}.", "{who} set {moves} on it." } },
+        "{who} answered in shadow with {moves}.", "{who} set {moves} on it." } },
     ["moves.holy"] = { need = { "myMoves", "holy" }, lines = {
-        "{who} answered with the Light: {moves}.", "{who} struck with {moves}." } },
+        "{who} answered in the Light with {moves}.", "{who} struck with {moves}." } },
     ["moves.nature"] = { need = { "myMoves", "nature" }, lines = {
         "{who} called on {moves}.", "{who} answered with {moves}." } },
     ["moves.heal"] = { need = { "myMoves", "heal" }, lines = {
-        "{who} spent the fight mending, with {moves}.", "{whose} part in it was mending: {moves}." } },
+        "{who} spent the fight mending, with {moves}.", "{whose} part in it was mending, with {moves}." } },
     ["moves.shield"] = { need = { "myMoves", "shield" }, lines = {
         "{who} put up {moves}.", "{who} had {moves} to fall back on." } },
     ["moves.melee"] = { need = { "myMoves", "melee" }, lines = {
-        "{who} went at it up close, with {moves}.", "{whose} part in it was close work: {moves}." } },
+        "{who} went at it up close, with {moves}.", "{whose} part in it was close work, with {moves}." } },
     ["moves.shot"] = { need = { "myMoves", "shot" }, lines = {
-        "{who} kept shooting: {moves}.", "{whose} part in it was {moves}, shot after shot." } },
+        "{who} kept shooting with {moves}.", "{whose} part in it was {moves}, shot after shot." } },
     ["moves.trap"] = { need = { "myMoves", "trap" }, lines = {
         "{who} had {moves} laid for it.", "{who} set {moves} in its way." } },
 
@@ -73,9 +73,9 @@ local enUS = {
     ["flee"] = { need = { "flee" }, lines = { "One of the foe broke and ran before the end.", "Before it was over, one of them turned to run." } },
     ["fleeMany"] = { need = { "flee", "fleeMany" }, lines = { "More than one of the foe broke and ran.", "Before the end they were running, more than one of them." } },
     ["cc"] = { need = { "cc" }, lines = {
-        "{whom} was caught in {what} in the middle of it.", "In the middle of it {whom} was caught in {what}.", "For a moment {what} had {whom}." } },
+        "{whom} was caught in {what} in the middle of the fight.", "In the middle of the fight {whom} was caught in {what}.", "For a moment {what} had {whom}." } },
     ["pet"] = { need = { "pet" }, lines = {
-        "{owner}'s pet {pet} did not see the end of it.", "{pet}, {owner}'s pet, fell in it.", "It cost {owner} {pet}." } },
+        "{owner}'s pet {pet} did not see the end of it.", "{pet}, {owner}'s pet, fell in the fight.", "It cost {owner} {pet}." } },
 
     -- driven back, and back again
     ["wipes"] = { need = { "wipes" }, lines = {
@@ -84,17 +84,33 @@ local enUS = {
         "It had slipped them once already.", "The first try had come to nothing, and this one did not." } },
 
     -- routine bosses in a row
+    -- (1.2: shapes that really differ, one group each: the bosses first, a lead-in, the
+    -- foes first, the foes as a clause after, the foes as a sentence after; the writer
+    -- never sets the same shape twice running, NarratorRealizeBoss.lua)
     ["montage"] = { need = { "montage" }, lines = {
-        "{list} fell one after the other.", "{list} went down in turn.", "One after the other, {list} fell.",
-        "Further in, {list} fell one after the other.", "{list} did not hold them long." } },
+        "{list} fell one after the other.", "{list} went down in turn.", "{list} did not hold them long." } },
+    ["montageLead"] = { need = { "montage", "lead" }, lines = {
+        "One after the other, {list} fell.", "Further in, {list} fell one after the other.", "In turn, {list} went down." } },
     ["montageWay"] = { need = { "montage", "way" }, lines = {
         "Past {foes}, {list} fell one after the other.", "The way led through {foes}; {list} went down in turn.",
         "Through {foes} they went, and {list} fell one after the other.", "Beyond {foes}, {list} went down one by one." } },
+    ["montageWayLord"] = { need = { "montage", "way", "lord" }, lines = {
+        "{list} fell one after the other, with {foes} left behind.", "{list} went down in turn, once {foes} were behind them.",
+        "{list} did not hold them long, past {foes} and on." } },
+    ["montageWayAfter"] = { need = { "montage", "way", "after" }, lines = {
+        "{list} went down in turn. {foes} had stood in the way before them.", "{list} fell one after the other. Before them had come {foes}.",
+        "{list} fell, each in turn. {foes} had been first." } },
     ["montageOne"] = { need = { "montage" }, lines = {
-        "On the way, {foe} fell.", "{foe} went down on the way.", "Along the way they brought down {foe}.", "{foe} did not hold them long." } },
+        "{foe} went down on the way.", "{foe} did not hold them long." } },
+    ["montageOneLead"] = { need = { "montage", "lead" }, lines = {
+        "On the way, {foe} fell.", "Along the way they brought down {foe}." } },
     ["montageOneWay"] = { need = { "montage", "way" }, lines = {
         "Past {foes}, {foe} went down.", "The way led through {foes}, and {foe} fell on it.",
         "Through {foes} they went, and brought down {foe}.", "Beyond {foes}, {foe} fell." } },
+    ["montageOneWayLord"] = { need = { "montage", "way", "lord" }, lines = {
+        "{foe} went down once {foes} were behind them.", "{foe} fell, with {foes} left behind." } },
+    ["montageOneWayAfter"] = { need = { "montage", "way", "after" }, lines = {
+        "{foe} went down. {foes} had stood in the way before it.", "{foe} fell. Before it had come {foes}." } },
 }
 
 local Combat = { enUS = enUS }

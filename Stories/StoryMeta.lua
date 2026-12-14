@@ -220,7 +220,7 @@ end
 -- Book fields with fallbacks to the run's data. Edited fields win.
 function ns.GetBookInfo(adv)
     local b = (adv and type(adv.book) == "table") and adv.book or {}
-    -- 0.6.5: each member once ("Morai" and "Morai Galeclaw" are one)
+    -- 0.6.5: each member once ("Corwin" and "Corwin Hale" are one)
     local partyNames = {}
     local roster = ns.MergedRoster and ns.MergedRoster((adv and adv.participants) or {}) or ((adv and adv.participants) or {})
     for _, p in ipairs(roster) do table.insert(partyNames, p.name) end

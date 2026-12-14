@@ -597,3 +597,90 @@ L.banter = { " step ?bro ", " step ?sis ", "i'?m stuck step", "what are you doin
     "you shall not pass", "do a barrel roll", "the cake is a lie", "arrow to the knee", "it'?s a trap", "general kenobi",
     "i have the high ground", "you have no power here", "over 9000", " skill issue ", "touch grass", " git gud ",
     "nobody expects", "never gonna give you up", "i am once again asking" }
+
+-- =========================================================
+-- 1.2 (the author, 12 Dec): the first of two tiers of chat. Routine talk
+-- in a few plain situations is told by the narrator from a fixed line
+-- that holds none of the typed words (Stories/NarratorTier1.lua, the
+-- words in Banks/Bank_Told.lua); the line as typed stays in the talk
+-- card of the two pages and in the Full Log. Everything else is Tier 2:
+-- quoted as typed, or left out, never retold by a new rule. This table
+-- is English only: a line in another tongue is never Tier 1.
+--   key    the situation, and the bank group that tells it
+--   max    the most words the whole line may have
+--   lines  whole lines that mean it (lower case, letters, digits and
+--          apostrophes only, one space between words)
+--   nouns + frames  more whole lines: every frame with %s the noun
+--   pats   Lua patterns on the same normalized line, anchored
+--   qlines whole lines that mean it only when typed as a question
+--   roles  the classes that may say it (lower case); a speaker whose
+--          class is not known is Tier 2
+--   calm   told only outside a fight
+-- A line is Tier 1 only when the WHOLE line is one situation and nothing
+-- else; when unsure it is Tier 2. No situation is ever added for its
+-- language (this is no filter: nothing a player typed is hidden).
+-- =========================================================
+L.tier1Strip = Set("pls plz please guys everyone everybody folks all")      -- a line loses these at its end
+L.tier1Lead = Set("ok okay oh uh um hey")                                   -- ... and these at its start
+local ASK = { "%s", "need %s", "need a %s", "can i get %s", "can i get a %s", "can i have %s", "can i have a %s", "any %s",
+    "anyone have %s", "anyone got %s" }
+local RAISE = { "%s", "%s me", "need %s", "need a %s", "can i get a %s", "can i get %s", "can i have a %s", "can someone %s me",
+    "can anyone %s me", "can you %s me", "who can %s me" }
+L.tier1 = {
+    { key = "mana", max = 6, calm = false, asksNot = true,
+      roles = { priest = true, mage = true, warlock = true, paladin = true, druid = true, shaman = true, hunter = true },
+      lines = { "oom", "out of mana", "low mana", "no mana", "need mana", "mana", "mana break", "need a mana break", "drinking",
+        "need to drink", "let me drink", "lemme drink", "gotta drink", "oom drinking", "low on mana", "oom need to drink" } },
+    { key = "water", max = 6, nouns = { "water", "food", "a drink of water" }, frames = ASK, givers = { mage = true },
+      lines = { "out of water", "out of food", "need some water", "need some food" } },
+    { key = "blessing", max = 6, nouns = { "int", "intellect", "arcane intellect", "fort", "fortitude", "motw", "gotw", "mark of the wild",
+        "kings", "blessing of kings", "buff", "buffs", "rebuff", "rebuffs" }, frames = ASK,
+      giversOf = { int = "mage", intellect = "mage", ["arcane intellect"] = "mage", fort = "priest", fortitude = "priest", motw = "druid",
+        gotw = "druid", ["mark of the wild"] = "druid", kings = "paladin", ["blessing of kings"] = "paladin",
+        buff = "mage priest druid paladin", buffs = "mage priest druid paladin", rebuff = "mage priest druid paladin", rebuffs = "mage priest druid paladin" },
+      lines = { "buff me", "rebuff me", "need buffs" } },
+    { key = "poisons", max = 5, roles = { rogue = true },
+      lines = { "forgot poisons", "forgot poison", "i forgot poisons", "i forgot my poisons", "forgot my poisons", "no poisons", "out of poisons",
+        "need poisons", "poisons", "forgot to poison", "forgot my poison" } },
+    { key = "arrows", max = 6, roles = { hunter = true },
+      lines = { "out of arrows", "no arrows", "out of ammo", "no ammo", "need arrows", "need ammo", "out of bullets", "no bullets",
+        "arrows", "ammo", "low on ammo", "low on arrows", "running low on arrows", "running low on ammo" } },
+    { key = "shards", max = 6, roles = { warlock = true },
+      lines = { "no shards", "no shard", "out of shards", "out of shard", "no soul shards", "out of soul shards", "need shards", "need a shard",
+        "need soul shards", "low on shards", "shards", "low on soul shards" } },
+    { key = "repair", max = 7, calm = true,
+      lines = { "need repair", "need repairs", "need to repair", "repair", "repairs", "gear broken", "my gear is broken", "gear is broken",
+        "broken gear", "gear broke", "gear is red", "armor broken", "my armor is broken", "low durability", "durability low",
+        "need a repair", "i need to repair" } },
+    { key = "pause", max = 6, calm = true,
+      lines = { "brb", "afk", "sec", "one sec", "a sec", "1 sec", "1sec", "one moment", "a moment", "give me a sec", "gimme a sec",
+        "gimme a moment", "give me a moment", "be right back", "bio", "bio brb", "brb bio", "afk bio", "just a sec", "just a moment",
+        "hold a sec", "back in a sec", "brb one sec", "brb sec", "afk sec", "one minute", "a minute", "one min", "a min" },
+      pats = { "^brb %d+ ?min%a*$", "^afk %d+ ?min%a*$", "^brb a min%a*$", "^afk a min%a*$" } },
+    { key = "back", max = 4, calm = true, after = "pause",
+      lines = { "back", "bk", "im back", "i'm back", "i am back", "back now", "and back", "back again", "im back now" } },
+    { key = "pet", max = 6, roles = { hunter = true, warlock = true }, notAfterFall = true,
+      lines = { "sorry my pet", "sorry pet pulled", "sorry my pet pulled", "pet pulled sorry",
+        "my bad pet", "pet pulled my bad", "pet sorry", "my pet pulled sorry", "sry my pet", "sry pet pulled", "mb pet",
+        "mb my pet", "pet pulled mb" } },
+    { key = "way", max = 6,
+      lines = { "which way", "what way", "where to", "where now", "where next", "where do we go", "where are we going", "where do we go now",
+        "where to now", "im lost", "i'm lost", "i am lost", "im lost again", "where is the exit", "where's the exit",
+        "wheres the exit", "how do we get out", "where is the way", "where's the way" } },
+    { key = "ready", max = 5, calm = true,
+      lines = { "everyone ready", "are we ready", "are you ready", "are we all ready", "is everyone ready", "everybody ready",
+        "ready everyone" },
+      qlines = { "all ready", "ready", "rdy", "r", "you ready", "ready to go", "all set", "everyone set" } },
+    { key = "raise", max = 6, nouns = { "res", "rez", "ress", "resurrect", "revive" }, frames = RAISE, noGrant = true, mustBeDown = true,
+      bareGivers = { priest = true, paladin = true, shaman = true, druid = true },
+      lines = { "raise me", "get me up" } },
+    { key = "summon", max = 6, nouns = { "summon", "sum", "summons", "summ" }, frames = RAISE, bareGivers = { warlock = true }, lines = {} },
+    { key = "sorry", max = 3, notAfterFall = true,
+      lines = { "sorry", "sry", "my bad", "mb", "soz", "sorry my bad", "my fault", "sorry my fault", "sry my bad" } },
+    { key = "thanks", max = 4, noAnswer = true,
+      lines = { "ty", "thx", "thanks", "thank you", "thank u", "tyvm", "thanks a lot", "thanks so much", "ty so much", "tysm", "thankyou",
+        "thnx", "thanx", "thx all", "ty all" } },
+    { key = "greeting", max = 4, calm = true,
+      lines = { "hi", "hello", "hey", "heya", "hiya", "yo", "good evening", "evening", "good morning", "morning", "hi there",
+        "hey there", "greetings" } },
+}

@@ -256,8 +256,17 @@ end)
 -- Ctrl watcher (polls modifier state; no protected calls)
 do
     local watcher = CreateFrame("Frame", "RetoldCtrlWatcher", UIParent)
+    -- 1.1.1: it runs only while "Ctrl+C copies the scene" is on (off by
+    -- default); UI.SyncCtrlWatcher follows the setting
+    watcher:Hide()
+    UI.ctrlWatcher = watcher
+    function UI.SyncCtrlWatcher()
+        local on = UI.IsCtrlCCopy() and true or false
+        if not on then Q.ctrlDownAt, Q.holdUsed = nil, false end
+        watcher:SetShown(on)
+    end
     watcher:SetScript("OnUpdate", function()
-        if not UI.IsCtrlCCopy() then return end
+        if not UI.IsCtrlCCopy() then watcher:Hide() return end
         if IsControlKeyDown() then
             local now = GetTime()
             if not Q.ctrlDownAt then
@@ -361,7 +370,7 @@ end
 function Retold_QuickCopy()
     UI.EnsureOptions()
     if not ns.RpCopyOn() then
-        print("|cffffd100Retold|r RP Copy is off. Turn it on in Options > AI & Copy.")
+        print("|cffffd100Retold|r RP Copy is off. Turn it on in Options > Clipboard & Export.")
         return
     end
     if UI.frame:IsShown() then UI.frame:Hide() end
@@ -465,10 +474,9 @@ C.nearby:SetScript("OnEnter", function(self)
     local lines = {}
     for _, n in ipairs(self.list or {}) do table.insert(lines, n.key .. " |cff8f9ba8(" .. n.why .. ")|r") end
     if #lines > 0 then
-        UI.Tooltip(self, "|cffffd100Nearby companions|r", table.concat(lines, "\n"), "Click to open the first one in Companions.")
+        UI.Tooltip(self, "|cffffd100Nearby companions|r", table.concat(lines, "\n"))
     else
-        UI.Tooltip(self, "|cffffd100Nearby companions|r", "Nobody right now.",
-            "Companions you target, group with, see on screen or chat with show up here.")
+        UI.Tooltip(self, "|cffffd100Nearby companions|r", "Nobody right now.")
     end
 end)
 C.nearby:SetScript("OnLeave", UI.HideTooltip)
@@ -548,13 +556,13 @@ C.scroll:SetScrollChild(C.editBox)
 C.expandBtn = UI.CreateSleekButton(view, 96, 22, "Expand (6)")
 C.expandBtn:SetPoint("BOTTOMLEFT", 0, 2)
 C.expandBtn.tipTitle = "|cffffd100Expand|r"
-C.expandBtn.tipText = "Show twice as many recent messages from each chat source. Set the count in Options > AI & Copy."
+C.expandBtn.tipText = "Show twice as many recent messages from each chat source. Set the count in Options > Clipboard & Export."
 
 -- (0.8.1: a brass button like the rest of the page, was a blue "tool")
 C.chip = UI.CreateSleekButton(view, 118, 22, "Ctrl+C: off", "gold")
 C.chip:SetPoint("BOTTOMRIGHT", 0, 2)
 C.chip.tipTitle = "|cffffd100Quick Copy|r"
-C.chip.tipText = "Whether Ctrl+C copies the scene from the game world, and how. Off by default: Ctrl+C is the game's. Click to change it in Options > General."
+C.chip.tipText = "Whether Ctrl+C copies the scene from the game world, and how. Off by default: Ctrl+C is the game's. Click to change it in Options > Clipboard & Export."
 
 C.noteBox = CreateFrame("EditBox", "RetoldNoteInput", view, "InputBoxTemplate")
 C.noteBox:SetHeight(20)
@@ -642,7 +650,7 @@ function UI.RebuildSliceTabs()
     if not C.editTabs then
         C.editTabs = UI.CreateSleekButton(C.strip, 70, 22, "Edit tabs...", "gold")
         C.editTabs.tipTitle = "|cffffd100Edit tabs|r"
-        C.editTabs.tipText = "Add, rename, reorder or change what each tab copies (Options > Copy tabs)."
+        C.editTabs.tipText = "Add, rename, reorder or change what each tab copies (Options > Clipboard & Export > Copy tabs)."
         C.editTabs.tipAnchor = "ANCHOR_RIGHT"
         C.editTabs:SetScript("OnClick", function() UI.OpenOptionsPage("SLICES") end)
     end
@@ -685,7 +693,7 @@ C.expandBtn:SetScript("OnClick", function()
 end)
 
 C.chip:SetScript("OnClick", function()
-    UI.OpenOptionsPage("GENERAL")
+    UI.OpenOptionsPage("AICOPY")
 end)
 
 local function ShowIf(region, cond)

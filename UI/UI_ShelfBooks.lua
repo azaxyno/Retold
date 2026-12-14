@@ -138,7 +138,7 @@ local function MakeTile()
     end
     t.del:SetScript("OnEnter", function(self)
         self.fs:SetTextColor(0.80, 0.16, 0.10)
-        UI.Tooltip(self, "|cffff8a8aDelete this book|r", "|cffd7c4a3Asks first. Its recording, if it has one, stays in your Journal.|r")
+        UI.Tooltip(self, "|cffff8a8aDelete this book|r")
     end)
     t.del:SetScript("OnLeave", function(self)
         self.fs:SetTextColor(0.55, 0.12, 0.08)
@@ -356,8 +356,7 @@ local function MakePile()
         local g = self.group
         if g then
             UI.Tooltip(self, GOLD .. self.n .. " more " .. (self.n == 1 and "book" or "books") .. "|r",
-                (g.name and g.name ~= "") and ("From " .. g.name .. ".") or nil,
-                "|cff8f9ba8Click to show them all.|r")
+                (g.name and g.name ~= "") and ("From " .. g.name .. ".") or nil)
         end
     end)
     p:SetScript("OnLeave", function(self) self.shine:Hide() UI.HideTooltip() end)

@@ -12,7 +12,7 @@ local ADDON_NAME, ns = ...
 -- Only bosses and named foes (rares) get it; trash fights say nothing.
 -- It is one more " - " part at the end of their line:
 --   [BOSS KILL] Aku'mai after 3:12 - Thal Ironhide and Mira Dawn brought it down
---   [BOSS KILL] Kelris after 2:40 - Aloria Sunwhisper struck the last blow
+--   [BOSS KILL] Kelris after 2:40 - Maren Ashvale struck the last blow
 -- The line is the one record of it: the Full Log's header and the map read
 -- it back with ns.FinishersOf. Nothing is counted, so it can never become
 -- a meter. In character it reads the same ("Aku'mai fell; Thal and Mira
@@ -189,7 +189,7 @@ end
 
 local function First(name) return tostring(name):match("^(%S+)") or tostring(name) end
 
--- The Full Log's header: "Who finished the bosses: Thal (Aku'mai), Aloria
+-- The Full Log's header: "Who finished the bosses: Thal (Aku'mai), Maren
 -- (Kelris), Mira and Thal (Gelihast)"
 ns.RegisterLogHeader(23, function(adv)
     if not ns.LogOn("fights") then return nil end

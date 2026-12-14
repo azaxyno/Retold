@@ -142,7 +142,7 @@ function UI.CreateSleekButton(parent, width, height, text, accentStyle)
     btn:SetScript("OnEnter", function(self)
         if self.isDisabled then return end
         UI.PlateHover(self, true)
-        if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
+        if self.tipTitle then UI.Tooltip(self, self.tipTitle) end
     end)
 
     btn:SetScript("OnLeave", function(self)

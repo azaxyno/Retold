@@ -225,7 +225,7 @@ function P.ShowMine()
     local rp = ns.ReadMyRpProfile and ns.ReadMyRpProfile() or nil
     local rpText = rp and P.RpProfileText(rp, head, muted, { looks = true, aboutMax = 160 }) or nil
     if not rp and ns.RpSourceName and ns.RpSourceName() and not ns.RpProfilesOn() then
-        rpText = "|cff" .. muted .. "Your " .. ns.RpSourceName() .. " profile is not read (Options > Privacy > Read RP profiles).|r"
+        rpText = "|cff" .. muted .. "Your " .. ns.RpSourceName() .. " profile is not read (Options > Privacy & About > Read RP profiles).|r"
     end
     mine.rpBtn.open = rp and ns.RpProfileOpener and ns.RpProfileOpener(nil, true) or nil
     mine.rpBtn:ClearAllPoints()
@@ -409,7 +409,7 @@ end)
 -- "My character" under the wall, first of the links
 P.mineLink = P.Link(P.wall, "My character", function() P.OpenMine() end, "My character",
     "Your character's journal: write in their own voice. The newest entries go with your copies and Full Logs.")
-P.mineLink:SetPoint("BOTTOMLEFT", 8, 4)
+P.mineLink:SetPoint("BOTTOMLEFT", 8, P.FOOT_Y)
 P.mineLink.under = P.mineLink:CreateTexture(nil, "ARTWORK")
 P.mineLink.under:SetTexture(UI.SOLID_TEX)
 P.mineLink.under:SetHeight(1)
