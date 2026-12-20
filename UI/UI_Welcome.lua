@@ -2,113 +2,38 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- THE WELCOME (1.1.0): the whole first meeting, beat by beat.
---   beat 0   the letter over the game world (UI_WelcomeLetter.lua)
---   beats 1-3  the study (the welcome ribbon, the quill and the example
---            book, the fire)
---   beat 4   the final card over the study, "Before You Set Out"
---            (UI_Setup.lua), with Begin My Chronicle
--- The account stays dormant through all of it (Characters.lua:
--- ns.Dormant): nothing records or is sent until Begin. The study opens
--- only through the welcome (Wf.opening, UI_Window.lua: Retold_Open).
+-- THE WELCOME (1.1.0; 1.4: the card alone). A new account gets the card
+-- "Before You Set Out" (UI_Setup.lua: its choices, the privacy note and
+-- link, Begin, and Not now), alone in the middle of the screen, once by
+-- itself at login and from /retold welcome, /retold setup or any way into
+-- the study while dormant (the author, 19 Dec). The account stays dormant
+-- (Characters.lua: ns.Dormant) until Begin: nothing records or is sent.
+-- Begin is the only yes; Not now, Escape and closing the card the real No.
+-- Returning players keep the What's new letter and its Show me tour
+-- (UI_News.lua). Build 6A: the guided walk (the letter over the game
+-- world, the beats in the study, the example book) left for good.
 --
--- The contract (packages of the welcome fit through it):
---   Wf.active        true from the letter until End
---   Wf.beat          0 | 1 | 2 | "book" | "tale" | 3 | 4
+--   Wf.active        true while the card shows
 --   Wf.Start(opts)   opts.offer = it came by itself at login; opts.again =
---                    asked for. Shows the letter. False in a fight (it then
---                    comes when the fight ends).
---   Wf.Enter()       the letter's crack is done: the study opens, beat 1
---   Wf.Go(beat)      to a beat (1, 2, 3, 4)
---   Wf.End(how)      "no" (Not now, Escape, the window or card closed),
---                    "fight", "begun" (Begin), "link" (the card's privacy
---                    link: Options > Privacy opens, still dormant)
---   Wf.OnEnd(fn)     fn(how) runs at every end (a beat's own tidying)
---   Wf.Beat(n, def)  a beat's own show and hide: def.show(), def.hide()
--- Every end: the letter, the card, the cover and every beat's pieces go,
--- and the study closes (but for "link"). Nothing is printed. A fight
--- that ended the login offer while still dormant offers it again at the
--- next login. Begin is the only yes.
---
--- Beats 1 to 3 (the second half of this file): the ribbon at the foot of
--- the study, the quill under a spot of light and the party's line, the
--- example book open at the party facing Chapter 1 with a caption under
--- it, then the same book as its two-page tale (the short version, to
--- read just the summary) with its own caption, then the tale back to
--- the shelf and a memory rising from the fire.
+--                    asked for; opts.test = a tester's replay (Begin keeps
+--                    nothing). False in a fight (it then comes when the
+--                    fight ends).
+--   Wf.End(how)      "no" (Not now, Escape, the card closed), "fight",
+--                    "begun" (Begin), "link" (the card's privacy link:
+--                    Options > Privacy opens, still dormant)
+--   Wf.OnEnd(fn)     fn(how) runs at every end
+-- Nothing is printed. A fight that ended the login offer while still
+-- dormant offers it again at the next login.
 -- =========================================================
-local Wf = { active = false, beat = nil, beats = {}, ends = {} }
+local Wf = { active = false, ends = {} }
 UI.welcome = Wf
 
-local L = UI.welcomeLetter
-local A = UI.onbAnim
-local R = UI.room
+Wf.LOGIN_DELAY = 5    -- seconds after a login before the card comes by itself
 
-Wf.LOGIN_DELAY = 5    -- seconds after a login before the letter comes by itself
-Wf.COVER = 0.55       -- how dark the cover lies over the room
-
--- =========================================================
--- The cover: over the whole room, catching the mouse, so no object in
--- the study can be clicked during the welcome. Flat: one dark sheet.
--- =========================================================
-local host = R.frame or UI.frame
-local cover = CreateFrame("Frame", nil, host)
-cover:SetAllPoints(host)
-cover:SetFrameLevel((UI.frame:GetFrameLevel() or 40) + 100)
-cover:EnableMouse(true)
-if cover.SetClipsChildren then pcall(cover.SetClipsChildren, cover, true) end
-cover.flat = cover:CreateTexture(nil, "BACKGROUND")
-cover.flat:SetAllPoints(cover)
-cover.flat:SetColorTexture(0, 0, 0, Wf.COVER)
-cover:Hide()
-Wf.cover = cover
-
--- look: "flat" (dark), "clear" (nothing seen, the mouse still caught)
-function Wf.Cover(look)
-    if not look then cover:Hide() return end
-    cover.flat:SetShown(look == "flat")
-    cover:Show()
-end
-
-function Wf.Beat(n, def) Wf.beats[n] = def end
 function Wf.OnEnd(fn) table.insert(Wf.ends, fn) end
 
--- Every Not now of the welcome (the letter's, the beats', the corner's)
--- says what it does for this account: dormant, it keeps Retold off;
--- begun, it only closes the welcome
-Wf.notNows = {}
-function Wf.SyncNotNow()
-    local tip = ns.Dormant() and Wf.WORDS.notNowTip or Wf.WORDS.closeTip
-    if L and L.notNow then L.notNow.tipText = tip end
-    for _, l in ipairs(Wf.notNows) do l.tipText = tip end
-    return tip
-end
-
-local function HideBeats()
-    for _, def in pairs(Wf.beats) do
-        if def.hide then pcall(def.hide) end
-    end
-end
-
--- Escape in the study: the welcome's No. It runs before every other step
--- back (the book's own too): Start puts it first.
-local function OnEscape()
-    if Wf.active then
-        Wf.End("no")
-        return true
-    end
-end
-local function EscapeFirst()
-    local steps = UI.escapeSteps
-    if type(steps) ~= "table" then return end
-    for i = #steps, 1, -1 do
-        if steps[i] == OnEscape then table.remove(steps, i) end
-    end
-    table.insert(steps, 1, OnEscape)
-end
-
 -- =========================================================
--- Start and the letter
+-- Start: the card
 -- =========================================================
 function Wf.Start(opts)
     opts = opts or {}
@@ -134,53 +59,19 @@ function Wf.Start(opts)
     -- (seen: a begun account is not offered it by itself again; a
     -- tester's replay keeps no saved data)
     if not opts.test then ns.MarkWelcomeTour() end
-    Wf.SyncNotNow()
     -- (one helper at a time: the tour and the news step aside)
     if UI.guide and UI.guide.active and UI.guide.End then UI.guide.End("later") end
     if UI.news and UI.news:IsShown() then UI.news:Hide() end
     if UI.setup and UI.setup.frame:IsShown() then UI.setup.Close(true) end
     if UI.frame:IsShown() then UI.frame:Hide() end
-    EscapeFirst()
-    Wf.active, Wf.beat, Wf.offer, Wf.again = true, 0, opts.offer and true or nil, opts.again and true or nil
+    Wf.active, Wf.offer, Wf.again = true, opts.offer and true or nil, opts.again and true or nil
     -- (a tester's replay: Begin changes no saved data, see UI_Setup Finish)
     Wf.test = opts.test and true or nil
-    L.Show(Wf.Enter, function() Wf.End("no") end)
+    Wf.cardOnly = true
+    UI.setup.ShowCard(false)
     ns.Notify("loginHold")
-    ns.Debug("ui", "welcome " .. (opts.offer and "offered at login" or "asked for"))
-    return true
-end
-
--- The letter is open: the study, then beat 1
-function Wf.Enter()
-    if not Wf.active then return end
-    Wf.opening = true
-    local ok, err = pcall(Retold_Open, "", "BOOK")
-    Wf.opening = nil
-    if not ok then ns.Debug("error", "welcome: the study did not open: " .. tostring(err)) end
-    -- (a study that did not open is no answer from the player: an offer
-    -- that was never really seen comes again at the next login)
-    if not UI.frame:IsShown() then return Wf.End("failed") end
-    Wf.Go(1)
-end
-
-function Wf.Go(beat)
-    if not Wf.active then return false end
-    -- (each step has its number: a timer of an earlier one does nothing)
-    Wf.step = (Wf.step or 0) + 1
-    Wf.next = beat
-    HideBeats()
-    Wf.next = nil
-    local def = Wf.beats[beat]
-    if beat == 4 or not def then
-        Wf.beat = 4
-        Wf.Cover("flat")
-        UI.setup.ShowCard(true)
-        ns.SelfCheckSeen("welcome", "the final card over the study")
-        return true
-    end
-    Wf.beat = beat
-    Wf.Cover("clear")
-    def.show()
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("welcome", "the card alone (no guided welcome)") end
+    ns.Debug("ui", "welcome card " .. (opts.offer and "offered at login" or "asked for"))
     return true
 end
 
@@ -190,11 +81,7 @@ end
 function Wf.End(how)
     if not Wf.active or Wf.ending then return false end
     Wf.ending = true
-    Wf.step = (Wf.step or 0) + 1
     local offer = Wf.offer
-    L.Hide()
-    HideBeats()
-    Wf.Cover(nil)
     if UI.setup and UI.setup.frame:IsShown() then UI.setup.Close(true) end
     for _, fn in ipairs(Wf.ends) do pcall(fn, how) end
     if how ~= "link" and UI.frame:IsShown() then UI.frame:Hide() end
@@ -204,15 +91,11 @@ function Wf.End(how)
         if ns.Dormant() then ns.MarkSetupShown(false) end
         ns.MarkWelcomeTour(false)
     end
-    Wf.active, Wf.beat, Wf.offer, Wf.again, Wf.test, Wf.ending = false, nil, nil, nil, nil, nil
+    Wf.active, Wf.offer, Wf.again, Wf.test, Wf.ending, Wf.cardOnly = false, nil, nil, nil, nil, nil
     ns.Notify("loginHold")
     ns.Debug("ui", "welcome ended: " .. tostring(how) .. (ns.Dormant() and " (Retold stays dormant)" or ""))
     return true
 end
-
-UI.frame:HookScript("OnHide", function()
-    if Wf.active and not Wf.ending and Wf.beat ~= 0 then Wf.End("no") end
-end)
 
 ns.On("PLAYER_REGEN_DISABLED", function() if Wf.active then Wf.End("fight") end end)
 
@@ -290,9 +173,8 @@ function UI.LoginHold()
 end
 
 -- =========================================================
--- The ways in (Options > About, /retold welcome, the news): the whole
--- welcome from the letter; for a begun account the card's Begin only
--- keeps the ticks
+-- The ways in (/retold welcome, /retold setup): the card; for a begun
+-- account its Begin only keeps the ticks
 -- =========================================================
 function UI.StartWelcome(again)
     return Wf.Start({ again = again ~= false })

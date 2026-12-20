@@ -181,11 +181,15 @@ local enUS = {
         "{foe} blasted {who} backward in a wave of blistering flame.",
         "{foe}'s searing lash overwhelmed {who} and laid {who} out.",
     }),
+    ["kind.frost"] = G("frost", {
+        "A lash of biting frost from {foe} locked {who} in place and laid {them} flat.",
+        "Jagged ice from {foe} cut across {who} and put {them} on the stone.",
+        "{foe} froze {who} in place and knocked {them} flat.",
+    }),
     ["kind.water"] = G("water", {
-        "{foe} locked {who} in biting frost and dropped {who}.",
+        "A heavy surge from {foe} knocked {who} off {their} feet and left {them} on the floor.",
+        "Cold water driven by {foe} swept {who} sideways and dropped {them} hard.",
         "Crushing torrents from {foe} battered {who} off both feet.",
-        "{foe} froze {who} in place and knocked {who} flat.",
-        "Jagged icicles and freezing spray from {foe} put {who} down.",
     }),
     ["kind.earth"] = G("earth", {
         "{foe} pounded {who} flat with fists of solid granite.",

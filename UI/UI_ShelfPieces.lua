@@ -18,7 +18,7 @@ local UI = ns.UI
 -- foot along the board, its top toward the vanishing point), in the
 -- shade of the board above and the room's night, with a contact shadow.
 -- Pointing names the place and day; a click opens it in the Journal.
--- Which pictures and sizes: theme `unfinished` (UI_RoomTheme.lua).
+-- Which pictures and sizes: theme `unfinished` (UI_StudyTheme.lua).
 -- =========================================================
 local S = UI.shelf
 local R = UI.room
@@ -187,11 +187,8 @@ end
 local function Lay(b, left, floor, w, h, slope, texes)
     b:SetSize(math.max(1, w), math.max(1, h))
     b.px, b.py = left, -floor
-    local on = S.SlantTextures(texes, left, floor, floor + slope * w, w, h, true)
-    local top = on and S.ToVanish(left, floor - h, floor, w) or 0
-    local foot = on and -slope * w or 0
     S.Lift(b, 0)
-    return top, foot, on
+    return 0, 0, false
 end
 
 function U.HideAll()
@@ -223,7 +220,6 @@ local function DressLive(b, sw, sh, slope, top, foot)
     b.leafFrame:ClearAllPoints()
     b.leafFrame:SetSize(math.max(1, lw), math.max(1, lh))
     b.leafFrame:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", lx, ly)
-    S.SlantTextures({ b.leaf }, b.px + lx, -b.py - ly, -b.py - ly + slope * lw, lw, lh, true)
     b.leafFrame:Show()
     U.leafOwner = b
 end
@@ -300,7 +296,7 @@ function U.Stand(board, waiting)
     local note = (#kinds > 0) and table.concat(kinds, ", ") or "none"
     if note ~= U.note then
         U.note = note
-        ns.Debug("ui", "unfinished books on the board: " .. note .. (B.canSlant and "" or " (flat: no vertex offsets)"))
+        ns.Debug("ui", "unfinished books on the board: " .. note)
         if ns.SelfCheckSeen then ns.SelfCheckSeen("unfinished books", note) end
     end
     return n, slanted
@@ -370,3 +366,23 @@ end
 ns.Listen("runChanged", function()
     if UI.frame:IsShown() and S.frame and S.frame:IsShown() and S.Refresh then S.Refresh() end
 end)
+
+-- (Build 6A: the bookcase stands straight; the slant left with UI_ShelfSlant.lua)
+-- Stands a book with its left foot at `left`, `floor` (pixels from the
+-- painting's left and top). Leaning left by `a`: its top rests on the
+-- book before it and its lower left corner on the board (the upright
+-- frame is placed round the turned book's middle).
+function S.Stand(b, left, floor, bw, bh, a)
+    if a ~= 0 then
+        local cx = left + bw / 2 * math.cos(a) + bh / 2 * math.sin(a)
+        local cy = floor - (bw / 2 * math.sin(a) + bh / 2 * math.cos(a))
+        b.px = cx - bw / 2
+        b.py = -(cy + bh / 2)
+    else
+        b.px = left
+        b.py = -floor
+    end
+    b.lean = a
+    b:SetAlpha(1)
+    S.Lift(b, 0)
+end

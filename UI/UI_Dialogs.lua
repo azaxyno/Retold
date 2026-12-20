@@ -66,7 +66,7 @@ function UI.BindInLeather(f, kind)
     local tex = ribbon:CreateTexture(nil, "ARTWORK")
     tex:SetAllPoints(ribbon)
     tex:SetTexture(FR.ribbon)
-    local title = ribbon:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    local title = UI.BookText(ribbon, "OVERLAY", "label", 16)
     title:SetTextColor(FR.titleInk[1], FR.titleInk[2], FR.titleInk[3])
     title:SetShadowColor(0.10, 0.02, 0.01, 0.9)
     title:SetShadowOffset(1, -1)
@@ -99,6 +99,13 @@ function UI.BindInLeather(f, kind)
         title:SetPoint("TOPLEFT", self, "TOPLEFT", tx[1] * rw, -tx[2] * rh)
         title:SetPoint("BOTTOMRIGHT", self, "TOPLEFT", tx[3] * rw, -tx[4] * rh)
         self.note = string.format("ribbon %dx%d, title %d pt", rw, rh, size)
+        -- (1.4.0) PROOF: the page's tone is the window's, the title in the book's face
+        if ns.SelfCheckSeen then
+            local face = select(1, title:GetFont())
+            face = tostring(face or "none"):match("([^\\/]+)$") or tostring(face)
+            ns.SelfCheckSeen("dialog look", string.format("page %.2f/%.2f/%.2f, border %d px, ribbon title %s %d pt",
+                L.tint[1], L.tint[2], L.tint[3], B, face, size))
+        end
     end
     f.rpcBound = true
     return ribbon
@@ -117,7 +124,7 @@ do
     toast:Hide()
     UI.Skin(toast, "toast")
 
-    local toastText = toast:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local toastText = UI.BookText(toast, "OVERLAY", "body", 12)
     toastText:SetPoint("CENTER", 0, 0)
 
     toast:SetScript("OnUpdate", function(self, elapsed)
@@ -164,11 +171,11 @@ do
     quill:SetPoint("LEFT", 8, 0)
     quill:SetTexture(UI.ART .. "quill.png")
 
-    local title = n:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local title = n:CreateFontString(nil, "OVERLAY")
     title:SetPoint("TOPLEFT", quill, "TOPRIGHT", 8, 1)
-    pcall(title.SetFont, title, UI.GOLD_FONT, 15, "")
+    UI.BookFont(title, "label", 15)
     title:SetTextColor(1, 0.82, 0.25)
-    local sub = n:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local sub = UI.BookText(n, "OVERLAY", "body", 12)
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
 
     local fade
@@ -246,7 +253,7 @@ do
     p:Hide()
     UI.Skin(p, "prompt")
 
-    local text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local text = UI.BookText(p, "OVERLAY", "body", 12)
     p.text = text
     text:SetPoint("TOPLEFT", 14, -14)
     text:SetPoint("TOPRIGHT", -14, -14)
@@ -354,7 +361,7 @@ do
     local B = BIND.border
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "RetoldCopyBoxFrame") end
 
-    local sub = UI.Label(f, "", "GameFontHighlightSmall")
+    local sub = UI.Label(f, "")
     sub:SetPoint("TOPLEFT", B + 12, -(B + BIND.hang + 6))
     sub:SetPoint("RIGHT", -(B + 36), 0)
 
@@ -370,6 +377,7 @@ do
     local scroll = CreateFrame("ScrollFrame", "RetoldCopyBoxScroll", boxBg, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 8, -8)
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+    UI.WarmScrollLater(scroll, { gap = 4, step = 40, name = "copy box" })
     local eb = CreateFrame("EditBox", "RetoldCopyBoxEditBox", scroll)
     eb:SetMultiLine(true)
     eb:SetMaxLetters(0)
@@ -401,7 +409,7 @@ do
         eb:SetFocus()
         eb:HighlightText()
     end)
-    local hint = UI.Label(f, "|cff9aa5b4Then press Ctrl+C to copy.|r", "GameFontHighlightSmall")
+    local hint = UI.Label(f, "|cff9aa5b4Then press Ctrl+C to copy.|r")
     hint:SetPoint("LEFT", selBtn, "RIGHT", 8, 0)
     local closeBtn = UI.CreateSleekButton(f, 80, 24, "Close", "danger")
     closeBtn:SetPoint("BOTTOMRIGHT", -(B + 10), B + 8)
@@ -456,7 +464,7 @@ do
         end
     end
 
-    local sub = UI.Label(f, "", "GameFontHighlightSmall")
+    local sub = UI.Label(f, "")
     sub:SetPoint("TOPLEFT", B + 12, -TOP)
     sub:SetPoint("RIGHT", -(B + 32), 0)
     sub:SetWordWrap(true)
@@ -469,12 +477,12 @@ do
     eb:SetPoint("RIGHT", f, "RIGHT", -(B + 14), 0)
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(240)
-    local hint = eb:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local hint = UI.BookText(eb, "OVERLAY", "body", 12) hint:SetTextColor(0.45, 0.40, 0.34)
     hint:SetPoint("LEFT", 2, 0)
 
     local okBtn = UI.CreateSleekButton(f, 90, 22, "OK", "gold")
     okBtn:SetPoint("BOTTOMLEFT", B + 10, B + 6)
-    local keys = UI.Label(f, "", "GameFontHighlightSmall")
+    local keys = UI.Label(f, "")
     keys:SetPoint("LEFT", okBtn, "RIGHT", 8, 0)
 
     -- The copy step: a compact read-only box with the text selected
@@ -487,6 +495,7 @@ do
     local copyScroll = CreateFrame("ScrollFrame", "RetoldAskLineCopyScroll", copyBg, "UIPanelScrollFrameTemplate")
     copyScroll:SetPoint("TOPLEFT", 6, -6)
     copyScroll:SetPoint("BOTTOMRIGHT", -26, 6)
+    UI.WarmScrollLater(copyScroll, { gap = 4, step = 40, name = "ask line" })
     local copyEb = CreateFrame("EditBox", "RetoldAskLineCopyBox", copyScroll)
     copyEb:SetMultiLine(true)
     copyEb:SetMaxLetters(0)

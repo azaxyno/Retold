@@ -124,7 +124,7 @@ N.frame = f
 ns.WatchFrame(f, "faces from the road")
 
 local function Line(template, parent)
-    local fs = (parent or f):CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+    local fs = UI.BookTextFor(parent or f, "OVERLAY", template)
     fs:SetJustifyH("LEFT")
     fs:SetJustifyV("TOP")
     return fs
@@ -264,7 +264,27 @@ function N.PassMenu(anchor, key)
           tip = "Put aside for now. More evenings together, or a new meeting a month on, may bring them back." },
         { text = "Never suggest again", fn = function() N.Never(key) end,
           tip = "They are never suggested again. Options > Companions & People brings them back." },
+        { text = "Forget this person", fn = function() N.ForgetAsk(anchor, key) end },
     }, { width = 200, right = true })
+end
+
+-- Forgetting asks first, with a real No (closing or Escape is a No)
+function N.ForgetAsk(anchor, key)
+    if not (UI.OpenMenu and key) then return end
+    UI.OpenMenu(anchor, {
+        { text = "Forget " .. Short(key) .. "?", head = true },
+        { text = "Yes, forget them", fn = function() N.Forget(key) end,
+          tip = "Their record and every line of theirs in your volumes go. Nothing else changes." },
+        { text = "No, keep them", fn = function() end },
+    }, { width = 200, right = true })
+end
+
+function N.Forget(key)
+    local name = Short(key)
+    if ns.ForgetPerson(key) then
+        UI.SetStatus(name .. " is forgotten.", "good")
+    end
+    UI.RefreshPlayersTab()
 end
 
 -- Opens a view on the right page (the leaf opens first when it is shut);
@@ -277,7 +297,10 @@ function N.Open(mode)
     N.pageNo = 1
     P.mode = mode
     ns.state.selectedPlayerKey = nil
-    if ns.state.section ~= "PLAYERS" or not UI.frame:IsShown() then
+    if P.hosted then
+        -- (1.4: the Companions place holds the right page: it opens there)
+        UI.RefreshPlayersTab()
+    elseif ns.state.section ~= "PLAYERS" or not UI.frame:IsShown() then
         P.openAs = mode
         if not UI.frame:IsShown() and Retold_Open then Retold_Open() end
         UI.ShowSection("PLAYERS")

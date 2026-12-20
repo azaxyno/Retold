@@ -143,8 +143,9 @@ end
 
 do
     local function Text(c, template, size, font, r, g, b)
-        local fs = c:CreateFontString(nil, "OVERLAY", template)
-        if size then UI.BookFont(fs, font or "body", size) end
+        -- (1.4.0: never born from a game font; `template` only names the size it was written for)
+        local fs = c:CreateFontString(nil, "OVERLAY")
+        UI.BookFont(fs, font or "body", size or 12)
         fs:SetJustifyH("CENTER")
         fs:SetTextColor(r, g, b)
         fs:SetShadowOffset(1, -1)
@@ -818,9 +819,6 @@ function K.ShowClosed(which)
     -- 0.6.8: a closed story book plays its music too
     local o = ns.state.bookOpen
     if UI.BookMusic then UI.BookMusic(o and o.kind == "story" and ns.FindStory(o.id) or nil) end
-    if which == "FRONT" and UI.taleStand and UI.taleStand.SyncChoice then
-        UI.taleStand.SyncChoice()
-    end
 end
 
 -- Shows the pages at once (Contents, a story asked for by name)

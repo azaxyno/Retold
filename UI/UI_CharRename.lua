@@ -38,7 +38,7 @@ pane:SetPoint("TOPLEFT", B, -(B + BIND.hang))
 pane:SetPoint("BOTTOMRIGHT", -B, B)
 
 local function Text(parent, font)
-    local t = UI.Label(parent, "", font or "GameFontHighlightSmall")
+    local t = UI.Label(parent, "", font)
     t:SetJustifyH("LEFT")
     return t
 end
@@ -52,7 +52,7 @@ listBg:SetPoint("TOPLEFT", 10, -58)
 listBg:SetPoint("RIGHT", -10, 0)
 listBg:SetHeight(MAX_ROWS * ROW_H + 8)
 UI.ApplyPanelLook(listBg)
-local empty = UI.Label(listBg, "|cff9aa5b4No older name with books or companions is waiting on this account.|r", "GameFontHighlightSmall")
+local empty = UI.Label(listBg, "|cff9aa5b4No older name with books or companions is waiting on this account.|r")
 empty:SetPoint("CENTER")
 
 local preview = Text(pane)

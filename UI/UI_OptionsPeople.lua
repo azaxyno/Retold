@@ -13,9 +13,6 @@ local K = O.kit
 do
     local sec = O.Section("PEOPLE", 10, "COMPANIONS", "Companions")
     sec:Rows({
-        -- (0.7.0: [Known Player] blocks only serve the copy)
-        { key = "knownPlayerBlocks", label = "Include [Known Player] context blocks", shown = ns.RpCopyOn,
-          tip = "Adds your notes on the people in the scene (up to 3, notes cut to 300 letters) to the scene you copy. Per companion, the Include button on their page picks Auto, Always or Never; Auto adds them when they are your target, in your group, on screen or in the copied chat." },
         { key = "autoUpdateKnown", label = "Update companions from chat",
           tip = "Keeps a companion's level, class and latest chat up to date when they talk near you." },
         { key = "companionMenu", label = "Right-click menu: Add as companion",
@@ -68,7 +65,7 @@ do
     local kinds = {
         { key = "metParty", label = "Grouped together", tip = "A party or raid you stayed in together for the minutes below, outside a dungeon." },
         { key = "metDungeon", label = "A dungeon together", tip = "A dungeon or raid you were in together counts, with its name, the bosses you saw fall together and whether you stayed to the end." },
-        { key = "metTalk", label = "Real conversations", tip = "Whispers, /say and /e both ways: the lines below from each side within 10 minutes. Only the count is kept, never the words, and never OOC." },
+        { key = "metTalk", label = "Real conversations", tip = "/say and /e both ways: the lines below from each side within 10 minutes. Only the count is kept, never the words, and never OOC." },
         { key = "metTrade", label = "Big trades", tip = "A trade with the gold below or more, or an item of the quality below or better, either way. Only that it happened is kept." },
         { key = "metGift", label = "Gifts", tip = "One side gives at least 10 gold or a green item or better and gets nothing back." },
         { key = "metDuel", label = "Duels", tip = "A duel with each other, won or lost." },

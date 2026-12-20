@@ -548,3 +548,14 @@ Tale.AddHighlight({ key = "new", label = "First Time Here", icon = "ink-door.png
     local place = c.st.instanceName or c.st.zone
     return { name = place, num = "1st visit", lines = { "The first book kept in " .. tostring(place or "this place") } }
 end })
+
+-- (Pass 1e) the short wording of a highlight's label, for a row whose
+-- value leaves the label no room: made here, never cut where it is drawn.
+-- By the label shown (TaleReckoning's Tale.Highlights reads it).
+Tale.HIGHLIGHT_SHORT = {
+    ["Closest Call"] = "Close Call", ["Hardest Fight"] = "Hardest", ["Wall Broken"] = "Wall", ["Deadliest Foe"] = "Deadliest",
+    ["Clutch Revives"] = "Revives", ["Quickest Kill"] = "Quickest", ["Quests Done"] = "Quests", ["Most to Say"] = "Most Said",
+    ["Loot Haul"] = "Loot", ["Clean Sweep"] = "Clean", ["Roads Together"] = "Roads", ["Foes Defeated"] = "Foes",
+    ["First Time Here"] = "New", ["First Kill"] = "First", ["Epic Drop"] = "Epic", ["Set Completed"] = "Set Done",
+    ["Set Piece"] = "Set",
+}

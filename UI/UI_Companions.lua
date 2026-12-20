@@ -14,9 +14,6 @@ local UI = ns.UI
 -- line under the name) and the tags (Friend, Guild, Rival, Kin).
 -- =========================================================
 local view = UI.NewSection("PLAYERS", "Companions", "The people you travel with, and your notes on them.")
--- the purple register on the table
-UI.room.AddSpot("register", { label = "Companions", tip = "The people you travel with",
-    onClick = function() UI.ShowSection("PLAYERS") end })
 
 local P = { view = view, mode = "PAGE", tagBtns = {}, tagOn = {} }
 UI.companions = P
@@ -31,7 +28,6 @@ P.Trim = Trim
 -- The leaf's two halves: the wall on the left, the page (or the editor)
 -- on the right. 1.0: the leaf is the Journal's ledger, so each half is
 -- one of its pages (P.PlacePages); on a plain leaf they stand side by side.
-UI.SetSectionLook("PLAYERS", "journal")
 P.side = CreateFrame("Frame", nil, view)
 P.wall = CreateFrame("Frame", nil, view)
 
@@ -39,6 +35,17 @@ function P.PlacePages()
     local pages = UI.LeafPages and UI.LeafPages()
     local oldW = P.side:GetWidth() or 0
     local oldWallW = P.wall:GetWidth() or 0
+    -- (1.4: the Companions place on the open book holds the right page:
+    -- it fills the frame the place gave it, P.hosted, UI_CompPlace.lua)
+    -- (Build 4: and the wall is lent to its left page, P.wallHost, placed
+    -- by UI_CompanionWallFit.lua)
+    if P.hosted or P.wallHost then
+        if P.hosted then
+            P.side:ClearAllPoints()
+            P.side:SetAllPoints(P.hosted)
+        end
+        return
+    end
     P.side:ClearAllPoints()
     P.wall:ClearAllPoints()
     if pages then
@@ -62,8 +69,6 @@ function P.PlacePages()
     end
 end
 P.PlacePages()
-table.insert(UI.leafLookHooks, function() P.PlacePages() end)
-UI.AddReflow(function() if UI.leaf and UI.leaf.look == "companions" then P.PlacePages() end end)
 
 -- Asks first, then deletes a companion
 -- Removes a companion in one click (the author, 1.0: no second question). The
@@ -157,7 +162,7 @@ for i, t in ipairs(ns.COMPANION_TAGS) do
     local b = UI.CreateSleekButton(P.editor, 62, 20, "")
     b:SetPoint("TOPLEFT", (i - 1) * 66, -146 - NOTE_DROP)
     b.tipTitle = "|cff" .. t.color .. t.label .. "|r"
-    b.tipText = "A tag on their portrait. Your AI is told the relationship."
+    b.tipText = "A tag on their portrait. Your own storyteller is told it too."
     b:SetScript("OnClick", function()
         P.tagOn[t.key] = not P.tagOn[t.key] or nil
         P.SyncTags()
@@ -293,7 +298,7 @@ P.seenText:SetWordWrap(false)
 
 P.captureBtn = UI.CreateSleekButton(P.editor, 70, 22, "Capture")
 P.captureBtn.tipTitle = "|cffffd100Capture Target|r"
-P.captureBtn.tipText = "Save or update who you target: a player, an NPC or a companion pet (or who last whispered you). Shortcut: Shift+C from the world."
+P.captureBtn.tipText = "Save or update who you target: a player, an NPC or a companion pet (or who last spoke to you in /say)."
 
 P.saveBtn = UI.CreateSleekButton(P.editor, 58, 22, "Save", "gold")
 
@@ -478,7 +483,7 @@ function UI.OpenCompanion(key)
     UI.RefreshPlayersTab()
 end
 
--- Saves or updates who you target (or who last whispered you)
+-- Saves or updates who you target (or who last spoke to you in /say)
 function P.CaptureTarget()
     local name, unit
     if UnitExists("target") then
@@ -487,7 +492,7 @@ function P.CaptureTarget()
         name = ns.state.lastDirectAuthor
     end
     if not name then
-        UI.SetStatus("Target someone (or get a whisper/say) first.", "error")
+        UI.SetStatus("Target someone (or have someone speak to you in /say) first.", "error")
         return
     end
     local key, isNew = ns.SaveOrUpdatePlayer(name, unit, "hand")
@@ -588,5 +593,5 @@ end)
 -- 0.6.1: "Add as Retold companion" (right-click menu) says so with
 -- ns.Notify; open them here when the Companions view is showing
 ns.Listen("companionAdded", function(key)
-    if UI.frame:IsShown() and ns.state.section == "PLAYERS" then UI.OpenCompanion(key) end
+    if UI.frame:IsShown() and (ns.state.section == "PLAYERS" or P.hosted) then UI.OpenCompanion(key) end
 end)

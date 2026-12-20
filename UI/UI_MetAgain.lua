@@ -26,11 +26,11 @@ do
     quill:SetPoint("LEFT", 8, 0)
     quill:SetTexture(UI.ART .. "quill.png")
 
-    local title = n:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local title = n:CreateFontString(nil, "OVERLAY")
     title:SetPoint("TOPLEFT", quill, "TOPRIGHT", 8, -2)
-    pcall(title.SetFont, title, UI.GOLD_FONT, 14, "")
+    UI.BookFont(title, "label", 14)
     title:SetJustifyH("LEFT")
-    local sub = n:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local sub = UI.BookText(n, "OVERLAY", "body", 12)
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
     sub:SetJustifyH("LEFT")
 
@@ -116,16 +116,14 @@ do
         local k = key
         HideAll()
         if not k then return end
-        if UI.frame:IsShown() then UI.ShowSection("PLAYERS") else Retold_Open("", "PLAYERS") end
-        UI.OpenCompanion(k)
+        UI.ShowCompanion(k, "met again note")
     end)
 
     -- 0.8.3: it comes as a note above the chat (with Open); this small
     -- window with its Target button (the game's secure frame) is only the
     -- plain way, for a note that could not be shown in time
     local function OpenPage(k)
-        if UI.frame:IsShown() then UI.ShowSection("PLAYERS") else Retold_Open("", "PLAYERS") end
-        UI.OpenCompanion(k)
+        UI.ShowCompanion(k, "met again note")
     end
     local function ByNote(k, text, who)
         local entry = RetoldDB.players[k]

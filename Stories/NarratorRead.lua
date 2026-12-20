@@ -190,12 +190,27 @@ local function Parse(line)
             end
         end
         local ev = { kind = "death", who = who or rest:match("^(.-) died") or rest, foe = foe, blow = blow }
+        -- (1.4) what the line says of the death: the world's cause ("died (a long fall)"),
+        -- or that the foe was another player ("fell to a blow from X (a player, ...)")
+        local said = rest:match("^.- died %((.-)%)$")
+        if said then
+            for cause, word in pairs(ns.DEATH_ENV or {}) do if word == said then ev.cause = cause end end
+        end
+        if recap and rest:find("%(a player[,%)]") then ev.isPlayer = true end
         if recap then R.RECAP[ev] = true end
         return ev
     end
     if tag == "REZ" then
         local who, target = rest:match("^(.-) resurrected (.+)$")
         if who then return { kind = "rez", who = who, target = target } end
+        return nil
+    end
+    if tag == "HELP" then
+        -- 1.4: "Thal blessed Mira with Arcane Intellect", "Mira gave Thal 20 Conjured Water"
+        local who, target, spell = rest:match("^(.-) blessed (.-) with (.+)$")
+        if who then return { kind = "help", who = who, target = target, spell = spell } end
+        local giver, taker, n, item = rest:match("^(.-) gave (.-) (%d+) (.+)$")
+        if giver then return { kind = "help", who = giver, target = taker, n = tonumber(n), item = item, food = true } end
         return nil
     end
     if tag == "DANGER" then return { kind = "danger", who = rest:match("^(.-) dropped to"), pct = tonumber(rest:match("(%d+)%%")) } end
@@ -338,14 +353,9 @@ local function Parse(line)
         return who and { kind = "npc", who = who, text = msg, combat = during ~= nil } or nil
     end
     if base == "NPC Emote" then return { kind = "npcEmote", text = rest } end
-    -- 1.0: a whisper is kept as who and which way, and its words dropped
-    -- here, before anything else can read them
-    if base == "Whisper" then
-        local who = rest:match("^(.-): ")
-        return who and { kind = "whisper", who = who } or nil
-    end
-    local to = base:match("^Whisper %-> (.+)$")
-    if to then return { kind = "whisper", who = to, out = true } end
+    -- 1.4: whispers are never saved; a whisper line from an old copy is
+    -- dropped here, before anything else can read it
+    if base == "Whisper" or base:match("^Whisper %-> ") then return nil end
     if CHAT[base] then
         local who, msg = rest:match("^(.-): (.+)$")
         return who and { kind = "chat", who = who, text = msg, channel = base, combat = during ~= nil,
@@ -461,12 +471,13 @@ function R.Events(adv)
                 .. (e.kind == "death" and ("|" .. tostring(e.who) .. "|" .. tostring(e.t)) or "")
                 -- (and a healer's raises in a row are each one: who was raised tells them apart)
                 .. (e.kind == "rez" and ("|" .. tostring(e.target)) or "")
+                .. (e.kind == "help" and ("|" .. tostring(e.who) .. "|" .. tostring(e.target) .. "|" .. tostring(e.spell)) or "")
                 -- (12 Dec: one who left and came back are two lines)
                 .. (e.kind == "party" and ("|" .. tostring(e.joined)) or "")
                 .. (e.kind == "apart" and ("|" .. e.what .. "|" .. tostring(e.who) .. "|" .. tostring(e.n or "")) or "")
             -- two fights with the same foes are two fights when the log
             -- says how long each ran
-            if key ~= lastKey or (e.kind == "fight" and e.dur) or e.kind == "chat" or e.kind == "cc" or e.kind == "whisper" then table.insert(events, e) end
+            if key ~= lastKey or (e.kind == "fight" and e.dur) or e.kind == "chat" or e.kind == "cc" then table.insert(events, e) end
             lastKey = key
         end
     end

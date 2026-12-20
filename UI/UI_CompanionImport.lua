@@ -45,7 +45,7 @@ I.frame = f
 ns.WatchFrame(f, "ready to pull")
 
 local function Line(template, parent)
-    local fs = (parent or f):CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+    local fs = UI.BookTextFor(parent or f, "OVERLAY", template)
     fs:SetJustifyH("LEFT")
     fs:SetJustifyV("TOP")
     return fs
@@ -107,7 +107,7 @@ local BOXES = {
 local function MakeBox(def)
     local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     cb:SetSize(22, 22)
-    cb.label = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cb.label = UI.BookText(cb, "OVERLAY", "body", 12)
     cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     cb.label:SetJustifyH("LEFT")
     cb.label:SetWordWrap(false)
@@ -198,7 +198,7 @@ I.ALPHA_TIP = "Ready to Pull is in testing right now and will be refined."
 local measure
 local function Measure(text)
     if not measure then
-        measure = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        measure = UI.BookText(f, "OVERLAY", "body", 12)
         measure:Hide()
     end
     measure:SetText(text)
@@ -211,14 +211,11 @@ function I.PlaceAlpha(W, y)
         h:EnableMouse(true)
         h:SetFrameLevel(f:GetFrameLevel() + 5)
         h:SetScript("OnEnter", function(self)
-            if GameTooltip and GameTooltip.SetOwner then
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:SetText(I.ALPHA_TIP, 1, 1, 1, 1, true)
-                GameTooltip:Show()
-            end
+            -- (Round B2, noticed 871: the parchment tip, not the game's dark one)
+            if UI.Tooltip then UI.Tooltip(self, I.ALPHA_TIP) I.alphaTip = "parchment" end
             if ns.SelfCheckSeen then ns.SelfCheckSeen("ready to pull", "Alpha marker hovered") end
         end)
-        h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        h:SetScript("OnLeave", function() if UI.HideTooltip then UI.HideTooltip() end end)
         I.alphaHit = h
     end
     local ok = pcall(function()
@@ -525,7 +522,7 @@ function I.Fill()
         local b = I.filterBtns[i]
         if not b then
             b = CreateFrame("Button", nil, f)
-            b.fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            b.fs = UI.BookText(b, "OVERLAY", "body", 12)
             b.fs:SetPoint("LEFT", 0, 0)
             b.line = b:CreateTexture(nil, "ARTWORK")
             b.line:SetTexture(UI.SOLID_TEX)

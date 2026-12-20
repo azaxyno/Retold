@@ -92,7 +92,7 @@ do
         end
         box:Hide()
         row.iconBox = box
-        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text = UI.BookText(row, "OVERLAY", "body", 12)
         row.text:SetJustifyH("LEFT")
         row.text:SetJustifyV("TOP")
         row.text:SetWordWrap(true)
@@ -117,7 +117,7 @@ do
         UI.ApplyStoryTomeLook(f)
         if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "RetoldFigureFrame") end
         -- (0.8.3: the game's type, as the Journal writes a name)
-        title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title = UI.BookText(f, "OVERLAY", "label", 16)
         title:SetPoint("TOPLEFT", 14, -12)
         title:SetPoint("RIGHT", -36, 0)
         title:SetJustifyH("LEFT")
@@ -132,12 +132,15 @@ do
         stage:SetPoint("TOPLEFT", 12, -38)
         stage:SetPoint("TOPRIGHT", -12, -38)
         stage:SetHeight(STAGE_H)
-        UI.Skin(stage, "stage")
+        -- (1.4.0) the stage keeps dark glass under the 3D figure (buttons on it
+        -- keep their brass), but warm: walnut leather, a brass edge
+        UI.Skin(stage, "stage", { bg = { 0.16, 0.10, 0.05, 1 }, edge = { 0.62, 0.46, 0.18, 0.95 } })
         if stage.SetClipsChildren then pcall(stage.SetClipsChildren, stage, true) end
         local mist = stage:CreateTexture(nil, "BACKGROUND", nil, -6)
         mist:SetPoint("TOPLEFT", 1, -1)
         mist:SetPoint("BOTTOMRIGHT", -1, 1)
         mist:SetTexture(MEDIA .. "Scene\\mist.png")
+        mist:SetVertexColor(1.0, 0.88, 0.68, 0.55)
         glow = stage:CreateTexture(nil, "BACKGROUND", nil, 2)
         glow:SetTexture(MEDIA .. "Scene\\glow.png")
         glow:SetBlendMode("BLEND")
@@ -207,19 +210,19 @@ do
         end)
         f.stage = stage
         stage:SetScript("OnMouseWheel", function(_, delta) Zoom(delta * 0.15) end)
-        local zIn = UI.CreateSleekButton(stage, 22, 20, "+", "tool")
+        local zIn = UI.CreateSleekButton(stage, 22, 20, "+", "gold")
         zIn:SetPoint("TOPRIGHT", -6, -6)
         zIn:SetFrameLevel(stage:GetFrameLevel() + 10)
         zIn.tipAnchor = "ANCHOR_BOTTOMLEFT"
         zIn.tipTitle, zIn.tipText = "|cffffd100Zoom in|r", "Or the mouse wheel over the picture."
         zIn:SetScript("OnClick", function() Zoom(0.25) end)
-        local zOut = UI.CreateSleekButton(stage, 22, 20, "-", "tool")
+        local zOut = UI.CreateSleekButton(stage, 22, 20, "-", "gold")
         zOut:SetPoint("RIGHT", zIn, "LEFT", -4, 0)
         zOut:SetFrameLevel(stage:GetFrameLevel() + 10)
         zOut.tipAnchor = "ANCHOR_BOTTOMLEFT"
         zOut.tipTitle, zOut.tipText = "|cffffd100Zoom out|r", zIn.tipText
         zOut:SetScript("OnClick", function() Zoom(-0.25) end)
-        local hint = stage:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local hint = UI.BookText(stage, "OVERLAY", "body", 12)
         -- (1.0.1, the author 5 Dec: at the foot it ran over the figure's legs;
         -- the top left corner is clear, the figure sits cleanly below it)
         hint:SetPoint("TOPLEFT", 8, -8)
@@ -230,7 +233,7 @@ do
         hint:SetShadowOffset(1, -1)
         f.hint = hint
 
-        info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        info = UI.BookText(f, "OVERLAY", "body", 12)
         info:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 2, -8)
         info:SetWidth(TEXT_W)
         info:SetJustifyH("LEFT")
@@ -251,6 +254,40 @@ do
             if bossModel then pcall(bossModel.ClearModel, bossModel) end
         end)
         f:Hide()
+    end
+
+    -- (1.4.0) PROOF of what the game shows: the window's skin, the stage's
+    -- colour, the faces and sizes of its words, what is drawn on the stage
+    local function Base(path)
+        return tostring(path or "none"):match("([^\\/]+)$") or tostring(path)
+    end
+    local function Proof(isBoss, opts, nRows)
+        local ok, err = pcall(function()
+            local function Word(fs)
+                if not (fs and fs.GetFont) then return "none" end
+                local face, size = fs:GetFont()
+                return Base(face) .. " " .. string.format("%.1f", tonumber(size) or 0)
+            end
+            local sr, sg, sb = 0, 0, 0
+            if stage.GetBackdropColor then sr, sg, sb = stage:GetBackdropColor() end
+            local er, eg, eb = 0, 0, 0
+            if stage.GetBackdropBorderColor then er, eg, eb = stage:GetBackdropBorderColor() end
+            local row1 = rows[1] and rows[1]:IsShown() and rows[1].text or nil
+            sr, sg, sb, er, eg, eb = tonumber(sr) or 0, tonumber(sg) or 0, tonumber(sb) or 0, tonumber(er) or 0, tonumber(eg) or 0, tonumber(eb) or 0
+            local line = string.format(
+                "figure window look: window %s %dx%d %s, stage %s %.2f/%.2f/%.2f edge %.2f/%.2f/%.2f %dx%d, title [%s], body [%s], first row [%s], %s, %d rows, %s, %s",
+                tostring(f.rpcSkin), math.floor(f:GetWidth() + 0.5), math.floor(f:GetHeight() + 0.5),
+                f:IsShown() and "shown" or "hidden", tostring(stage.rpcSkin), sr, sg, sb,
+                er, eg, eb, math.floor(stage:GetWidth() + 0.5), math.floor(stage:GetHeight() + 0.5),
+                Word(title), Word(info), Word(row1),
+                isBoss and ((bossModel and bossModel:IsShown()) and "boss model" or "skull") or
+                    ((fig.model and fig.model:IsShown()) and "3D figure" or (fig.shadow:IsShown() and "ink figure" or "no figure")),
+                nRows or 0, opts.compact and "compact" or "full",
+                (page:IsShown() and "page button" or "no page button"))
+            ns.Debug("ui", line)
+            if ns.SelfCheckNote then ns.SelfCheckNote("figure window look", line) end
+        end)
+        if not ok then ns.Debug("error", "figure window proof: " .. tostring(err)) end
     end
 
     function UI.HideFigure() if f then f:Hide() end end
@@ -295,7 +332,7 @@ do
                 box.icon:SetTexture(tostring(it.icon))
                 local r, g, b = RgbFromHex(hex)
                 local a = q >= 2 and 1 or 0.75
-                if q < 2 then r, g, b = 0.22, 0.20, 0.18 end
+                if q < 2 then r, g, b = 0.36, 0.23, 0.10 end
                 for _, e in ipairs(box.edges) do
                     e:SetVertexColor(r, g, b, a)
                     e:Show()
@@ -310,7 +347,7 @@ do
                 row.text:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
                 row.text:SetWidth(TEXT_W)
             end
-            row.text:SetText("|cff" .. hex .. tostring(it.name) .. "|r" .. (extra and extra ~= "" and (" |cff8f9ba8" .. extra .. "|r") or ""))
+            row.text:SetText("|cff" .. hex .. tostring(it.name) .. "|r" .. (extra and extra ~= "" and (" |cff7a6244" .. extra .. "|r") or ""))
             local rh = math.max(it.icon and 16 or 14, math.ceil(row.text:GetStringHeight() or 14) + (it.icon and 2 or 0))
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
@@ -321,7 +358,7 @@ do
         local function List(list, extraOf)
             for i, it in ipairs(list) do
                 if i > MAX_ITEMS then
-                    AddText("|cff8f9ba8and " .. (#list - MAX_ITEMS) .. " more|r")
+                    AddText("|cff7a6244and " .. (#list - MAX_ITEMS) .. " more|r")
                     break
                 end
                 AddItem(it, extraOf(it))
@@ -337,6 +374,7 @@ do
         page:SetScript("OnClick", function()
             f:Hide()
             if opts.onPage then pcall(opts.onPage) end
+            if UI.ShowCompanion then return UI.ShowCompanion(opts.companion, "figure window") end
             if UI.ShowSection then UI.ShowSection("PLAYERS") end
             UI.OpenCompanion(opts.companion)
         end)
@@ -355,13 +393,13 @@ do
             glow:SetSize(300, 260)
             local shown = bossModel and SetBossModel(bossModel, st, p.name)
             if shown then bossModel:Show() else skull:Show() end
-            f.hint:SetText(shown and "|cff8f9ba8Drag to turn, scroll to zoom|r" or "")
-            info:SetText(shown and "|cffd7c4a3Boss|r" or ("|cffd7c4a3Boss.|r |cff8f9ba8" .. BOSS_UNKNOWN .. "|r"))
+            f.hint:SetText(shown and "|cffe8d9b8Drag to turn, scroll to zoom|r" or "")
+            info:SetText(shown and "|cffd7c4a3Boss|r" or ("|cffd7c4a3Boss.|r |cff7a6244" .. BOSS_UNKNOWN .. "|r"))
             AddText("|cffffd100Dropped|r")
             if #items.won > 0 then
                 List(items.won, function(it) return it.from and it.from ~= "" and ("to " .. it.from) or nil end)
             else
-                AddText("|cff8f9ba8No notable loot was recorded from it.|r")
+                AddText("|cff7a6244No notable loot was recorded from it.|r")
             end
         else
             local rgb = ClassRGB(p)
@@ -379,13 +417,13 @@ do
             fig:SetPoint("BOTTOM", stage, "BOTTOM", 0, 4)
             if real or stand then
                 FitModel(fig, fig:GetWidth(), fig:GetHeight())
-                f.hint:SetText("|cff8f9ba8" .. (stand and "A likeness. " or "") .. "Drag to turn, scroll to zoom|r")
+                f.hint:SetText("|cffe8d9b8" .. (stand and "A likeness. " or "") .. "Drag to turn, scroll to zoom|r")
             else
                 local tex, unknown = ns.ShadowTexture(p.race, p.sex)
                 fig.shadow:SetTexture(tex)
                 F.InkFigure(fig.shadow, unknown)
                 fig.shadow:Show()
-                f.hint:SetText(unknown and "|cff8f9ba8Race not recorded yet|r" or "|cff8f9ba8Shown as they are only when near you|r")
+                f.hint:SetText(unknown and "|cffe8d9b8Race not recorded yet|r" or "|cffe8d9b8Shown as they are only when near you|r")
             end
             local looks = ns.LooksText(p)
             local who = {}
@@ -397,18 +435,18 @@ do
             if not opts.compact then
                 AddText("|cffffd100Wore on this run|r")
                 if #items.worn > 0 then List(items.worn, function() return nil end)
-                elseif isYou then AddText("|cff8f9ba8Not recorded for this run.|r")
+                elseif isYou then AddText("|cff7a6244Not recorded for this run.|r")
                 elseif ns.Get("partyGear") then
-                    AddText("|cff8f9ba8Not recorded: they were never in Inspect range out of combat on this run (or it was recorded before 0.6.4).|r")
+                    AddText("|cff7a6244Not recorded: they were never in Inspect range out of combat on this run (or it was recorded before 0.6.4).|r")
                 else
-                    AddText("|cff8f9ba8Not recorded: Record party gear is off (Options > Recording).|r")
+                    AddText("|cff7a6244Not recorded: Record party gear is off (Options > Recording).|r")
                 end
                 AddSpace(6)
             end
             if #items.won > 0 or not opts.compact then
                 AddText("|cffffd100Won on this run|r")
                 if #items.won > 0 then List(items.won, function(it) return it.from end)
-                else AddText("|cff8f9ba8No notable loot recorded.|r") end
+                else AddText("|cff7a6244No notable loot recorded.|r") end
             end
         end
         ApplyZoom()
@@ -425,5 +463,6 @@ do
         end
         f:Show()
         f:Raise()
+        Proof(isBoss, opts, nRows)
     end
 end

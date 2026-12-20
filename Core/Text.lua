@@ -30,6 +30,22 @@ function ns.NormalizeGlyphs(text)
     return s
 end
 
+-- 1.4 Pass 1b (the author's rule, 19 Dec): no long dash in anything a
+-- player reads. A book's own title, date and place lines (the title page,
+-- the cover card) are the book's words, never a player's typed line: a long
+-- dash there, or its two-hyphen stand-in, becomes a comma between words and
+-- a plain hyphen inside one. Quotes are never passed through this.
+function ns.NoLongDash(text)
+    if type(text) ~= "string" then return text end
+    local s = text
+    s = s:gsub("%s*\226\128[\147\148]%s*$", "")
+    s = s:gsub("%s+\226\128[\147\148]%s+", ", ")
+    s = s:gsub("%s+%-%-+%s+", ", ")
+    s = s:gsub("\226\128[\147\148]", "-")
+    s = s:gsub("(%w)%-%-+(%w)", "%1-%2")
+    return s
+end
+
 -- Cleans LLM output for display: || -> |, code fences, Markdown, glyphs,
 -- and auto-closes dangling |cffRRGGBB escapes. Always returns one string.
 function ns.NormalizeStoryText(raw)

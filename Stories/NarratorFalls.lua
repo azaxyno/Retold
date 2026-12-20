@@ -410,6 +410,22 @@ function F.Join(sentence, tail)
     return body .. tail .. "." .. (tags or "")
 end
 
+-- one name to a sentence: a second {who} becomes the pronoun ("her", "their")
+function F.OneName(tpl)
+    local _, nWho = tpl:gsub("{who}", "")
+    if nWho > 1 then
+        local head, tail = tpl:match("^(.*){who}(.-)$")
+        if tail:sub(1, 2) == "'s" then return head .. "{their}" .. tail:sub(3) end
+        return head .. "{them}" .. tail
+    end
+    return tpl
+end
+local function OneNames(lines)
+    local out = {}
+    for i, t in ipairs(lines) do out[i] = type(t) == "string" and F.OneName(t) or t end
+    return out
+end
+
 -- the line for one fall of a group (its foe as the book names it)
 local function LineFor(w, grp, d, e, foeName)
     local pen, W, P = w.pen, w.W, w.P
@@ -421,7 +437,7 @@ local function LineFor(w, grp, d, e, foeName)
     local said, tpl
     local function Try(key, lines, sl)
         if type(lines) ~= "table" or #lines == 0 then return end
-        said = pen.Raw(key, sl, Cool(w, lines))
+        said = pen.Raw(key, sl, OneNames(Cool(w, lines)))
         tpl = said and pen.ring and pen.ring[#pen.ring] and pen.ring[#pen.ring].tpl or nil
     end
     if lord then
@@ -583,4 +599,126 @@ function F.Kill(w, e, key, foe, x)
     -- ("the place was theirs" once a book: what follows it words around it)
     if s and ns.BankHolds(s, "theirs") then pen.theirsBook = true end
     return s and W.Cap(s) or nil
+end
+
+-- =========================================================
+-- (1.4) A fall with no run: the open road of a Solo Living Volume
+-- (Stories/NarratorVolume.lua). The same three layers as a friend's fall,
+-- read from one death's own facts instead of a run's writer state:
+--   1. the world (a long fall, deep water, exhaustion, fire, lava, slime):
+--      its own group, "sit.world.<cause>", nobody blamed;
+--   2. an enemy player: "sit.solo.player", by the full name;
+--   3. a foe: the lord's or named foe's own lines (the reader's "own" ones
+--      where the game's recap named the blow), else the kind of foe
+--      (Bank_FallKinds), else the situation alone ("sit.solo.foe");
+--   4. no foe and no cause: "sit.solo".
+-- The verb ring is the caller's (`ctx.state.fallVerbs`), so two falls in a
+-- row of one volume never read alike. The pick is seeded (`ctx.seed`), so
+-- the same death in the same volume reads the same; `ctx.keep` (a wording
+-- the volume remembered: { group = "<bank>/<group>", n }) wins while it
+-- still exists. Nothing a run's book reads passes through here.
+--   F.Solo(death, ctx) -> sentence, "<bank>/<group>", n   (or nil)
+--   death: the beat's facts: foe, blow, foeFrom, cause, isPlayer, foeKind
+--   ctx:   who (the name as told), them, their, they, were, foe (the foe as
+--          the line names it; else worked out here), seed, state, keep
+-- =========================================================
+F.WORLD = { FALLING = "falling", DROWNING = "drowning", FATIGUE = "fatigue", FIRE = "fire", LAVA = "lava", SLIME = "slime" }
+
+-- which wordings tell this death: bank, group, lines, the {foe} as said
+function F.SoloSource(death)
+    local W = ns.NarratorWords()
+    death = type(death) == "table" and death or {}
+    local cause = death.cause and F.WORLD[tostring(death.cause):upper()]
+    if cause then
+        local g = "sit.world." .. cause
+        local lines = ns.BankLines("fallsits", g, { ["world:" .. cause] = true })
+        if lines then return "fallsits", g, lines, nil end
+    end
+    local foe = type(death.foe) == "string" and death.foe ~= "" and death.foe or nil
+    if foe and death.isPlayer then
+        return "fallsits", "sit.solo.player", ns.BankLines("fallsits", "sit.solo.player", { solo = true, player = true }), foe
+    end
+    if foe then
+        local lord = F.Lord(foe)
+        if lord then
+            local article, bare = W.Article(foe)
+            local said = article .. bare
+            local own = (death.blow or death.foeFrom == "recap") and lord.own
+            if type(own) == "table" and #own > 0 then return "lord:" .. foe:lower(), "own", own, said end
+            if type(lord.fall) == "table" and #lord.fall > 0 then return "lord:" .. foe:lower(), "fall", lord.fall, said end
+        end
+        -- an elite or a rare is a foe of its own, told by its name; an
+        -- ordinary creature is one of a kind ("a Defias Pillager")
+        local k = death.foeKind
+        local named = k == "elite" or k == "rare" or k == "rareelite" or k == "worldboss"
+        local said = named and (select(1, W.Article(foe)) .. select(2, W.Article(foe))) or W.A(foe)
+        local kind = not lord and F.Kind(foe)
+        if kind then
+            local lines = ns.BankLines("fallkinds", "kind." .. kind, { ["kind:" .. kind] = true })
+            if lines then return "fallkinds", "kind." .. kind, lines, said end
+        end
+        return "fallsits", "sit.solo.foe", ns.BankLines("fallsits", "sit.solo.foe", { solo = true, foe = true }), said
+    end
+    return "fallsits", "sit.solo", ns.BankLines("fallsits", "sit.solo", { solo = true }), nil
+end
+
+-- A sentence led in by a phrase ("At Raven Hill,"): the template's first
+-- word goes small, a capital slot its small twin ({Their} -> {their})
+function F.LeadIn(tpl, phrase)
+    tpl, phrase = tostring(tpl or ""), tostring(phrase or "")
+    if phrase == "" then return tpl end
+    local slot, rest = tpl:match("^{(%u%w*)}(.*)$")
+    if slot then
+        local small = slot:sub(1, 1):lower() .. slot:sub(2)
+        local keep = { Who = true, Place = true, Sub = true, FoeT = true, FoesT = true, First = true }
+        if not keep[slot] then tpl = "{" .. small .. "}" .. rest end
+    elseif not tpl:match("^I%A") then
+        tpl = tpl:gsub("^%u", string.lower)
+    end
+    return phrase .. " " .. tpl
+end
+
+-- The same phrase at the end of the template instead ("... a gift from
+-- {name} near {sub}."): only where the template is one plain sentence (no
+-- comma, no quote, no place of its own) ending on a full stop, and its last
+-- word is not the phrase's first ("laid her out out by").
+-- Returns nil where it does not fit, so the caller leads it in instead.
+function F.PlaceAtEnd(tpl, phrase)
+    tpl, phrase = tostring(tpl or ""), tostring(phrase or "")
+    if phrase == "" then return nil end
+    if tpl:find("[,;:\"!%?]") or tpl:find("{[sS]ub}") or tpl:find("%.%s") or not tpl:match("[%w}]%.$") then return nil end
+    local last, word = tpl:match("(%a+)%.$"), phrase:match("^(%a+)")
+    if last and word and last:lower() == word:lower() then return nil end
+    return tpl:sub(1, -2) .. " " .. phrase .. "."
+end
+
+function F.Solo(death, ctx)
+    ctx = type(ctx) == "table" and ctx or {}
+    local W = ns.NarratorWords()
+    local bank, group, lines, foeSaid = F.SoloSource(death)
+    if type(lines) ~= "table" or #lines == 0 then return nil end
+    lines = F.Wordings(nil, lines, lines)
+    local key = bank .. "/" .. group
+    local state = type(ctx.state) == "table" and ctx.state or {}
+    local keep = ctx.keep
+    local at
+    if type(keep) == "table" and keep.group == key and type(keep.n) == "number" and lines[keep.n] then
+        at = keep.n
+    else
+        local cool = Cool(state, lines)
+        local pick = cool[(ns.BankHash(ctx.seed or key) % #cool) + 1]
+        for i, t in ipairs(lines) do if t == pick then at = i break end end
+    end
+    local tpl = lines[at]
+    -- one name to a sentence: a second {who} becomes the pronoun
+    tpl = F.OneName(tpl)
+    local atEnd = type(ctx.leadEnd) == "string" and F.PlaceAtEnd(tpl, ctx.leadEnd) or nil
+    if atEnd then tpl = atEnd
+    elseif type(ctx.leadIn) == "string" and ctx.leadIn ~= "" then tpl = F.LeadIn(tpl, ctx.leadIn) end
+    local slots = { who = ctx.who or "someone", foe = ctx.foe or foeSaid or "", them = ctx.them or "them",
+        their = ctx.their or "their", they = ctx.they or "they", were = ctx.were or "were" }
+    local s = W.Fill(tpl, slots)
+    s = ns.PossessiveS(s):gsub("(%a)s's(%A)", "%1s'%2")
+    Said(state, lines[at])
+    return W.Cap(s), key, at
 end

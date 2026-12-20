@@ -23,7 +23,7 @@ local function Plain(text)
 end
 
 -- every findable row of a tab, in the order the tab holds them (a part
--- hidden on its tab, as the Copy tabs while RP Copy is off, is skipped)
+-- hidden on its tab is skipped)
 local function Collect(frame, page, out, seen)
     for _, c in ipairs({ frame:GetChildren() }) do
         if not c.optHidden then
@@ -87,7 +87,7 @@ box:SetPoint("RIGHT", O.nav, "RIGHT", -8, 0)
 box:SetAutoFocus(false)
 box:SetMaxLetters(40)
 F.box = box
-local hint = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+local hint = UI.BookText(box, "OVERLAY", "body", 12)
 hint:SetPoint("LEFT", 2, 0)
 hint:SetText("|cff8f9ba8Search settings|r")
 F.hint = hint
@@ -98,10 +98,10 @@ results:SetAllPoints(O.area)
 results:Hide()
 F.results = results
 ns.WatchFrame(results, "options search")
-local head = UI.Label(results, UI.HeadText("Search"), "GameFontNormalLarge")
+local head = UI.Label(results, UI.HeadText("Search"), "head")
 head:SetPoint("TOPLEFT", 0, 0)
 F.head = head
-local none = UI.Label(results, "", "GameFontHighlightSmall")
+local none = UI.Label(results, "")
 none:SetPoint("TOPLEFT", 0, -26)
 none:SetPoint("RIGHT", results, "RIGHT", 0, 0)
 F.none = none
@@ -247,17 +247,41 @@ for _, b in pairs(O.navButtons) do
 end
 
 -- the window closed or Options left: the box starts empty next time
+function F.Reset()
+    F.busy = true
+    box:SetText("")
+    box:ClearFocus()
+    F.busy = nil
+    hint:Show()
+    results:Hide()
+    lit:Hide()
+end
+
+-- 1.4 (package 3E): the box on another page (the Options place's left
+-- page: host is a frame the box fills), and back under the contents
+function F.Dock(host)
+    if not host then return end
+    box:SetParent(host)
+    box:ClearAllPoints()
+    box:SetAllPoints(host)
+    pcall(box.SetFrameLevel, box, (host.GetFrameLevel and host:GetFrameLevel() or 0) + 1)
+    F.docked = host
+end
+
+function F.Home()
+    if not F.docked then return end
+    F.docked = nil
+    box:SetParent(O.nav)
+    box:ClearAllPoints()
+    box:SetHeight(20)
+    box:SetPoint("TOPLEFT", O.nav, "TOPLEFT", 6, -28)
+    box:SetPoint("RIGHT", O.nav, "RIGHT", -8, 0)
+    pcall(box.SetFrameLevel, box, (O.nav.GetFrameLevel and O.nav:GetFrameLevel() or 0) + 1)
+end
+
 if UI.SetSectionOnShow then
     local view = O.nav:GetParent()
     if view and view.HookScript then
-        view:HookScript("OnHide", function()
-            F.busy = true
-            box:SetText("")
-            box:ClearFocus()
-            F.busy = nil
-            hint:Show()
-            results:Hide()
-            lit:Hide()
-        end)
+        view:HookScript("OnHide", function() F.Reset() end)
     end
 end

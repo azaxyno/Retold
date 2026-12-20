@@ -83,6 +83,44 @@ function Tale.ReadTags(s)
 end
 function Tale.Unmark(s) return (tostring(s or ""):gsub("\20.-\20", ""):gsub("[\17\18\19]%d+[\17\18\19]", ""):gsub("[\2\3\4\7\14\15\16\21\22\26]", "")) end
 
+-- (19 Dec) The last wash before the tale's words go on a page. The game
+-- draws an empty box for a byte or mark its book faces have no letter for:
+-- the tale's own markers (a level block's "\2B<k>\3" and the rest), other
+-- control bytes, zero-width marks, broken UTF-8, and typographic dashes,
+-- quotes and dots (they become their plain ASCII twins). No word changes:
+-- a player's line keeps every letter it was typed with.
+local ZERO_WIDTH = { ["\226\128\139"] = true, ["\226\128\140"] = true, ["\226\128\141"] = true, ["\226\128\142"] = true,
+    ["\226\128\143"] = true, ["\226\128\168"] = true, ["\226\128\169"] = true, ["\239\187\191"] = true }
+local function WholeUtf8(s)
+    local out, i, n = {}, 1, #s
+    while i <= n do
+        local c = s:byte(i)
+        local len = (c < 128 and 1) or (c >= 194 and c <= 223 and 2) or (c >= 224 and c <= 239 and 3) or (c >= 240 and c <= 244 and 4) or 0
+        local ok = len > 0 and i + len - 1 <= n
+        for k = 1, len - 1 do
+            local b = ok and s:byte(i + k)
+            if not (b and b >= 128 and b <= 191) then ok = false break end
+        end
+        if ok then
+            local seq = s:sub(i, i + len - 1)
+            if not ZERO_WIDTH[seq] then out[#out + 1] = seq end
+            i = i + len
+        else
+            i = i + 1          -- (a stray byte: dropped)
+        end
+    end
+    return table.concat(out)
+end
+function Tale.InkSafe(text)
+    if type(text) ~= "string" then return text end
+    if not text:find("[%z\1-\9\11-\31\128-\255]") then return text end
+    local s = text:gsub("%s*\2B%d+\3%s*", " ")
+    s = Tale.Unmark(s):gsub("[%z\1-\9\11-\31]", "")
+    if ns.NormalizeGlyphs then s = ns.NormalizeGlyphs(s) end
+    if s:find("[\128-\255]") then s = WholeUtf8(s) end
+    return s
+end
+
 -- (12 Dec) how many of the party came in only in the middle of the run,
 -- in a friend's place: not counted among the ones who went in (Page 1's
 -- opening and Page 2's count, Narrator.lua and TaleBuild.lua). Full turns

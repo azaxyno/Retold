@@ -51,6 +51,46 @@ local FINAL = { off = true, quiet = true, dry = true, cap = true, gap = true, ["
 WHEN.retries, WHEN.retryEvery = 2, 20
 
 -- ---------------------------------------------------------
+-- (1.4, Recall 2.0, A-Q10, noticed 643) what each moment came to, this
+-- session, kept in the self-check so one play session and a logout tell
+-- whether memories were rarely asked for or asked and silent:
+--   per trigger: came (the moment itself), asks (the engine asked, retries
+--   too), shown, dry (nothing left to tell) and every other answer by its
+--   word (off, quiet, cap, gap, window, typing, instance, no screen ...).
+-- One line in the session report ("found memory moments: ..."): counts
+-- and words only, never a name or a word of a memory.
+-- ---------------------------------------------------------
+W.counts = {}
+local ORDER = { "campfire", "flight", "reunion" }
+function W.CountText()
+    local parts = {}
+    for _, t in ipairs(ORDER) do
+        local c = W.counts[t]
+        if c then
+            local why, keys = {}, {}
+            for k in pairs(c.why) do keys[#keys + 1] = k end
+            table.sort(keys)
+            for _, k in ipairs(keys) do why[#why + 1] = k .. "=" .. c.why[k] end
+            parts[#parts + 1] = string.format("%s came=%d asks=%d shown=%d dry=%d%s", t, c.came, c.asks, c.shown, c.dry,
+                #why > 0 and (" (" .. table.concat(why, " ") .. ")") or "")
+        end
+    end
+    return #parts > 0 and table.concat(parts, "; ") or "none"
+end
+function W.Count(trigger, what, why)
+    if trigger ~= "campfire" and trigger ~= "flight" and trigger ~= "reunion" then return end
+    local c = W.counts[trigger]
+    if not c then c = { came = 0, asks = 0, shown = 0, dry = 0, why = {} } W.counts[trigger] = c end
+    if what == "why" then
+        if why == "dry" then c.dry = c.dry + 1
+        elseif why then c.why[tostring(why)] = (c.why[tostring(why)] or 0) + 1 end
+    else
+        c[what] = (c[what] or 0) + 1
+    end
+    if ns.SelfCheckNote then ns.SelfCheckNote("memory moments", W.CountText()) end
+end
+
+-- ---------------------------------------------------------
 -- Asking, and cutting one short
 -- ---------------------------------------------------------
 -- (what is showing now, so a fight or a landing can cut it)
@@ -58,7 +98,9 @@ function W.Ask(trigger, opts, tries)
     -- with no screen to show it, a memory would be spent unseen (it
     -- rests for weeks after): the moment is only noted
     local screens = ns.listeners and ns.listeners.recall
+    W.Count(trigger, "asks")
     if not screens or #screens == 0 then
+        W.Count(trigger, "why", "no screen")
         W.last = { trigger = trigger, shown = false, why = "no screen", at = time and time() or 0 }
         ns.Debug("recall", trigger .. ": the moment came (no screen yet)")
         return nil, "no screen"
@@ -66,10 +108,12 @@ function W.Ask(trigger, opts, tries)
     local m, why = ns.RecallShow(trigger, opts)
     W.last = { trigger = trigger, shown = m and true or false, why = why, at = time and time() or 0 }
     if m then
+        W.Count(trigger, "shown")
         W.showing = { key = m.key, trigger = trigger, at = Clock(), hold = WHEN.hold[trigger] or 20 }
         ns.Debug("recall", trigger .. ": shown (" .. tostring(m.kind) .. ")")
         return m
     end
+    W.Count(trigger, "why", why or "?")
     ns.Debug("recall", trigger .. ": " .. tostring(why))
     -- a passing reason (a window, typing ...): a couple more tries
     tries = (tries or 0) + 1
@@ -126,8 +170,8 @@ function W.FireBuff()
         local ok, a = pcall(get, "player", i, "HELPFUL")
         if not ok then return nil end
         if not a then return false end
-        local id = ns.SafeNum(a.spellId)
-        local name = ns.SafeStr(a.name)
+        local id = ns.SafeNum(ns.SafeField(a, "spellId"))
+        local name = ns.SafeStr(ns.SafeField(a, "name"))
         if (id and fireIds[id]) or (name and fireNames[name:lower()]) then return true end
     end
     return false
@@ -135,7 +179,10 @@ end
 
 -- A rest begins: one try (a few more if only a window was in the way)
 function W.Campfire(source)
-    if W.fireLock and Clock() - W.fireLock < WHEN.fireLock then return false end
+    if W.fireLock and Clock() - W.fireLock < WHEN.fireLock then
+        W.Count("campfire", "why", "one a rest")
+        return false
+    end
     W.fireLock = Clock()
     W.token.fire = W.token.fire + 1
     local token = W.token.fire
@@ -153,7 +200,8 @@ ns.On("UNIT_AURA", function(_, unit)
     if on and not W.fireSeen then
         W.fireSeen = true
         ns.Notify("campfire", true, "buff")
-        if ns.Get("recall") then W.Campfire("buff") end
+        W.Count("campfire", "came")
+        if ns.Get("recall") then W.Campfire("buff") else W.Count("campfire", "why", "off") end
     elseif on == false and W.fireSeen then
         -- the rest is over; the next fire is a new rest
         W.fireSeen, W.fireLock = false, nil
@@ -210,7 +258,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellId)
         -- the buff route may have been first: one memory a rest
         if Still(from, Here()) then
             ns.Notify("campfire", true, "fire lit, still")
-            if ns.Get("recall") then W.Campfire("fire lit, still") end
+            W.Count("campfire", "came")
+            if ns.Get("recall") then W.Campfire("fire lit, still") else W.Count("campfire", "why", "off") end
         end
     end)
 end)
@@ -226,12 +275,15 @@ ns.On("PLAYER_CONTROL_LOST", function()
     W.token.flight = W.token.flight + 1
     local token = W.token.flight
     ns.Debug("recall", "flight: control lost")
-    if not ns.Get("recall") or not ns.Get("recallFlight") then return end
+    local off = not ns.Get("recall") or not ns.Get("recallFlight")
     After(WHEN.flightAfter, function()
         if W.token.flight ~= token then return end
         local taxi = OnTaxi()
         ns.Debug("recall", "flight: " .. tostring(WHEN.flightAfter) .. "s check taxi=" .. tostring(taxi))
-        if taxi then W.Ask("flight", { short = true }) end
+        if not taxi then return end
+        W.Count("flight", "came")
+        if off then W.Count("flight", "why", "off") return end
+        W.Ask("flight", { short = true })
     end)
 end)
 ns.On("PLAYER_CONTROL_GAINED", function()
@@ -242,15 +294,25 @@ end)
 -- ---------------------------------------------------------
 -- Together again
 -- ---------------------------------------------------------
-ns.Listen("metAgain", function(_, _, _, who)
-    local test = W.testNext and true or nil   -- (set only by the tester command)
-    W.testNext = nil
+-- (1.4, Recall 2.0, A-Q9, noticed 641) the crossing itself asks, whether
+-- or not the "Met again" note is switched on (MetEvents.lua says
+-- "friendCrossed" for a kept companion who shares a book, then the note).
+-- The note's own signal asks only for the tester command.
+local function Reunion(who, test)
     W.token.reunion = W.token.reunion + 1
     local token = W.token.reunion
-    if not who or who == "" or not ns.Get("recall") or not ns.Get("recallReunion") then return end
+    if not who or who == "" then return end
+    W.Count("reunion", "came")
+    if not ns.Get("recall") or not ns.Get("recallReunion") then W.Count("reunion", "why", "off") return end
     After(WHEN.reunionAfter, function()
         if W.token.reunion == token then W.Ask("reunion", { person = who, test = test }) end
     end)
+end
+ns.Listen("friendCrossed", function(_, who) Reunion(who) end)
+ns.Listen("metAgain", function(_, _, _, who)
+    if not W.testNext then return end      -- (set only by the tester command)
+    W.testNext = nil
+    Reunion(who, true)
 end)
 
 -- A fight cuts a memory that is still showing

@@ -12,7 +12,7 @@ local UI = ns.UI
 --
 -- The spine pictures have a clear stretch for the title
 -- (Dev/book/make_stamped_spines.py); where it is, the stamps and the
--- inks: UI_RoomTheme.lua (`spines`, `spineStamp`).
+-- inks: UI_StudyTheme.lua (`spines`, `spineStamp`).
 -- =========================================================
 local B = UI.storyBook
 local S = UI.shelf

@@ -25,11 +25,6 @@ local KIND_HEAD = { dungeon = "Dungeons", raid = "Raids", world = "Out in the wo
 
 local function Count(n) return n .. (n == 1 and " book" or " books") end
 
--- A day's name as the Journal says it ("Today", "Saturday", "25 November")
-local function DayName(t)
-    if not t then return "Some day" end
-    return (ns.FriendlyDay(t))
-end
 
 -- What a group's marker says: its small kind line, its name, its count
 function C.GroupWords(g, mode)
@@ -42,12 +37,51 @@ function C.GroupWords(g, mode)
         if g.alone then return "", "On your own", Count(n) end
         return "With", g.name, Count(n)
     elseif mode == "DATE" then
-        local name = DayName(g.time)
-        -- (a weekday or "Yesterday" gets its date under it)
-        local kind = (g.time and not name:find("%d") and date) and ns.ShortDay(date("%Y-%m-%d %H:%M", g.time)) or ""
-        return kind, name, Count(n)
+        -- (Round B1: this week, then a month)
+        return "", C.WhenName(g), Count(n)
     end
     return "", g.name or "", Count(n)
+end
+
+-- 1.4 (Build 3): a bookend in the window says its kind in a crimson
+-- kicker (DUNGEON, RAID, PARTY, WORLD; COMPANION when the books stand by
+-- who was there), its name upright in the book's face, its count
+function C.Kicker(g, mode)
+    if mode == "FRIEND" then return g.alone and "" or "Companion" end
+    if mode == "DATE" then return (C.GroupWords(g, mode)) end
+    if g.kind == "dungeon" then return "Dungeon" end
+    if g.kind == "raid" then return "Raid" end
+    local solo = false
+    for _, st in ipairs(g.items or {}) do
+        if ns.SoloStory and ns.SoloStory(st) then solo = true break end
+    end
+    return solo and "World" or "Party"
+end
+
+-- (Round B1) a When group's name: "This week", else its month, with the
+-- year when it is not this year ("December", "November 2025")
+function C.WhenName(g)
+    if g.week then return "This week" end
+    if not g.time or not date then return "Earlier" end
+    local d, n = date("*t", g.time), date("*t", time())
+    local month = date("%B", g.time) or "Earlier"
+    if d and n and d.year ~= n.year then month = month .. " " .. d.year end
+    return month
+end
+
+-- (Round B1) the words stacked on a When divider, upright, short: THIS over
+-- WEEK; the month whole when it fits, else its first three letters; the
+-- year under it when it is not this year. `fits(word)` says whether a word
+-- fits the strip.
+function C.WhenWords(g, fits)
+    if g.week then return { "THIS", "WEEK" } end
+    if not g.time or not date then return { "EARLIER" } end
+    local month = tostring(date("%B", g.time) or ""):upper()
+    if fits and not fits(month) then month = month:sub(1, 3) end
+    local out = { month }
+    local d, n = date("*t", g.time), date("*t", time())
+    if d and n and d.year ~= n.year then out[2] = tostring(d.year) end
+    return out
 end
 
 -- The heading a group stands under in the contents list
@@ -55,21 +89,13 @@ function C.GroupHead(g, mode)
     if mode == "PLACE" then return KIND_HEAD[g.kind] or KIND_HEAD.world end
     if mode == "MANUAL" then return "In your order" end
     if mode == "FRIEND" then return g.alone and "On your own" or "Friends" end
-    if mode == "DATE" then
-        if not g.time or not date then return "Earlier" end
-        -- (the days the Journal calls by name are this week's)
-        if not DayName(g.time):find("%d") then return "This week" end
-        local d, n = date("*t", g.time), date("*t", time())
-        local month = date("%B", g.time) or "Earlier"
-        if d and n and d.year ~= n.year then month = month .. " " .. d.year end
-        return month
-    end
+    if mode == "DATE" then return C.WhenName(g) end
     return ""
 end
 
 -- The name a group has in the contents list
 function C.GroupRowName(g, mode)
-    if mode == "DATE" then return DayName(g.time) end
+    if mode == "DATE" then return C.WhenName(g) end
     if mode == "FRIEND" and g.alone then return "Just you" end
     if (mode == "PLACE" or mode == "MANUAL") and g.name == "" then return "Somewhere" end
     return g.name or ""
@@ -79,7 +105,7 @@ end
 -- A group's marker on the board: a block of wood, the group's words on
 -- its paper label and its count on the wood under it
 -- =========================================================
-local CONTACT = "Interface\\AddOns\\Retold\\Media\\Room\\contact.png"
+local CONTACT = "Interface\\AddOns\\Retold\\Media\\Shelf\\contact.png"
 
 local function MakeMarker()
     local m = CreateFrame("Button", nil, C.frame)
@@ -174,6 +200,7 @@ end
 
 function C.HideMarkers()
     for _, m in ipairs(C.markers) do m:Hide() end
+    for _, w in ipairs(C.whens or {}) do w:Hide() end
 end
 
 -- How many lines `text` takes in `fs` at its face, `width` wide (99: a
@@ -195,6 +222,11 @@ end
 
 -- Stands the `i`th marker in view on its cell of board `r`
 function C.PlaceMarker(i, cell, r, M)
+    -- (Round B1) under When, a slim upright divider (UI_ShelfStack.lua)
+    if cell.slim and C.PlaceWhen then
+        if C.markers[i] then C.markers[i]:Hide() end
+        return C.PlaceWhen(i, cell, r, M)
+    end
     local m = C.markers[i] or MakeMarker()
     C.markers[i] = m
     local g, mode, u = cell.marker, C.mode, M.u
@@ -235,6 +267,7 @@ function C.PlaceMarker(i, cell, r, M)
     m.labelShade:SetPoint("TOPLEFT", m.brass, "TOPLEFT", -1.5 * u, -1.5 * u)
     m.labelShade:SetPoint("BOTTOMRIGHT", m.brass, "BOTTOMRIGHT", -1 * u, -2 * u)
     local kind, name, count = C.GroupWords(g, mode)
+    if C.in14 then kind = C.Kicker(g, mode) end
     m.words, m.cont = { kind, name, count }, false
     local n = #(g.items or {})
     m.tip = (cell.fold == "folded" and "|cff8f9ba8Click to show every book of it.|r")
@@ -243,24 +276,26 @@ function C.PlaceMarker(i, cell, r, M)
         or (mode == "FRIEND" and "|cff8f9ba8A book with more friends stands under each of them.|r")
         or (mode == "MANUAL" and "|cff8f9ba8Drag a book to give it another place on the shelf.|r") or nil
     local inner = mw - 2 * lx - 8 * u
-    local ks = C.Pt(CU.sizes.kind, u, 6)
+    local ks = C.in14 and C.Pt(12, u, 12) or C.Pt(CU.sizes.kind, u, 6)
     UI.BookFont(m.kind, "label", ks)
     local kindText = kind:upper()
     m.kind:SetText(kindText)
     m.kind:SetShown(kind ~= "")
     -- (a long kind line, a weekday's date, gets smaller until it fits)
-    while ks > 6 and S.TextWidth(m.kind, kindText) > inner do
+    while ks > (C.in14 and 10 or 6) and S.TextWidth(m.kind, kindText) > inner do
         ks = ks - 1
         UI.BookFont(m.kind, "label", ks)
     end
     -- the name in capitals, two lines at most, smaller until it fits:
     -- never cut
-    local caps = name:upper()
+    local caps = C.in14 and name or name:upper()
+    local nameFace = C.in14 and "strong" or "label"
     m.name:SetWidth(inner + 2 * u)
     local big, small = C.Pt(CU.sizes.name[1], u, 7), C.Pt(CU.sizes.name[2], u, 6)
+    if C.in14 then big, small = C.Pt(CU.sizes.name[1] + 2, u, 12), 12 end
     local size, lines = big, 1
     for sz = big, math.min(small, 6), -1 do
-        UI.BookFont(m.name, "label", sz)
+        UI.BookFont(m.name, nameFace, sz)
         size, lines = sz, Lines(m.name, caps, inner)
         if lines <= 2 then break end
     end
@@ -274,7 +309,8 @@ function C.PlaceMarker(i, cell, r, M)
     m.name:ClearAllPoints()
     m.name:SetPoint("TOP", m.label, "TOP", 0, -(kh + math.max(1, free / 2)))
     m.name:SetHeight(lines * (size + 2) + 2)
-    UI.BookFont(m.count, "italic", C.Pt(CU.sizes.count, u, 9))
+    UI.BookFont(m.count, C.in14 and "body" or "italic", C.Pt(CU.sizes.count, u, C.in14 and 12 or 9))
+    C.markerFace = nameFace
     m.count:SetText(count)
     m.count:ClearAllPoints()
     m.count:SetPoint("CENTER", m, "TOP", 0, -mh * 0.83)
@@ -373,8 +409,9 @@ function C.LayoutIndex(W, H, u)
     end
     u = u or C.Unit()
     -- (the sheet ends a little before the first board's books start)
-    local width = CU.indexW * u
-    local left = math.max(4 * u, (CU.post + CU.index) * W - 10 * u - width)
+    local share, indexW = C.IndexShare()
+    local width = indexW * u
+    local left = math.max(4 * u, (CU.post + share) * W - 10 * u - width)
     local top = CU.top * H + 8 * u
     local height = (1 - CU.top - CU.foot) * H - 18 * u
     ix:ClearAllPoints()

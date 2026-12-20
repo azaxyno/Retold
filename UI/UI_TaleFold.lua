@@ -28,6 +28,11 @@ local TL = UI.tale
 -- Only a page the 1.3 chronicler told is tied (a scene marked v2); every
 -- older page is laid and cut as before. What the game really did is kept
 -- for the next logout: the self-check line "tale page1 fold".
+-- (1.4, wave 2) the page's column is TL.LEFT.w (512) and its words a unit
+-- larger: every paragraph is measured again at that width and size when it
+-- is laid. TL.SeeLeft() keeps "tale left" for the next logout (the
+-- column and the body text in pixels, the scenes before the fold, whether
+-- the foot cut anything); TL.LeftFootCut() answers the last part.
 -- =========================================================
 local N, Font = TL.N, TL.Font
 
@@ -212,5 +217,51 @@ function TL.SeeFold(at, vh)
         cut and (moved > 0 and ("ends " .. moved .. " line(s) early, above a quote") or "ends on a whole line outside any quote") or "shows the whole page")
     if ns.SelfCheckSeen then ns.SelfCheckSeen("tale page1 fold", line) end
     if ns.Debug then ns.Debug("ui", "tale page 1 fold: " .. line) end
+    return line
+end
+
+-- (1.4, wave 2) what the left page really is on the book, for the next
+-- logout: the column's width and the body text's size in pixels, the
+-- page's rect, how many scenes show before the fold, whether the foot cut
+-- a quote, and which of the page's pieces show
+local function Px(fr)
+    local ok, es = pcall(function() return fr:GetEffectiveScale() end)
+    return (ok and tonumber(es)) or 1
+end
+function TL.LeftFootCut()
+    local at, vh = N(TL.scroll:GetVerticalScroll()), TL.ViewH()
+    for k, ln in ipairs(TL.lines) do
+        if ln.bottom > at + vh then
+            if ln.top < at then return "no" end
+            local j = TL.FoldLine and TL.FoldLine(TL.lines, k, at, vh) or k
+            if j < k then return "no (ends " .. (k - j) .. " line(s) early, above a quote)" end
+            if k > 1 and TL.lines[k - 1].tie then return "yes (a quote taller than half the view)" end
+            return "no"
+        end
+    end
+    return "no (the whole page shows)"
+end
+function TL.SeeLeft(why)
+    local es = Px(TL.pageL)
+    local _, bodySize = TL.LeftType("body", 17.5)
+    local vh = TL.ViewH()
+    local at = N(TL.scroll:GetVerticalScroll())
+    local fit = 0
+    for _, sc in ipairs(TL.scenes or {}) do
+        if sc.bottom <= at + vh then fit = fit + 1 end
+    end
+    local rect = "not placed yet"
+    local okR, l, t, w, h = pcall(function() return TL.pageL:GetLeft(), TL.pageL:GetTop(), TL.pageL:GetWidth(), TL.pageL:GetHeight() end)
+    if okR and l and t and w and h then
+        rect = string.format("%d,%d %dx%d px", math.floor(l * es + 0.5), math.floor(t * es + 0.5), math.floor(w * es + 0.5), math.floor(h * es + 0.5))
+    end
+    local line = string.format("%s: column %d px (%d units), body text %.1f px (%.1f units), scale %.3f, page %s, view %d units, scenes before the fold %d of %d, foot cut %s, card %s, ribbon %s, foot room %d, retell %s",
+        tostring(why or "laid"), math.floor(TL.LEFT.w * es + 0.5), TL.LEFT.w, bodySize * es, bodySize, es, rect, math.floor(vh + 0.5),
+        fit, #(TL.scenes or {}), TL.LeftFootCut(), (TL.cardBox and TL.cardBox:IsShown()) and "shown" or "hidden", TL.rib:IsShown() and "shown" or "hidden",
+        TL.footRoom or 0, (TL.retell and TL.retell:IsShown()) and "shown" or "hidden")
+    TL.leftSeen = line
+    if ns.SelfCheckNote then ns.SelfCheckNote("tale left", line) end
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("tale left column", string.format("%d px, body %.1f px, foot cut %s", math.floor(TL.LEFT.w * es + 0.5), bodySize * es, TL.LeftFootCut())) end
+    if ns.Debug then ns.Debug("ui", "tale left " .. line) end
     return line
 end

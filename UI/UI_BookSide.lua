@@ -13,7 +13,7 @@ local UI = ns.UI
 --
 -- The covers are drawn on the bookcase's own frame, over the books'
 -- shadows and under every spine: the leftmost (nearest) book's cover on
--- top. The look: UI_RoomTheme.lua
+-- top. The look: UI_StudyTheme.lua
 -- (`bookcase.side`); the picture: Dev/book/make_book_side.py.
 -- =========================================================
 local B = UI.storyBook

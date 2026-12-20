@@ -3,10 +3,11 @@ local UI = ns.UI
 
 -- =========================================================
 -- The short tale's desk (1.1.0, the two-page overhaul; approved mockup
--- mockups/two-pager.html): the window, its tabs, what is shown (the two
--- pages on their desk, or one field note), opening and closing.
---   UI_TaleDesk.lua      this file: the desk, the tabs, the field note,
---                        the small slips and the person window, opening
+-- mockups/two-pager.html): its frame on the open book of the main window
+-- (1.4), the head strip and its tabs, what is shown (the two pages, or one
+-- field note), opening and closing, and "Full Book".
+--   UI_TaleDesk.lua      this file: the frame, the head strip, the field
+--                        note, the small slips and the person window, opening
 --   UI_TaleStory.lua     Page 1, the tale, and the reading
 --   UI_TaleLedger.lua    Page 2, the keepsakes (the way of it, the lords,
 --                        the company, the spoils)
@@ -32,15 +33,23 @@ TL.N = N
 
 local ART = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Tale\\"
 TL.ART = ART
-TL.W, TL.H = 1100, 821              -- the folio at 1x (the art's own shape)
-TL.DESK_W = 1480                    -- the desk: the folio and the drawer beside it
-TL.CLAMP = 0.92                     -- never wider than this share of the screen
--- (1.1.0: the drawer starts 16 px inside the folio's right edge, which is
--- only shadow, so the gap between the pages and the scroll is 28 px tighter)
-TL.DRAWER = { x = TL.W - 16 }
-TL.DRAWER.w = TL.DESK_W - TL.DRAWER.x - 12
-TL.LEFT = { x = 84, y = 62, w = 410, bottom = 58, card = 138, foot = 22 }
-TL.RIGHT = { x = 606, y = 52, w = 412, h = 709 }
+-- (1.4, wave 2, package 2A) The tale is no window of its own any more: it
+-- is laid on the open book of the main window (UI_Spread.lua, a canvas of
+-- 1312 x 820 units). Every number the page files read is here, in canvas
+-- units. The pages keep the old folio's heights and get wider (410 -> 512);
+-- an open adventure's head strip lies on the cream paper at y 52 to 80, so
+-- both pages' bodies start at y 86.
+local SP = UI.spread
+TL.W, TL.H = SP.UNITS.w, SP.UNITS.h  -- 1312, 820: the whole book
+TL.HEADSTRIP = { y = 52, y1 = 80, h = 28 }
+TL.LEFT = { x = SP.LEFT.x, y = 86, w = SP.LEFT.w, bottom = 58, card = 138, foot = 22 }
+TL.RIGHT = { x = SP.RIGHT.x, y = 86, w = SP.RIGHT.w, h = 675 }
+-- the map drawer (19 Dec): it slides OUT of the book's right edge and lies
+-- beside the book, never over a page. x is in its dock (TL.drawerDock, on
+-- the outside of the window's right edge): open at x `gap`, closed at x -w
+-- (behind the book's edge, clipped away, hidden).
+TL.DRAWER = { w = 404, gap = 6, open = 6, closed = -404 }
+TL.DRAWER.x = TL.DRAWER.open
 TL.INK = { 0.18, 0.12, 0.08 }       -- #2f2014
 TL.RED = "8a2a1a"                   -- headings, links, the drop capital
 TL.MUTED = "6b5236"
@@ -66,8 +75,21 @@ function TL.Refont()
         if fs.taleKind then UI.BookFont(fs, fs.taleKind, fs.taleSize) end
     end
 end
+-- A test build (a letter in the version) says a broken reader at once, in
+-- red in the chat window (only there: nothing is sent), and the log keeps it
+-- in every build. Each message once a session.
+local loudSaid = {}
+function TL.Loud(msg)
+    msg = tostring(msg)
+    ns.Debug("error", "book reader: " .. msg)
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("reader error", msg) end
+    if loudSaid[msg] or not (ns.IsTestBuild and ns.IsTestBuild()) then return end
+    loudSaid[msg] = true
+    local cf = DEFAULT_CHAT_FRAME
+    if cf and cf.AddMessage then pcall(cf.AddMessage, cf, "|cffff2020Retold test build - book reader: " .. msg .. "|r") end
+end
 function TL.Text(parent, kind, size, justify)
-    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local fs = parent:CreateFontString(nil, "OVERLAY")
     Font(fs, kind, size)
     fs:SetTextColor(TL.INK[1], TL.INK[2], TL.INK[3])
     fs:SetJustifyH(justify or "LEFT")
@@ -161,132 +183,112 @@ function TL.Fire(name, ...)
 end
 
 -- ---------------------------------------------------------
--- The desk
+-- The frame on the book
 -- ---------------------------------------------------------
-local f = CreateFrame("Frame", "RetoldTale", UIParent)
-f:SetSize(TL.DESK_W, TL.H)
-f:SetPoint("CENTER")
-f:SetFrameStrata("FULLSCREEN_DIALOG")
-f:SetToplevel(true)
+-- (1.4: a child of the book's "tale" host, filling it. It keeps its global
+-- name; it has no scale, drag, clamp, strata or backdrop of its own any
+-- more: the book is the window, and Escape and the book's x take the step
+-- back: TL.EscapeStep)
+TL.host = SP.Host("tale")
+local f = CreateFrame("Frame", "RetoldTale", TL.host or UIParent)
+f:SetAllPoints(TL.host or UIParent)
 f:EnableMouse(true)
-f:SetMovable(true)
-f:SetClampedToScreen(true)
-if f.SetClampRectInsets then f:SetClampRectInsets(0, 0, 24, 0) end   -- (TL.HEAD: the tabs' head stays on screen)
-f:RegisterForDrag("LeftButton")
-f:SetScript("OnDragStart", f.StartMoving)
-f:SetScript("OnDragStop", f.StopMovingOrSizing)
 f:Hide()
-if UISpecialFrames then table.insert(UISpecialFrames, "RetoldTale") end
 ns.WatchFrame(f, "tale")
 TL.frame = f
--- 1.0.2: the tale has its own x, so the study's waits while it is open
-UI.AddInsideView(function() return f:IsShown() end)
 f:HookScript("OnShow", function() UI.SyncCloseButton() end)
 f:HookScript("OnHide", function() UI.SyncCloseButton() end)
 
--- what each layout shows: TL.Part("folio" | "note", frame or texture)
-local parts = { folio = {}, note = {} }
-function TL.Part(layout, obj) table.insert(parts[layout], obj) return obj end
+-- what each layout shows: TL.Part("folio" | "note" | "volume", frame or
+-- texture), or a list of layouts for a piece several of them share (1.4:
+-- the solo book's pages, UI_VolumeDesk.lua, lie on the same folio)
+local parts, partOf = {}, {}
+function TL.Part(layout, obj)
+    local set = partOf[obj]
+    if not set then
+        set = {}
+        partOf[obj] = set
+        parts[#parts + 1] = obj
+    end
+    for _, l in ipairs(type(layout) == "table" and layout or { layout }) do set[l] = true end
+    return obj
+end
 function TL.SetLayout(layout)
     TL.layout = layout
-    for name, list in pairs(parts) do
-        for _, o in ipairs(list) do
-            if name == layout then o:Show() else o:Hide() end
-        end
+    for _, o in ipairs(parts) do
+        if partOf[o][layout] then o:Show() else o:Hide() end
     end
     TL.Fire("layout", layout)
 end
+-- (1.4) what the Full book tab opens in a layout of its own: TL.layoutFull[layout] = fn
+TL.layoutFull = {}
 
-local shadow = f:CreateTexture(nil, "BACKGROUND", nil, -2)
-shadow:SetTexture("Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Room\\glow.png")
-shadow:SetVertexColor(0, 0, 0, 0.55)
-shadow:SetPoint("TOPLEFT", -40, 20)
-shadow:SetPoint("BOTTOMRIGHT", 50, -60)
--- the study behind the desk: the painting at its own shape and full height,
--- its right edge on the desk's right edge (the bookcase and the window's dark
--- hole lie under the folio, the fireplace in the drawer column), by day and
--- by night as the room is lit. It reaches TL.HEAD above the frame, so the
--- book's tabs stand on it.
-TL.HEAD = 24
-do
-    local s = (TL.H + TL.HEAD) / 1024
-    local u0 = 1 - (TL.DESK_W / s) / 2048
-    TL.BACK = { s = s, u0 = u0, coords = { u0, 1, 0, 1 } }
-    -- (where the painting's firebox, {1597..1802, 625..870}, lands on the
-    -- desk, in desk px from the frame's top left)
-    TL.FIREBOX = {
-        x0 = (1597 - u0 * 2048) * s, x1 = (1802 - u0 * 2048) * s,
-        y0 = 625 * s - TL.HEAD, y1 = 870 * s - TL.HEAD,
-    }
-    local R = UI.room
-    local base = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Room\\"
-    local pair = {}
-    for i, when in ipairs({ "day", "night" }) do
-        local t = f:CreateTexture(nil, "BACKGROUND", nil, -2 + i - 1)
-        t:SetPoint("TOPLEFT", f, "TOPLEFT", 0, TL.HEAD)
-        t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-        t:SetTexture(base .. "study8-" .. when .. ".png")
-        t:SetTexCoord(u0, 1, 0, 1)
-        TL.BACK[when] = t
-        t:SetVertexColor(0.78, 0.74, 0.72, 1)
-        pair[when] = t
-    end
-    pair.night:SetAlpha((R and R.night) or 0)
-    if R and R.OnMix then R.OnMix(function(night) pair.night:SetAlpha(night or 0) end) end
+-- The two pages' bodies, the containers everything of a page is made in
+-- (packages 2B to 2E move their pieces into them). TL.pageR is the one
+-- frame the drawer hides while it is open.
+local function PageBox(rect, h, name)
+    local b = CreateFrame("Frame", nil, f)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", rect.x, -rect.y)
+    b:SetSize(rect.w, h)
+    b.rect = { x = rect.x, y = rect.y, w = rect.w, h = h }
+    b.pageName = name
+    return b
 end
-local glow = f:CreateTexture(nil, "BACKGROUND", nil, 0)
-glow:SetTexture("Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Room\\glow.png")
-glow:SetVertexColor(1, 0.62, 0.30, 0.16)
-glow:SetPoint("TOPLEFT", TL.W - 120, 0)
-glow:SetPoint("BOTTOMRIGHT", 0, 0)
-local folio = TL.Part("folio", Tex(f, "tale-folio.png", "BACKGROUND", 1))
-folio:SetPoint("TOPLEFT", 0, 0)
-folio:SetSize(TL.W, TL.H)
+TL.pageL = PageBox(TL.LEFT, TL.H - TL.LEFT.y - TL.LEFT.bottom, "left")
+TL.pageR = PageBox(TL.RIGHT, TL.RIGHT.h, "right")
 
-local close = CreateFrame("Button", nil, f)
-close:SetSize(30, 30)
-close:SetPoint("TOPRIGHT", -16, -14)
-close:SetNormalTexture("Interface\\AddOns\\" .. ADDON_NAME .. "\\Media\\Book\\icon-close.png")
-close.tipAnchor = "ANCHOR_BOTTOMLEFT"
-close:SetScript("OnClick", function() f:Hide() end)
-close:SetScript("OnEnter", function(self) UI.Tooltip(self, "Close") end)
-close:SetScript("OnLeave", UI.HideTooltip)
+-- (Pass 1e: the drawer's clipping frame, TL.drawerClip, lies on the
+-- reader's own layer, UI_TaleReader.lua, so it shows in both modes)
 
 -- ---------------------------------------------------------
--- The tabs: Chronicle (this) and Full book (the whole book)
+-- Tab buttons (the head strip itself, "<- Adventures", Short Tale and
+-- Full Book, lives on the reader's layer since Pass 1e: UI_TaleReader.lua)
 -- ---------------------------------------------------------
--- A bookmark tab: four pictures (256x128, art bottom-aligned) fill the
--- button, so new art drops in under the same names. The book's own tabs
--- (Chronicle, Full book) wear a crimson ribbon when chosen; the drawer's
--- (Map, Companion) an ember edge. Both rest in muted sepia.
--- (tab-book-active.png is a stand-in made by Dev/tale/make_tabs.py
--- --crimson until the hand-painted crimson ribbon is cut.) The label sits
--- on its own frame above the picture, so nothing under it can hide it.
+-- A bookmark tab (the drawer's Map and Companion): four pictures (256x128,
+-- art bottom-aligned) fill the button, so new art drops in under the same
+-- names; an ember edge when chosen, muted sepia at rest. The label sits on
+-- its own frame above the picture, so nothing under it can hide it.
+-- (1.4) The book's own tabs (Chronicle, Full Book) are ink words on the
+-- head strip ("ink" kind): dark red and underlined when chosen, muted
+-- sepia at rest, level, no picture.
 TL.TAB_ART = {
     book = { on = "tab-book-active.png", off = "tab-inactive.png" },
     drawer = { on = "tab-active.png", off = "tab-inactive.png" },
 }
 -- (the art is 256x128 with its picture in the lower rows: the top 44 rows
--- are cropped away, so the button box is the picture. The active tab's
--- picture starts at the box top, the resting one 4 px lower; the last
--- `foot` px are the flared foot, tucked behind the page or roller it
--- stands on: bookTuck of them on the folio, drawerTuck on a roller)
+-- are cropped away, so the button box is the picture. The last `foot` px
+-- are the flared foot, tucked behind the roller it stands on: drawerTuck)
 TL.TAB = { w = 150, h = 38, foot = 9, bookTuck = 11, drawerTuck = 6 }
--- where the folio picture's top edge runs under the tabs (its flat stretch,
--- desk y 14..19.5 for x 650..944), in desk px
-TL.FOLIO_TOP = 18
-TL.TAB_X = 650
--- kind: "book" (default) or "drawer"
+-- the ink tabs: height (the strip's), side air, face size, gap between two
+TL.INK_TAB = { h = 26, pad = 12, size = 16, gap = 10 }
+-- kind: "ink" (the head strip), "book" or "drawer"
 function TL.TabButton(parent, label, tip, kind)
     local T = TL.TAB
+    local ink = kind == "ink"
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(T.w, T.h)
+    b.ink = ink
+    b:SetSize(ink and 120 or T.w, ink and TL.INK_TAB.h or T.h)
     b.art = TL.TAB_ART[kind or "book"] or TL.TAB_ART.book
     b.bg = Tex(b, b.art.off, "BACKGROUND")
     b.bg:SetAllPoints()
     b.bg:SetTexCoord(0, 1, 44 / 128, 1)
-    b.text = Text(b, "title", 15, "CENTER")
-    b.text:SetWidth(T.w - 30)
+    if ink then
+        b.bg:Hide()
+        b.under = b:CreateTexture(nil, "ARTWORK")
+        b.under:SetTexture(UI.SOLID_TEX)
+        b.under:SetVertexColor(0.47, 0.09, 0.09, 1)
+        b.under:SetHeight(2)
+        b.under:Hide()
+    end
+    b.fontSize = ink and TL.INK_TAB.size or 15
+    b.text = Text(b, "title", b.fontSize, "CENTER")
+    -- (19 Dec: a text with a width and no height is not painted by the game:
+    -- the ink tab's words fill the button's own rect, the others have both)
+    if not ink then
+        b.text:SetWidth(T.w - 30)
+        b.text:SetHeight(b.fontSize + 8)
+    end
+    b.text:SetJustifyV("MIDDLE")
     b.text:SetWordWrap(false)
     b.label = label
     b.tip = tip
@@ -295,19 +297,36 @@ function TL.TabButton(parent, label, tip, kind)
     function b.SetTuck(px)
         b.tuck = px
         b.text:ClearAllPoints()
-        b.text:SetPoint("CENTER", b, "TOP", 0, -math.floor((5 + T.h - px) / 2 + 0.5))
+        if b.ink then
+            b.text:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 1)
+            b.text:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 1)
+        else
+            b.text:SetPoint("CENTER", b, "TOP", 0, -math.floor((5 + T.h - px) / 2 + 0.5))
+        end
     end
-    b.SetTuck(kind == "drawer" and T.drawerTuck or T.bookTuck)
+    b.SetTuck(kind == "drawer" and T.drawerTuck or (ink and 0 or T.bookTuck))
     function b.SetActive(on)
         b.on = on and true or false
-        b.bg:SetTexture(ART .. (on and b.art.on or b.art.off))
-        b.bg:SetTexCoord(0, 1, 44 / 128, 1)
-        b.text:SetText("|cff" .. (on and TL.RED or TL.MUTED) .. b.label .. "|r")
+        if not b.ink then
+            b.bg:SetTexture(ART .. (on and b.art.on or b.art.off))
+            b.bg:SetTexCoord(0, 1, 44 / 128, 1)
+        end
+        b.text:SetText("|cff" .. (on and (b.ink and TL.INK_ON or TL.RED) or (b.ink and TL.INK_OFF or TL.MUTED)) .. b.label .. "|r")
+        if b.ink then
+            -- (as wide as its words, and the chosen one underlined)
+            local w = math.floor(TL.Unbounded(b.text) + 0.5)
+            if w <= 0 then w = 8 * #tostring(b.label) end
+            b:SetWidth(w + 2 * TL.INK_TAB.pad)
+            b.under:ClearAllPoints()
+            b.under:SetPoint("TOPLEFT", b.text, "BOTTOMLEFT", 0, -1)
+            b.under:SetPoint("TOPRIGHT", b.text, "BOTTOMRIGHT", 0, -1)
+            b.under:SetShown(b.on)
+        end
     end
     -- the book's face may have been refused when this was made: asked again
     -- on every open
     function b.Refresh()
-        Font(b.text, "title", 15)
+        Font(b.text, "title", b.fontSize)
         b.text:SetText("")
         b.SetActive(b.on)
     end
@@ -317,57 +336,135 @@ function TL.TabButton(parent, label, tip, kind)
     return b
 end
 local Tab = TL.TabButton
-TL.tabChron = Tab(f, "Chronicle", "The tale in two pages.")
-TL.tabFull = Tab(f, "Full book", "The whole book, every chapter.")
--- (1.1.0: the tabs stand on the desk's head; a strip of the folio's own top
--- edge is drawn over their feet, so they look tucked behind the page)
-TL.tabStrip = TL.Part("folio", CreateFrame("Frame", nil, f))
-TL.tabStrip:EnableMouse(false)
-TL.tabStrip.tex = TL.tabStrip:CreateTexture(nil, "ARTWORK")
-TL.tabStrip.tex:SetAllPoints()
-TL.tabStrip.tex:SetTexture(ART .. "tale-folio.png")
--- the tabs' feet end this far below the folio's top edge (desk y)
-TL.TAB_BOTTOM = TL.FOLIO_TOP + 8
-do
-    local x0, x1 = TL.TAB_X, TL.TAB_X + 2 * TL.TAB.w - 6
-    local y0, y1 = TL.FOLIO_TOP - 4, TL.TAB_BOTTOM + 2
-    TL.tabStrip:SetSize(x1 - x0, y1 - y0)
-    TL.tabStrip:SetPoint("TOPLEFT", f, "TOPLEFT", x0, -y0)
-    TL.tabStrip.tex:SetTexCoord(x0 / TL.W, x1 / TL.W, y0 / TL.H, y1 / TL.H)
-end
-function TL.LayTabs()
-    TL.tabChron:ClearAllPoints()
-    TL.tabFull:ClearAllPoints()
-    local tuck = TL.layout ~= "note"
-    if not tuck then
-        TL.tabChron:SetPoint("TOPLEFT", f, "TOPLEFT", (TL.NoteX or 300) + TL.NOTE.w - 290, -2)
-        TL.tabChron.SetTuck(0)
-        TL.tabFull.SetTuck(0)
-    else
-        TL.tabChron:SetPoint("BOTTOMLEFT", f, "TOPLEFT", TL.TAB_X, -TL.TAB_BOTTOM)
-        TL.tabChron.SetTuck(TL.TAB.bookTuck)
-        TL.tabFull.SetTuck(TL.TAB.bookTuck)
-    end
-    TL.tabFull:SetPoint("LEFT", TL.tabChron, "RIGHT", -6, 0)
-    TL.tabChron.SetActive(true)
-    TL.tabFull.SetActive(false)
-    TL.tabChron.Refresh()
-    TL.tabFull.Refresh()
-    -- (a field note of several outings has a link for each; no tab for them all)
-    TL.tabChron:Show()
-    TL.tabFull:SetShown(not TL.multiNote)
-    local lvl = f:GetFrameLevel() + 12
-    TL.tabChron:SetFrameLevel(lvl)
-    TL.tabFull:SetFrameLevel(lvl)
-    TL.tabStrip:SetFrameLevel(lvl + 1)
-end
-TL.tabFull:SetScript("OnClick", function() TL.OpenFull(TL.id) end)
-TL.tabChron:SetScript("OnClick", function() end)
 
--- the whole book, at its pages
-function TL.OpenFull(id)
-    f:Hide()
-    if id and UI.OpenStoryBook then UI.OpenStoryBook(id, true) end
+-- (Pass 1e: the head strip itself, its words and the two modes are made
+-- in UI_TaleReader.lua, on the reader's own layer)
+
+-- ---------------------------------------------------------
+-- Where the tale came from, and the step back
+-- ---------------------------------------------------------
+-- TL.from: the book's host that was open before the tale (nil: the room);
+-- TL.fromSection: the view that was shown then. Closing the tale returns
+-- there; the Full Book and back keeps them.
+function TL.StepBack()
+    local from, sec = TL.from, TL.fromSection
+    TL.from, TL.fromSection = nil, nil
+    local key = SP.OpenKey and SP.OpenKey()
+    if key == "tale" or key == "fullbook" then
+        if from and SP.hosts[from] and from ~= "fullbook" then SP.Open(from) else SP.Close() end
+    end
+    if sec and ns.state.section ~= sec and UI.sections and UI.sections[sec] then UI.ShowSection(sec) end
+    ns.Debug("ui", "tale closed: back to " .. tostring(from or "the room") .. ", view " .. tostring(sec))
+end
+
+-- Closes the tale and takes the step back
+function TL.Close()
+    if TL.fullOpen then TL.LeaveFull() end
+    if f:IsShown() then f:Hide() else TL.StepBack() end
+end
+
+-- Puts the tale away without the step back (a rail tab goes somewhere else)
+function TL.Leave()
+    if TL.fullOpen then TL.LeaveFull() end
+    TL.quiet = true
+    if f:IsShown() then f:Hide() end
+    TL.quiet = nil
+    TL.from, TL.fromSection = nil, nil
+end
+
+-- (1.4 Build 4) One way back set by the place that opens a book, the
+-- Companions place: TL.ReturnTo(word, fn) just before the open. It holds
+-- only for the book opened from that same place (the open asks), is used once by
+-- the word link or the last Escape step, and is forgotten when another
+-- book is opened from anywhere else. TL.ReturnTo() answers the one that
+-- holds ({ word, fn }) or nil; TL.ReturnTo(true) leaves the tale and takes
+-- it (true when there was one).
+function TL.ReturnTo(word, fn)
+    if type(word) == "string" then
+        TL.returnTo = type(fn) == "function" and { word = word, fn = fn, from = SP.OpenKey and SP.OpenKey() } or nil
+        return TL.returnTo ~= nil
+    end
+    local r = TL.returnTo
+    if not r or word ~= true then return r end
+    TL.returnTo = nil
+    TL.Leave()
+    local ok, err = pcall(r.fn)
+    if not ok then TL.Loud("the way back failed: " .. tostring(err)) end
+    return true
+end
+
+-- "<- Adventures"
+function TL.ToAdventures()
+    if TL.ReturnTo(true) then return end
+    TL.Leave()
+    local key = SP.OpenKey and SP.OpenKey()
+    if key == "tale" or key == "fullbook" then SP.Close() end
+    if UI.sections and UI.sections.ADVENTURES then UI.ShowSection("ADVENTURES") end
+end
+
+-- One step back, as Escape and the book's x take it: an open slip, then
+-- what the drawer added (TL.OnEscapeFirst, package 2D), then the Full
+-- Book back to the Chronicle, then the tale itself. True when it took it.
+TL.escapeFirst = {}
+function TL.OnEscapeFirst(fn) table.insert(TL.escapeFirst, 1, fn) end
+function TL.EscapeStep()
+    if TL.fullOpen then
+        if TL.drawerOpen then TL.CloseDrawer() return true end
+        return TL.BackFromFull()
+    end
+    if not f:IsShown() then return false end
+    if TL.pop and TL.pop:IsShown() then TL.LeavePerson() return true end
+    for _, fn in ipairs(TL.escapeFirst) do
+        local ok, done = pcall(fn)
+        if ok and done then return true end
+    end
+    TL.Close()
+    return true
+end
+SP.OnBack(TL.EscapeStep)
+-- (Escape: asked before every step added at load, so a chapter book left
+-- open in the room behind the tale is not put away first; made once, on
+-- the first open)
+function TL.HookEscape()
+    if TL.escHooked then return end
+    TL.escHooked = true
+    UI.OnEscape(TL.EscapeStep)
+end
+
+-- Shows the tale on the book: remembers where it was opened from (unless
+-- it is open already, or comes back from the Full Book) and opens the
+-- book on the tale's host
+function TL.Present()
+    TL.HookEscape()
+    -- (the window opens the plain way first, as any other way in does,
+    -- unless it is waiting for the welcome: then only the book shows)
+    if UI.frame and not UI.frame:IsShown() and Retold_Open and not (ns.Dormant and ns.Dormant()) then
+        pcall(Retold_Open, "", "BOOK")
+    end
+    if not f:IsShown() and SP.OpenKey() ~= "tale" and SP.OpenKey() ~= "fullbook" then
+        TL.from, TL.fromSection = SP.OpenKey(), ns.state.section
+    end
+    -- (the way back is only for a book opened from the place that asked for it)
+    if TL.returnTo and SP.OpenKey() ~= TL.returnTo.from and SP.OpenKey() ~= "tale" and SP.OpenKey() ~= "fullbook" then TL.returnTo = nil end
+    TL.PlaceHead("tale")
+    SP.Open("tale")
+    f:Show()
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.5, function() if f:IsVisible() then TL.LogHost("open") end end)
+    else
+        TL.LogHost("open")
+    end
+end
+
+-- the host put away (a rail tab, the book closed): the tale goes with it
+if TL.host then
+    TL.host:HookScript("OnHide", function()
+        if not f:IsShown() then return end
+        TL.quiet, TL.hidRan = true, false
+        f:Hide()
+        if not TL.hidRan and TL.Cleanup then TL.Cleanup(true) end
+        TL.quiet = nil
+    end)
 end
 
 -- ---------------------------------------------------------
@@ -388,7 +485,7 @@ function TL.PersonWindow(key)
         head = glance.kind == "companion" and "From your Companions book" or "Met on the road",
         lines = glance.lines } or nil
     UI.OpenFigure(st, p, st.char ~= nil and p.name == st.char, false, {
-        about = about, compact = true, beside = TL.frame,
+        about = about, compact = true, beside = TL.pageL,
         companion = glance and glance.kind == "companion" and glance.key or nil,
         onPage = function() TL.frame:Hide() end,
         onHide = function() TL.personShown, TL.personAway = nil, nil end })
@@ -559,14 +656,17 @@ end
 -- The field note: a thin outing is one parchment sheet on the desk with
 -- its map rolled beside it; the small outings of one day share one sheet
 -- ---------------------------------------------------------
-TL.NOTE = { w = 640, h = 730, top = 50, inL = 62, inT = 114, inR = 64, inB = 96 }
+-- (1.4: the sheet lies on the left page, as wide as the page and at the
+-- paper's own shape, 640 x 730 drawn 512 x 584; its margins with it)
+TL.NOTE = { w = 512, h = 584, top = 0, inL = 50, inT = 91, inR = 51, inB = 77 }
 TL.NOTE_TOP_AIR, TL.NOTE_FOOT_AIR = 16, 60
-TL.NoteX = math.floor((TL.DESK_W - TL.NOTE.w) / 2) - 60
+TL.NoteX = TL.LEFT.x                -- the sheet's left edge on the book
 local NT = TL.NOTE
-local sheet = CreateFrame("Frame", nil, f)
+local sheet = CreateFrame("Frame", nil, TL.pageL)
 TL.Part("note", sheet)
+TL.noteSheet = sheet
 sheet:SetSize(NT.w, NT.h)
-sheet:SetPoint("TOPLEFT", TL.NoteX, -NT.top)
+sheet:SetPoint("TOPLEFT", TL.pageL, "TOPLEFT", 0, -NT.top)
 Tex(sheet, "scroll-paper.png", "BACKGROUND"):SetAllPoints()
 local nScroll = CreateFrame("ScrollFrame", nil, sheet)
 nScroll:SetPoint("TOPLEFT", NT.inL, -NT.inT)
@@ -604,7 +704,12 @@ local function NoteTex(i, file)
 end
 local function NoteButton(i, label, onClick)
     local b = noteBtn[i]
-    if not b then b = TL.WordLink(nBody, 160, 18, label, nil) noteBtn[i] = b end
+    if not b then
+        b = TL.WordLink(nBody, 160, 18, label, nil)
+        noteBtn[i] = b
+        -- (a button on a scrolled page: where its clicks land, for the self-check)
+        TL.WatchClick(b, "note link " .. i)
+    end
     b.SetLabel(label)
     b:SetScript("OnClick", onClick)
     b:ClearAllPoints()
@@ -620,6 +725,7 @@ local function NoteOuting(state, tale, id, withLink, single)
         state.n = state.n + 1
         local fs = NoteLine(state.n, kind, size, justify)
         fs:SetPoint("TOPLEFT", nBody, "TOPLEFT", 6, -y)
+        text = ns.narratorTale.InkSafe(text)
         fs:SetText(color and ("|cff" .. color .. text .. "|r") or text)
         y = y + N(fs:GetStringHeight(), size) + (gap or 4)
         return fs
@@ -762,19 +868,6 @@ end
 -- ---------------------------------------------------------
 -- Opening
 -- ---------------------------------------------------------
--- (the desk is never wider than TL.CLAMP of the screen, nor taller than
--- 92%: it shrinks to fit on a small screen or a large interface scale)
-function TL.Fit()
-    local sh = N(UIParent and UIParent:GetHeight(), 900)
-    local sw = N(UIParent and UIParent:GetWidth(), 1600)
-    local scale = math.min(1, (sh * 0.92) / (TL.H + TL.HEAD), (sw * TL.CLAMP) / TL.DESK_W)
-    f:SetScale(math.max(0.4, scale))
-    -- (always the middle of the screen: a drag or an old anchor never leaves
-    -- half of Page 1 off the edge)
-    f:ClearAllPoints()
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-end
-
 -- The proof for the next logout: each tab's label, how wide its words are and
 -- which face they wear (a width of 0 or another face means the words did not
 -- draw as meant). Read as "tale tab words" in the self-check.
@@ -783,7 +876,9 @@ function TL.SeeWord(fs, label)
     local okW, w = pcall(fs.GetStringWidth, fs)
     local okF, file = pcall(fs.GetFont, fs)
     local face = okF and tostring(file or "?"):match("([^\\/]+)$") or "?"
-    ns.SelfCheckSeen("tale tab words", tostring(label) .. " " .. tostring(okW and math.floor(N(w) + 0.5) or "?") .. " " .. face)
+    local okH, h = pcall(fs.GetHeight, fs)
+    ns.SelfCheckSeen("tale tab words", tostring(label) .. " " .. tostring(okW and math.floor(N(w) + 0.5) or "?") .. " " .. face
+        .. " h " .. tostring(okH and math.floor(N(h) + 0.5) or "?"))
 end
 function TL.SeeWords()
     for _, b in ipairs({ TL.tabChron, TL.tabFull }) do TL.SeeWord(b.text, b.label) end
@@ -807,12 +902,11 @@ function UI.OpenTale(storyId)
     TL.spoilNames = {}
     for _, it in ipairs(tale.spoils or {}) do if it.name then TL.spoilNames[it.name] = true end end
     TL.at = nil
-    TL.Fit()
     TL.Refont()
-    f:Show()
-    f:Raise()
+    TL.Present()
     local note = tale.isFieldNote and true or false
     TL.SetLayout(note and "note" or "folio")
+    TL.PlaceHead("tale") -- (shown again now the layout is the tale's: My Journey's rule put it away while "volume" stood)
     if note then
         TL.LayNote(tale, st)
         TL.LayRolled(tale, st)
@@ -824,25 +918,42 @@ function UI.OpenTale(storyId)
     end
     TL.LayTabs()
     TL.SeeWords()
-    TL.Fire("opened", tale, st)
     ns.MarkTaleRead(st.id)
+    if UI.rail and UI.rail.Refresh then UI.rail.Refresh() end
+    TL.Fire("opened", tale, st)
     if ns.SelfCheckSeen then ns.SelfCheckSeen("tale shown", tale.from) end
     ns.Debug("ui", string.format("tale %s: %d scenes from the %s, %s, map %s", tostring(st.id), #tale.scenes, tale.from,
         note and "a field note" or "two pages", TL.way and (#TL.way.tabs .. " sheets") or "none"))
     return true
 end
 
-f:HookScript("OnHide", function()
+-- What a closing tale lets go of. full: the pieces hear "closed" (not when
+-- only the window went out of sight with the tale still open on the book)
+function TL.Cleanup(full)
     if TL.personShown and UI.HideFigure then UI.HideFigure() end
     TL.pop:Hide()
     UI.HideItemTip()
-    TL.playing = false
     if GameTooltip then GameTooltip:Hide() end
+    if not full then return end
+    TL.playing = false
     -- 1.1.0: the companion card's figure lets go of its model, so a
     -- kept likeness it held is free for the book's party scene
     local F = UI.figures
     if TL.cardView and TL.cardView.fig and F and F.ClearSlotModel then pcall(F.ClearSlotModel, TL.cardView.fig) end
     TL.Fire("closed")
+end
+f:HookScript("OnHide", function()
+    -- (the window closed with the tale open on its book: the tale stays open)
+    if f:IsShown() then TL.Cleanup(false) return end
+    TL.hidRan = true
+    TL.Cleanup(true)
+    if TL.quiet or TL.toFull or TL.stepping then return end
+    -- put away by itself (its x, Escape, a link that leads elsewhere): the
+    -- step back to where it was opened from
+    TL.stepping = true
+    local ok, err = pcall(TL.StepBack)
+    TL.stepping = nil
+    if not ok then ns.Debug("ui", "tale step back: " .. tostring(err)) end
 end)
 -- an icon the game had to look up: the open pages draw their spoils again
 ns.Listen("itemLoaded", function()

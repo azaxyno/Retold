@@ -3,11 +3,10 @@
 -- through NarratorWords.lua):
 --  * Road.Strangers: the people met on the way who were not in the party,
 --    told only when it mattered: someone who shares your family name and
---    stopped with you, a real conversation (whispers both ways, many of
---    them), or a stranger who would not stop (emote after emote). A thank
---    you for a buff, a wave, one kiss blown: never. Whispers count only as
---    sent or received (NarratorRead.lua drops their words): what was said
---    in one is never quoted or retold. A book names them by first name.
+--    stopped with you (emotes both ways), or a stranger who would not stop
+--    (emote after emote). A thank you for a buff, a wave, one kiss blown:
+--    never. From 1.4 whispers are never saved, so they are never counted
+--    or told. A book names them by first name.
 --    Options > Recording > Strangers in my books turns it off.
 --  * Road.Fights: the fights worth a line in an open-world run alone: foes
 --    that kept turning to run, a fight broken off (unless a quest goal
@@ -33,7 +32,6 @@ end
 local MANNERS = { thank = true, thanks = true, wave = true, waves = true, bow = true, bows = true, greet = true, greets = true,
     cheer = true, cheers = true, hello = true, nod = true, nods = true, salute = true, salutes = true, smile = true, smiles = true }
 
-local MIN_TALK = 6     -- whispers both ways, in all, for "a real conversation"
 local MIN_FUSS = 4     -- emotes (not manners) from one stranger
 
 function Road.Strangers(read)
@@ -46,17 +44,14 @@ function Road.Strangers(read)
         if not name or P.Is(name) or name == you then return nil end
         local s = by[name]
         if not s then
-            s = { name = name, t = t, wIn = 0, wOut = 0, eIn = 0, eOut = 0, fuss = 0 }
+            s = { name = name, t = t, eIn = 0, eOut = 0, fuss = 0 }
             by[name] = s
             order[#order + 1] = s
         end
         return s
     end
     for _, e in ipairs(events) do
-        if e.kind == "whisper" then
-            local s = Get(PlayerName(e.who), e.t)
-            if s then if e.out then s.wOut = s.wOut + 1 else s.wIn = s.wIn + 1 end end
-        elseif e.kind == "emote" then
+        if e.kind == "emote" then
             local verb = tostring(e.text or ""):lower():match("^%s*([%a']+)")
             if e.own or P.Full(e.who) == you then
                 -- "You thank Zeh Vemundr."
@@ -73,12 +68,10 @@ function Road.Strangers(read)
     end
     local out = {}
     for _, s in ipairs(order) do
-        local talked = s.wIn > 0 and s.wOut > 0 and (s.wIn + s.wOut) >= MIN_TALK
-        local met = (s.wIn > 0 and s.wOut > 0) or (s.eIn > 0 and s.eOut > 0)
+        local met = s.eIn > 0 and s.eOut > 0
         local kin = family and Last(s.name) == family and First(s.name) ~= First(you)
         local how
-        if kin and met then how = talked and "kinTalk" or "kin"
-        elseif talked then how = "talk"
+        if kin and met then how = "kin"
         elseif s.fuss >= MIN_FUSS then how = "fuss" end
         if how then out[#out + 1] = { t = s.t, how = how, first = First(s.name), family = family } end
     end

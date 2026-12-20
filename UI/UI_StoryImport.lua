@@ -21,6 +21,73 @@ local UI = ns.UI
 -- Link automatically (change)" over the same paste box.
 -- =========================================================
 
+-- (Build 5) THE PARCHMENT BUTTON of the sweep: cream paper, a 1-pixel
+-- sepia edge, dark ink, a little darker under the pointer. No red ink,
+-- no brass plate. Laid over a UI.CreateSleekButton (it becomes a framed,
+-- bare button, so the skin draws no plate and no link line) or any button
+-- with a .label. Made here because this is the first of the sweep's files
+-- the game loads; Options, the tours and What's new call it too.
+--   UI.PaperButtonLook(b) -> b        UI.paperButtons: how many are dressed
+UI.PAPER_BUTTON = { fill = { 0.95, 0.90, 0.80, 0.96 }, over = { 0.86, 0.78, 0.64, 0.98 },
+    edge = { 0.62, 0.52, 0.38, 1 }, ink = { 0.12, 0.08, 0.05 } }
+UI.paperButtons = 0
+function UI.PaperButtonLook(b)
+    if not b then return b end
+    local PB = UI.PAPER_BUTTON
+    if not b.paperLook then
+        local p = { edge = {} }
+        p.fill = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+        p.fill:SetAllPoints()
+        p.fill:SetTexture(UI.SOLID_TEX)
+        for k = 1, 4 do
+            local t = b:CreateTexture(nil, "BORDER", nil, 3)
+            t:SetTexture(UI.SOLID_TEX)
+            t:SetVertexColor(PB.edge[1], PB.edge[2], PB.edge[3], PB.edge[4])
+            p.edge[k] = t
+        end
+        p.edge[1]:SetPoint("TOPLEFT") p.edge[1]:SetPoint("TOPRIGHT") p.edge[1]:SetHeight(1)
+        p.edge[2]:SetPoint("BOTTOMLEFT") p.edge[2]:SetPoint("BOTTOMRIGHT") p.edge[2]:SetHeight(1)
+        p.edge[3]:SetPoint("TOPLEFT") p.edge[3]:SetPoint("BOTTOMLEFT") p.edge[3]:SetWidth(1)
+        p.edge[4]:SetPoint("TOPRIGHT") p.edge[4]:SetPoint("BOTTOMRIGHT") p.edge[4]:SetWidth(1)
+        function p.Paint(over)
+            local c = over and PB.over or PB.fill
+            p.fill:SetVertexColor(c[1], c[2], c[3], c[4])
+        end
+        p.Paint(false)
+        b.paperLook = p
+        if b.HookScript then
+            b:HookScript("OnEnter", function(self) if not self.isDisabled then self.paperLook.Paint(true) end end)
+            b:HookScript("OnLeave", function(self) self.paperLook.Paint(false) end)
+        end
+        UI.paperButtons = UI.paperButtons + 1
+        -- (proof for the logout: what the game really drew, on the first show)
+        if b.HookScript then
+            b:HookScript("OnShow", function(self)
+                if self.paperSeen or not ns.SelfCheckNote then return end
+                self.paperSeen = true
+                local r, g, bl = self.label and self.label:GetTextColor()
+                ns.SelfCheckNote("parchment buttons", string.format("%d dressed; %q shown %dx%d, fill %s, ink %.2f %.2f %.2f",
+                    UI.paperButtons, tostring(self.GetText and self:GetText() or "?"), math.floor((self:GetWidth() or 0) + 0.5),
+                    math.floor((self:GetHeight() or 0) + 0.5), tostring(self.paperLook.fill:IsShown()), r or -1, g or -1, bl or -1))
+            end)
+        end
+    end
+    -- (a sleek button: no plate, no link line, plain dark ink, every state)
+    if b.ApplyNormalLook then
+        b.framed = true
+        if b.accentStyle ~= "line" then b.accentStyle = "plain" end
+        if b.optFrame then
+            for _, t in pairs(b.optFrame) do if type(t) == "table" and t.Hide then t:Hide() end end
+        end
+        b.ApplyNormalLook()
+    end
+    if b.label and b.label.SetTextColor then
+        b.label:SetTextColor(PB.ink[1], PB.ink[2], PB.ink[3])
+        if b.label.SetShadowColor then b.label:SetShadowColor(0, 0, 0, 0) end
+    end
+    return b
+end
+
 local function Later(sec, fn)
     if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
 end
@@ -104,20 +171,36 @@ function UI.StoryPaste(parent, width, boxH)
     eb:SetHeight(boxH - 12)
     eb:SetAutoFocus(false)
     scroll:SetScrollChild(eb)
+    -- (Build 5) the warm ribbon bar in place of the game's grey one (the
+    -- helper loads after this file: a box made at load gets it when shown)
+    local function Warm()
+        if p.warmBar or not UI.WarmScroll then return p.warmBar end
+        p.warmBar = UI.WarmScroll(scroll, { gap = 4, step = 30 })
+        return p.warmBar
+    end
+    p.Warm = Warm
+    if not Warm() then scroll:HookScript("OnShow", Warm) end
+    scroll:HookScript("OnShow", function()
+        if ns.SelfCheckNote then
+            local bar = scroll.ScrollBar
+            ns.SelfCheckNote("import warm scroll", string.format("ribbon %s, game bar shown %s", p.warmBar and "yes" or "NO",
+                tostring(bar and bar.IsShown and bar:IsShown() or false)))
+        end
+    end)
     p.box = eb
     -- (a click anywhere on the box puts the cursor in it)
     boxBg:EnableMouse(true)
     boxBg:SetScript("OnMouseDown", function() eb:SetFocus() end)
     -- the empty box says what to do
-    p.hint = UI.Label(boxBg, "|cff8f7a60Click here and press Ctrl+V.|r", "GameFontHighlightSmall")
+    p.hint = UI.Label(boxBg, "|cff8f7a60Click here and press Ctrl+V.|r")
     p.hint:SetPoint("TOPLEFT", 10, -8)
 
     -- the check: one line on the story, one for its first words or what is wrong
-    p.head = UI.Label(f, "", "GameFontHighlightSmall")
+    p.head = UI.Label(f, "")
     p.head:SetPoint("TOPLEFT", boxBg, "BOTTOMLEFT", 2, -6)
     p.head:SetPoint("RIGHT", f, "RIGHT", -2, 0)
     p.head:SetWordWrap(false)
-    p.line = UI.Label(f, "", "GameFontHighlightSmall")
+    p.line = UI.Label(f, "")
     p.line:SetPoint("TOPLEFT", p.head, "BOTTOMLEFT", 0, -4)
     p.line:SetPoint("RIGHT", f, "RIGHT", -2, 0)
     p.line:SetWordWrap(true)
@@ -319,13 +402,17 @@ end
 -- The links under a paste box: what a click does follows the check
 -- (Put it in the book / Put it on the Gifts shelf / Keep it, marked and
 -- Don't import). Returns the two links; page.p is the paste box.
-function UI.StoryPasteLinks(parent, p)
+-- (1.4, package 3E) words.put: the plain story's link in other words (the
+-- Options place says "Make it the book"); a gift and a marked keep stay as
+-- they are.
+function UI.StoryPasteLinks(parent, p, words)
     local A = UI.adventures
-    local put = UI.CreateSleekButton(parent, 120, 18, "Put it in the book", "danger")
+    local PUT = (type(words) == "table" and words.put) or "Put it in the book"
+    local put = UI.PaperButtonLook(UI.CreateSleekButton(parent, 120, 18, PUT, "plain"))
     local no = A.Link(parent, "Don't import", nil)
     put:SetScript("OnClick", function() p.Commit(p.last and p.last.free) end)
     no:SetScript("OnClick", function()
-        p.Clear("|cff4b3424Nothing changed. Ask your AI to keep to the log, then paste its story again.|r")
+        p.Clear("|cff4b3424Nothing changed. Ask your own storyteller to keep to the log, then paste its story again.|r")
     end)
     local function Label(b, text)
         b:SetText(text)
@@ -338,13 +425,13 @@ function UI.StoryPasteLinks(parent, p)
         elseif r.free then
             Label(put, "Keep it, marked")
         else
-            Label(put, "Put it in the book")
+            Label(put, PUT)
         end
         if r.state == "empty" or r.blocked then put:Disable() else put:Enable() end
         no:SetShown(r.free and true or false)
         if base then base(r) end
     end
-    put.tipTitle = "|cffffd100Put it in the book|r"
+    put.tipTitle = "|cffffd100" .. PUT .. "|r"
     put.tipText = "The story you pasted becomes the book. The book as it is now is kept until you click this."
     return put, no
 end
@@ -380,17 +467,17 @@ do
     closeX:SetPoint("TOPRIGHT", -(B + 6), -(B + 6))
     closeX:SetScript("OnClick", function() f:Hide() end)
 
-    imp.title = UI.Label(f, "", "GameFontHighlightSmall")
+    imp.title = UI.Label(f, "")
     imp.title:SetPoint("TOPLEFT", L, -TOP)
     imp.title:SetWidth(W)
     imp.title:SetJustifyH("CENTER")
     imp.title:SetWordWrap(true)
-    imp.title:SetText("|cff7a624aPaste a story from your AI, or a friend's share code.|r")
+    imp.title:SetText("|cff7a624aPaste a story from your own storyteller, or a friend's share code.|r")
 
     -- For: Link automatically (change)
-    imp.forLabel = UI.Label(f, UI.HeadText("For:"), "GameFontNormal")
+    imp.forLabel = UI.Label(f, UI.HeadText("For:"), "label")
     imp.forLabel:SetPoint("TOPLEFT", L, -(TOP + 30))
-    imp.runLabel = UI.Label(f, "", "GameFontHighlightSmall")
+    imp.runLabel = UI.Label(f, "")
     imp.runLabel:SetPoint("LEFT", imp.forLabel, "RIGHT", 6, 0)
     imp.runLabel:SetWordWrap(false)
     imp.change = UI.adventures.Link(f, "change", function(self) imp.OpenRunMenu(self) end)
@@ -405,19 +492,25 @@ do
     imp.put, imp.no = UI.StoryPasteLinks(f, p)
     imp.put:SetPoint("BOTTOMLEFT", L, B + 16)
     imp.no:SetPoint("LEFT", imp.put, "RIGHT", 16, 0)
-    local quiet = UI.Label(f, "|cff8f7a60Escape closes, nothing changes|r", "GameFontHighlightSmall")
+    local quiet = UI.Label(f, "|cff8f7a60Escape closes, nothing changes|r")
     quiet:SetPoint("BOTTOMRIGHT", -(B + 22), B + 18)
 
     p.onDone = function(id, linked, how)
         f:Hide()
-        UI.OpenStoryBook(id)
-        if how == "gift" then
-            UI.SetStatus("The book is on your Gifts shelf.", "good")
-        elseif linked then
-            UI.SetStatus("Story saved to the Story Book, linked to " .. Plain(linked.title or "its recording") .. ".", "good")
-        else
-            UI.SetStatus("Story saved to the Story Book (no linked recording).", "good")
-        end
+        imp.Done(id, linked, how)
+    end
+end
+
+-- A story put in: its book opens and the status line says where it went
+-- (the Import page and the place on the open book, UI_ImportPlace.lua)
+function imp.Done(id, linked, how)
+    UI.OpenStoryBook(id)
+    if how == "gift" then
+        UI.SetStatus("The book is on your Gifts shelf.", "good")
+    elseif linked then
+        UI.SetStatus("Story saved to the Story Book, linked to " .. Plain(linked.title or "its recording") .. ".", "good")
+    else
+        UI.SetStatus("Story saved to the Story Book (no linked recording).", "good")
     end
 end
 
@@ -470,9 +563,6 @@ local function OpenStoryImportModal(adv, st)
 end
 UI.OpenStoryImportModal = OpenStoryImportModal
 
--- 0.8.0, part 7: the rolled scroll by the globe opens it
-UI.room.AddSpot("scroll", { label = "Import a story", tip = "Paste a story from your AI, or a friend's share code",
-    onClick = function() OpenStoryImportModal(nil) end })
 
 -- =========================================================
 -- 0.8.2: a book a friend sent is on your shelf: a note says so, with
@@ -484,6 +574,8 @@ ns.Listen("shareReceived", function(id)
     ns.Tell({ kind = "storyArrived", secs = 12,
         say = "|cffeceff1" .. ns.StripColors(tostring(st.title or "A story")) .. "|r is on your Gifts shelf.",
         buttons = {
-            { label = "Open it", fn = function() UI.OpenStoryBook(id) end },
+            -- (Round B1, audit A20) the Short Tale first, the Full Book when
+            -- the gift has no tale: the one door every "open this book" asks
+            { label = "Open it", fn = function() ns.Notify("openBook", id) end },
         } })
 end)

@@ -146,7 +146,10 @@ local function PartyAdded(st, book)
 end
 
 -- Whether a recording stands behind the story: true, false, or nil when
--- it can't be told (a book shared by an older version)
+-- it can't be told (a book shared by an older version). 1.4: a season's
+-- book and a volume's book stand on recorded facts too, even once their
+-- owner put in a telling of their own (it clears `quick`): they were
+-- stamped "Not recorded" before.
 function ns.StoryRecorded(st)
     if type(st) ~= "table" then return nil end
     if type(st.shared) == "table" then
@@ -154,7 +157,7 @@ function ns.StoryRecorded(st)
         if type(from) == "table" and from.rec ~= nil then return from.rec and true or false end
         return nil
     end
-    return (st.runId ~= nil or st.quick) and true or false
+    return (st.runId ~= nil or st.quick or st.seasonId ~= nil or st.volumeId ~= nil) and true or false
 end
 
 -- What the book says about itself:
@@ -229,10 +232,12 @@ ns.FULL_DETAIL_SINCE = "1.1.0"
 
 -- true and the version (nil when none was saved) for an older recording;
 -- false for a current one, a book written without a recording, the live
--- run and the guide's example book
+-- run, a volume's book and the guide's example book
 function ns.OlderRecording(rec)
     if type(rec) ~= "table" or rec.example then return false end
     if rec.story ~= nil and ns.StoryRecorded(rec) == false then return false end
+    -- (1.4: a volume's book is written again from today's facts)
+    if rec.volumeId ~= nil then return false end
     if ns.GetActiveAdventure and ns.GetActiveAdventure() == rec then return false end
     local v = rec.addonVersion
     if v == nil and type(rec.shared) == "table" then v = rec.shared.version end

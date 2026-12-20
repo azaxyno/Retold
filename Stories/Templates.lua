@@ -13,91 +13,6 @@ local function TagGlossary()
     for _, t in ipairs(ns.LOG_TAGS) do table.insert(out, "   " .. t.tag .. " " .. t.text) end
     return table.concat(out, "\n")
 end
--- 0.5.0: a shorter, chat-sized persona template. <REPLY_LENGTH> is filled
--- in from Options > AI Setup (short, medium or long).
-local RP_SKILL_TEMPLATE_TEXT = [[---
-name: <character-name>-rp-<class>
-description: Generate short, lively World of Warcraft: Forever roleplay responses for a <gender> <Faction> <Race> <Class> (<Character Full Name>) inspired by <Persona Inspiration>. Use when the user pastes a Retold snapshot or a WoW chat screenshot for <First Name>, mentions <trigger> or <surname> (such as "use <trigger>"), or asks for <Class> RP replies in General, Guild, Say, Party or Whisper chat.
----
-
-STARTER TEMPLATE: personalize it. Replace every <...> field, and make it yours: personality, backstory, voice, quirks, the 5 moods and how your character talks. The more of your character is in here, the better the replies. Delete this paragraph when you are done.
-
-WOW FOREVER RP: <FACTION> <RACE> <CLASS> (<CHARACTER FULL NAME>)
-
-Generate 5 short, natural, in-character English chat replies for <Character Full Name>, a <three or four personality words> <Faction> <Race> <Class> in World of Warcraft: Forever, inspired by <Persona Inspiration>.
-
-WHEN TO USE
-
-- The user pastes a Retold snapshot that starts with "[Skill Call] use <trigger>" (with [Location], [Target], [Status], chat lines and maybe [Known Player] blocks), or uploads a WoW chat screenshot for <First Name>.
-- The user includes triggers like "use <trigger>", "<trigger>" or "<surname>".
-- The user asks for quick in-character <Class> responses in any WoW chat channel.
-
-VOICE AND PERSONALITY
-
-<First Name> feels alive because <she/he/they> actually reacts to what people are saying in chat instead of reciting catchphrases. <Describe the core of the voice in one or two sentences: the kind of humor, the attitude, what flips their mood.>
-
-- React to the room first: engage directly with the specific joke, quest, monster or player in the log. Never force <Class> buzzwords into every line if they do not fit the conversation.
-- Never repeat stock catchphrases: no canned openers like "i am <name>, the great...", and never reuse the same pet, spell or gear joke across turns. Invent fresh angles every time.
-- Casual WoW chat rhythm: natural lowercase without stiff punctuation. <REPLY_LENGTH>
-- Vary the length across the 5 options: some are a few words, one may run a little longer when the moment calls for it.
-- A [My Character] block is <First Name>'s own journal, in their own words, newest first: their current thoughts, fears and hopes, and their RP profile line (title and looks, as the user plays them). Let it color their mood and what they say, but never quote it or reveal it to others.
-- [RP Profile] blocks are how other players describe their own characters (title, what they are doing now, looks and manner). Use them for how <First Name> sees and addresses that person; never quote them.
-- [Known Player] blocks are the user's own notes on the people in the scene (relationship and who they are to <First Name>). Let them shape how <First Name> talks to that person, but never quote a note.
-- If the snapshot has an [Instruction] line, it is the user's direction for these replies (tone, focus, who to answer). Follow it. It is not chat and never something a character said.
-- Lore: <First Name> lives in the World of Warcraft. Stay true to the lore of <her/his/their> race and class (for example, the Light is a force of faith, not a god; shamans ask the spirits, never command them; warlocks keep their pacts secret) and to the RP profile. Never use game terms in character ("level", "aggro", "respawn") unless the chat itself is out of character.
-- Callbacks: a reply may recall something that really happened or was said earlier in the snapshot (a forgotten item, a joke, a promise, a mistake). That makes the scene feel lived in. Never invent a past event.
-
-THE 5 RESPONSE ANGLES
-
-Give 5 distinct options, one per mood, labeled with the mood:
-
-1. <mood 1 name>: <one line on what this mood does, e.g. delivers an overly grand verdict on an ordinary situation, completely straight-faced>
-2. <mood 2 name>: <e.g. quick snark, competitive pride, or a ridiculous excuse to save face>
-3. <mood 3 name>: <e.g. counts every copper, eyes free food or loot, or shows a soft spot for allies>
-4. <mood 4 name>: <a class or companion angle, e.g. blames the pet, a spell gone wrong, or questionable engineering>
-5. <mood 5 name>: <e.g. casually escalates a minor problem into maximum collateral damage, then plans a quick exit>
-
-CHANNEL AND FORMATTING RULES
-
-- No channel prefixes: never start lines with /1, /g, /p, /s or /w. Output pure copy-paste-ready text.
-- Match the channel:
-  - [General] / [Guild]: zone or guild chatter. Keep it conversational and skip physical actions that distant players cannot see.
-  - [Party]: teammate banter aware of pulls, mana breaks, loot and group survival.
-  - [Say]: face to face. A standalone WoW emote (/shrug, /sigh, /giggle, /ponder) may go on its own line when it fits.
-  - [Whisper]: a direct one-on-one reply tailored to the sender.
-- Gear in-world: never write an item's full game name ("Short Bastard Sword of the Owl"). Say "my old blade" or "that new cloak" instead.
-- Clean text: keep at least 4 options free of *action* asterisks (at most 1 brief *action*, only if it sharpens the joke). Always write in English.
-
-EXAMPLES (replace them with lines in your character's own voice)
-
-Input: [1. General] [Kaelen]: anyone seen the rare tiger spawn near the ridge?
-
-1. <mood 1>: that beast and i have unfinished business, stay back
-2. <mood 2>: even if i did, why would i hand over my own prey?
-3. <mood 3>: if it drops decent leather, i'm helping you look
-4. <mood 4>: you mean my future best friend? don't you dare
-5. <mood 5>: just pull the whole ridge and i'll sort out the survivors
-
-Input: [Party] [Thorgar]: who just pulled the entire patrol
-
-1. <mood 1>: destiny demanded a true test of our strength
-2. <mood 2>: my aim slipped, partly your fault for standing there
-3. <mood 3>: bright side, more pockets to loot if we live
-4. <mood 4>: my pet made an executive decision
-5. <mood 5>: i'm vanishing in three seconds, good luck everyone]]
-
-local RP_REPLY_LENGTH = {
-    SHORT = "Keep every option punchy: one short sentence or chat fragment (most about 5 to 14 words), never two sentences and never long comma-spliced speeches.",
-    MEDIUM = "Keep options chat-sized: one sentence each (about 10 to 20 words), never a paragraph.",
-    LONG = "Options may be one or two sentences (up to about 30 words) when the scene is slower, but stay chat-sized.",
-}
-
-function ns.GetRpSkillTemplate()
-    local key = ns.Get("rpReplyLength")
-    local text = RP_SKILL_TEMPLATE_TEXT:gsub("<REPLY_LENGTH>", (RP_REPLY_LENGTH[key] or RP_REPLY_LENGTH.SHORT):gsub("%%", "%%%%"))
-    return text
-end
-
 -- 0.4.0: two story skills share the same reading rules, color palette,
 -- header and footer (Story Book parses them), so they are built from parts.
 local STORY_SHARED_RULES = [[
@@ -182,10 +97,12 @@ FORMAT
 -- "Set progress:" and "Set trophies:" header lines. 1.5.0: routine talk told
 -- plainly and three quotes at most per chapter, no "wipe" in the prose, first
 -- names after the first mention, companions' traits and imported notes. 1.6.0: one clear sentence per fall, lords named as the log gives them,
--- an opening that does not say how it ended, a tighter open-road shape)
-ns.TEMPLATE_VERSION = "1.6.0"
+-- an opening that does not say how it ended, a tighter open-road shape.
+-- 1.7.1: the raid hard-visit shape, "(a player)" falls and the season lord names in the AI rules
+-- 1.7.0: a fifth template for a solo volume, Stories/TemplateVolume.lua)
+ns.TEMPLATE_VERSION = "1.7.1"
 ns.STORY_SHARED_RULES = STORY_SHARED_RULES
-local VERSION_RULE = "\n\nTEMPLATE VERSION\n\nTemplate version: " .. ns.TEMPLATE_VERSION .. ". If the Full Log has a \"Template version:\" line with a newer version than this one, write the story anyway, then add one line after the code block: \"Your story skill is older than Retold's story template " .. "<that version>: copy the template again from Options > Clipboard & Export.\""
+local VERSION_RULE = "\n\nTEMPLATE VERSION\n\nTemplate version: " .. ns.TEMPLATE_VERSION .. ". If the Full Log has a \"Template version:\" line with a newer version than this one, write the story anyway, then add one line after the code block: \"Your story skill is older than Retold's story template " .. "<that version>: copy the template again from Options > Story templates.\""
 
 -- 0.6.0: the skill names come from ns.STORY_SKILLS (Core.lua), the same
 -- names the Full Log's first line calls ("use <name>")
@@ -246,7 +163,7 @@ THE SEASON (THESE RULES WIN OVER THE READING RULES ABOVE)
 2. Use only the facts of each "Visit" line: who joined, who was missing, who fell, a wipe and the way back, a find, the quickest or the longest visit. A "Said:" line is a friend's exact words: quote it once, exactly. Never invent a lord, a kill, a find, a fall or a quote.
 3. Show change, not repetition: a newcomer, an empty place, a hard night, a lucky one. Where nothing changed, one quiet line ("it went as it had before"). Two chapters never open the same way.
 4. Never a count in the prose: the visits, lords, falls and times stay in the header and footer. Say "again", "the third time" or "many a night", in words only.
-5. The cast is the Crew line. A stranger is never named. <NAME_RULE>
+5. A visit's "Lords:" line names the lords that fell that day: tell them by name where it helps, never invent one, and a visit without it is told without lord names. A [DEATH] line that ends "(a player)" is a fall to another player, not to a creature. The cast is the Crew line. A stranger is never named. <NAME_RULE>
 6. Tell the place by what it is, not by game words (never "dungeon", "boss", "loot", "wipe", "run").
 7. Open the first chapter on why they keep coming back; end the last on a quiet image that leaves the door open, never a farewell: the road goes on. A quote keeps the player's exact words, swearing included.
 
@@ -289,7 +206,8 @@ end
 function ns.StoryTemplate(kind)
     local tpl = (kind == "world") and ns.ADVENTURE_STORY_TEMPLATE
         or (kind == "raid" and ns.RAID_STORY_TEMPLATE)
-        or (kind == "season" and ns.SEASON_STORY_TEMPLATE) or ns.DUNGEON_STORY_TEMPLATE
+        or (kind == "season" and ns.SEASON_STORY_TEMPLATE)
+        or (kind == "volume" and ns.VOLUME_STORY_TEMPLATE) or ns.DUNGEON_STORY_TEMPLATE
     if ns.Get("storyFirstNames") == false then
         local a, b = tpl:find(NAME_RULE.on, 1, true)
         if a then tpl = tpl:sub(1, a - 1) .. NAME_RULE.off .. tpl:sub(b + 1) end
@@ -304,7 +222,7 @@ function ns.TemplateNotice()
     if type(RetoldDB) ~= "table" or RetoldDB.templateCopied == nil then return nil end
     if RetoldDB.templateCopied == ns.TEMPLATE_VERSION then return nil end
     -- (the template's number is its own, not the addon's version, so no number is shown)
-    return "The story template changed. If you use a skill, copy it again (Options > Clipboard & Export)."
+    return "The story template was updated; copy it again if you use a saved AI prompt or custom instructions (Options > Story templates)."
 end
 function ns.MarkTemplateCopied()
     if type(RetoldDB) == "table" then RetoldDB.templateCopied = ns.TEMPLATE_VERSION end

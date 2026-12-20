@@ -18,15 +18,21 @@ local LABEL_REVERT = "Revert"
 local NOTE = "Press Revert before you close this book to get the old telling back."
 
 local f = TL.frame
+-- (1.4, wave 2) the pill and its note are children of the left page's body
+-- (TL.pageL) and lie level at its foot, inside the page: while the pill
+-- shows, the page keeps its foot free for it (TL.SetFootRoom), so it never
+-- stands over a line of the tale
+local page = TL.pageL
 -- (1.3 polish, the author's look: the plain word link sat on the page's curled foot
 -- and read as part of the page) a small parchment pill with an ink border,
 -- a quill before the words, a warmer fill under the mouse; lifted clear of
 -- the curl, at the right of Page 1's foot, as wide as its words.
-TL.RETELL = { h = 24, top = 60, padL = 26, padR = 10, icon = 14 }
+-- (h: the page's foot strip, TL.LEFT.foot; gap: air between the tale and the pill)
+TL.RETELL = { h = L.foot, gap = 4, padL = 26, padR = 10, icon = 14, noteGap = 10 }
 local RB = TL.RETELL
-local btn = TL.WordLink(f, 200, RB.h, LABEL_NEW, function() end)
-btn:SetPoint("TOPRIGHT", f, "TOPLEFT", L.x + L.w, -(TL.H - RB.top))
-btn:SetFrameLevel(f:GetFrameLevel() + 12)
+local btn = TL.WordLink(page, 200, RB.h, LABEL_NEW, function() end)
+btn:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+btn:SetFrameLevel(page:GetFrameLevel() + 12)
 btn:Hide()
 ns.WatchFrame(btn, "tale retell button")
 TL.retell = btn
@@ -62,9 +68,12 @@ btn.onLeave = function(self)
     for _, e in ipairs(self.edges) do e:SetVertexColor(0.45, 0.24, 0.10, 0.85) end
 end
 
-local quiet = TL.Text(f, "italic", 12, "RIGHT")
-quiet:SetPoint("TOPLEFT", f, "TOPLEFT", L.x, -(TL.H - RB.top + RB.h + 3))
-quiet:SetWidth(L.w - 2)
+-- (the quiet line stands on the same foot, to the left of the pill: the
+-- wider page holds both on one line)
+local quiet = TL.Text(page, "italic", 12, "RIGHT")
+quiet:SetPoint("RIGHT", btn, "LEFT", -RB.noteGap, 0)
+quiet:SetWidth(L.w - 120)
+if quiet.SetWordWrap then quiet:SetWordWrap(false) end
 quiet:SetText("|cff" .. TL.MUTED .. NOTE .. "|r")
 quiet:Hide()
 
@@ -72,14 +81,17 @@ local function Width() return TL.Unbounded(btn.text) end
 -- the pill as wide as its words
 local function Fit()
     btn:SetWidth(math.floor(Width() + RB.padL + RB.padR + 0.5))
+    quiet:SetWidth(math.max(40, L.w - btn:GetWidth() - RB.noteGap))
 end
 -- (for the next logout) where the button really stands and how big it is
 local function Where()
     local l, b = btn:GetLeft(), btn:GetBottom()
-    local fl, fb = f:GetLeft(), f:GetBottom()
-    if not (l and b and fl and fb) then return string.format("%dx%d px, not placed yet", math.floor(btn:GetWidth() + 0.5), math.floor(btn:GetHeight() + 0.5)) end
-    return string.format("%dx%d px at %d,%d from the folio's bottom left (bottom %d px above the page foot)",
-        math.floor(btn:GetWidth() + 0.5), math.floor(btn:GetHeight() + 0.5), math.floor(l - fl + 0.5), math.floor(b - fb + 0.5), math.floor(b - fb + 0.5))
+    local fl, fb, fr = page:GetLeft(), page:GetBottom(), page:GetRight()
+    if not (l and b and fl and fb and fr) then return string.format("%dx%d units, not placed yet", math.floor(btn:GetWidth() + 0.5), math.floor(btn:GetHeight() + 0.5)) end
+    local r = btn:GetRight() or l
+    return string.format("%dx%d units at %d,%d from the left page's bottom left, %s, level",
+        math.floor(btn:GetWidth() + 0.5), math.floor(btn:GetHeight() + 0.5), math.floor(l - fl + 0.5), math.floor(b - fb + 0.5),
+        (l >= fl - 0.5 and r <= fr + 0.5 and b >= fb - 0.5) and "inside the page" or "OUTSIDE the page")
 end
 
 local function Refresh()
@@ -97,6 +109,7 @@ local function Refresh()
         btn:Hide()
         quiet:Hide()
     end
+    if TL.SetFootRoom then TL.SetFootRoom(may and (RB.h + RB.gap) or 0) end
     btn.shown = may and (told and "revert" or "new") or false
     if ns.Debug and (was ~= btn.shown or may) then
         ns.Debug("ui", string.format("retell: button %s (%s)%s", may and "shown" or "hidden", tostring(why),
@@ -126,9 +139,16 @@ btn:SetScript("OnClick", function()
 end)
 
 TL.On("opened", Refresh)
-TL.On("layout", function(layout) if layout ~= "folio" then btn:Hide() quiet:Hide() end end)
+TL.On("layout", function(layout)
+    if layout ~= "folio" then
+        btn:Hide()
+        quiet:Hide()
+        if TL.SetFootRoom then TL.SetFootRoom(0) end
+    end
+end)
 TL.On("closed", function()
     if TL.id then ns.ClearRetell(TL.id, "close") end
     btn:Hide()
     quiet:Hide()
+    if TL.SetFootRoom then TL.SetFootRoom(0) end
 end)

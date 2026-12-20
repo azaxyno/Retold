@@ -146,8 +146,8 @@ function ns.LastBlowWritten(run, handle, base, foe)
 end
 
 ns.On("CHAT_MSG_COMBAT_HOSTILE_DEATH", function(_, msg)
-    local text = ns.SafeStr(msg)
-    local foe = text and (text:match("^You have slain (.+)!$") or text:match("^You have slain (.+)$"))
+    -- (read through the game's own format string: Features/Fights/KillWatch.lua)
+    local foe = ns.SlainName and ns.SlainName(msg)
     if not foe then return end
     own[foe:lower()] = Now()
     local run = ns.GetActiveAdventure and ns.GetActiveAdventure()

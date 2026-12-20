@@ -166,11 +166,11 @@ if UISpecialFrames then table.insert(UISpecialFrames, "RetoldSignPad") end
 ns.WatchFrame(f, "signature pad")
 SP.frame = f
 
-local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+local title = f:CreateFontString(nil, "OVERLAY")
 UI.BookFont(title, "title", 17)
 title:SetPoint("TOP", 0, -14)
 title:SetText("Sign by hand")
-local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+local hint = f:CreateFontString(nil, "OVERLAY")
 UI.BookFont(hint, "italic", 13)
 hint:SetPoint("TOP", title, "BOTTOM", 0, -2)
 hint:SetText("Hold the mouse button and write your name on the line.")

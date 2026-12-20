@@ -2,12 +2,6 @@
     <Binding name="RETOLD_OPEN" header="RETOLD" category="ADDONS">
         Retold_Toggle()
     </Binding>
-    <Binding name="RETOLD_QUICK" category="ADDONS">
-        Retold_QuickCopy()
-    </Binding>
-    <Binding name="RETOLD_CAPTURE" category="ADDONS">
-        Retold_CaptureTarget()
-    </Binding>
     <Binding name="RETOLD_MARK" category="ADDONS">
         Retold_MarkMoment()
     </Binding>

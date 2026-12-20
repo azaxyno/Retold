@@ -304,7 +304,14 @@ local function Again(para, sentence, mark, named)
     local key = #names == 1 and names[1]:lower() or nil
     local last = para.lastLord
     para.lastLord = key
+    -- (1.4) the name stands on its first two mentions in a paragraph; the
+    -- plain word comes from the third on
+    if key then
+        para.mentions = para.mentions or {}
+        para.mentions[key] = (para.mentions[key] or 0) + 1
+    end
     local held = key and para.nLords == 1 and (para.core[key] or last == key)
+        and para.mentions[key] >= 3
     if not held or named then
         if key and (not mark or mark == FOLLOWS) then para.core[key] = true end
         return sentence, mark

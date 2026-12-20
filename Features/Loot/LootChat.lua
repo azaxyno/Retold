@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 
 -- =========================================================
 -- Loot (0.8.0: split out of Events.lua): reads the game's loot and coin
--- chat lines for the copy's Loot buffer and for the live run.
+-- chat lines for the live run. (1.4: the copy's Loot buffer is gone.)
 -- =========================================================
 
 -- Item quality colors (index = quality). Used when a loot link carries the
@@ -114,9 +114,7 @@ local function IsRollSpam(plain)
     return false
 end
 
--- Coin you pick up is summed into one [Loot] line instead of a line per corpse.
--- A pickup more than 2 minutes after the last one starts a new line.
-local coinSum = { copper = 0, count = 0, at = 0, entry = nil }
+-- The copper in a coin line (the run sums your own coin)
 local function ParseCopper(msg)
     local s = (msg or ""):gsub("|T[^|]-UI%-GoldIcon[^|]-|t", " Gold"):gsub("|T[^|]-UI%-SilverIcon[^|]-|t", " Silver")
         :gsub("|T[^|]-UI%-CopperIcon[^|]-|t", " Copper")
@@ -125,37 +123,6 @@ local function ParseCopper(msg)
     local sv = tonumber(s:match("(%d+)%s*[Ss]ilver")) or 0
     local c = tonumber(s:match("(%d+)%s*[Cc]opper")) or 0
     return g * 10000 + sv * 100 + c
-end
-local function FormatCoin(copper)
-    local g = math.floor(copper / 10000)
-    local sv = math.floor((copper % 10000) / 100)
-    local c = copper % 100
-    local parts = {}
-    if g > 0 then table.insert(parts, ns.ColorText(g .. " Gold", ns.COLORS.coinGold)) end
-    if sv > 0 then table.insert(parts, ns.ColorText(sv .. " Silver", ns.COLORS.coinSilver)) end
-    if c > 0 or #parts == 0 then table.insert(parts, ns.ColorText(c .. " Copper", ns.COLORS.coinCopper)) end
-    return table.concat(parts, " ")
-end
-local function AddCoinPickup(msg)
-    if not ns.RpCopyOn() then return end
-    local copper = ParseCopper(msg)
-    if copper <= 0 then return end
-    local now = GetTime()
-    local last = ns.logs.loot[#ns.logs.loot]
-    if coinSum.entry and last == coinSum.entry and (now - coinSum.at) <= 120 then
-        coinSum.copper = coinSum.copper + copper
-        coinSum.count = coinSum.count + 1
-    else
-        coinSum.copper, coinSum.count = copper, 1
-        coinSum.entry = ns.PushLog(ns.logs.loot, "-", nil, "Loot")
-    end
-    coinSum.at = now
-    local pickups = coinSum.count > 1 and (" " .. ns.ColorText("(" .. coinSum.count .. " pickups)", ns.COLORS.lootType)) or ""
-    coinSum.entry.line = ns.ColorText("[Loot]", ns.COLORS.lootTag) .. " " .. ns.ColorText("You picked up ", ns.COLORS.lootType)
-        .. FormatCoin(coinSum.copper) .. pickups
-    -- Keep it at the end of the timeline order
-    ns.logSeq = ns.logSeq + 1
-    coinSum.entry.seq = ns.logSeq
 end
 
 local function HandleLootMessage(rawMsg, rawAuthor, isMoney)
@@ -179,18 +146,7 @@ local function HandleLootMessage(rawMsg, rawAuthor, isMoney)
         items = {}
     end
 
-    -- Copy log: green and better items, your own coin (summed), and no roll spam
-    local keep = #(items or {}) == 0 -- currency and other non-item lines stay
-    for _, item in ipairs(items or {}) do
-        if item.quality == nil or item.quality >= 2 then keep = true end
-    end
-    if isMoney then
-        AddCoinPickup(safeMsg)
-        ns.RecordAdventureCoin(ParseCopper(safeMsg))
-    elseif keep and not IsRollSpam(cleanPlain) then
-        local line = ns.ColorText("[Loot]", ns.COLORS.lootTag) .. " " .. coloredLine
-        ns.PushLog(ns.logs.loot, line, looter, "Loot")
-    end
+    if isMoney then ns.RecordAdventureCoin(ParseCopper(safeMsg)) end
 
     -- Runs: green and better (also in the Notable Loot header) and quest
     -- items, each with where it came from

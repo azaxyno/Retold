@@ -94,7 +94,7 @@ function S.OpenShelfMenu(anchor, shelfId, storyId)
         if not st then return end
         local cur = ns.StoryShelf(st)
         table.insert(items, { text = Cut(ns.StripColors(ns.GetBookInfo(st).name or ""), 28), head = true })
-        Add("|cfff5e6c8Open|r", function() if B.OpenFromShelf then B.OpenFromShelf({ kind = "story", id = st.id }) end end)
+        Add("|cfff5e6c8Open|r", function() S.OpenStory({ kind = "story", id = st.id }) end)
         Add(GOLD .. "Share with a friend...|r", function() B.ShareWithFriend(st, anchor) end)
         Add("|cfff5e6c8Copy share code|r", function() B.CopyShareCode(st) end)
         for _, sh in ipairs(ns.GetShelves()) do
@@ -103,7 +103,7 @@ function S.OpenShelfMenu(anchor, shelfId, storyId)
             end
         end
         Add(GOLD .. "+ New shelf...|r", function() NewShelf(storyId) end)
-        Add("|cffff8a8aDelete book...|r", function() B.DeleteStory(st) end)
+        Add("|cffa0302aDelete book...|r", function() B.DeleteStory(st) end)
     else
         local sh = ns.FindShelf(shelfId)
         if not sh then return end
@@ -127,9 +127,9 @@ function S.OpenShelfMenu(anchor, shelfId, storyId)
         end
         Add(GOLD .. "+ New shelf...|r", function() NewShelf(nil) end)
         if ns.CanDeleteShelf(sh.id) then
-            Add("|cffff8a8aDelete shelf...|r", function()
+            Add("|cffa0302aDelete shelf...|r", function()
                 UI.ShowPrompt("|cffffd100Delete the shelf \"" .. sh.name .. "\"?|r\n|cffd7c4a3Its books go back to " .. (ns.FindShelf("tales") or {}).name .. ". Nothing is lost.|r",
-                    "|cffff6b6bDelete shelf|r", function() ns.DeleteShelf(sh.id) end, "Keep it", nil)
+                    "|cffa0302aDelete shelf|r", function() ns.DeleteShelf(sh.id) end, "Keep it", nil)
             end)
         end
     end
@@ -168,7 +168,7 @@ function S.OpenChronicleMenu(anchor, sid)
     end
     table.insert(items, { text = GOLD .. "+ New chronicle...|r", fn = function() S.NewChronicle(sid) end })
     if cur then
-        table.insert(items, { text = "|cffff8a8aTake out of " .. Cut(cur.title, 18) .. "|r", fn = function() ns.RemoveStoryFromChronicle(sid) end })
+        table.insert(items, { text = "|cffa0302aTake out of " .. Cut(cur.title, 18) .. "|r", fn = function() ns.RemoveStoryFromChronicle(sid) end })
     end
     UI.OpenMenu(anchor, items, { width = 200, right = true })
 end

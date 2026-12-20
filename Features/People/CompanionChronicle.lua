@@ -12,6 +12,11 @@ local ADDON_NAME, ns = ...
 --   storyId, runId, live, source (nil, or "rts" for an imported run),
 --   fell (times this person fell, nil when the run keeps no such fact),
 --   partyFell (times anyone fell, nil when unknown) }
+-- 1.4: a row of kind "road" is a moment of the solo road with this person
+--   (ns.WorldMemory.CompanionRoadMoments, the weightiest few): { kind = "road",
+--   at, place, sub, how (res, save, revenge, duel, gift ...), foe, volId, beatId }.
+--   None while "Name other players in volumes" is off; a person forgotten or a
+--   moment left out is gone because the lookup reads the volumes live.
 -- A receipt that sits in the time and place of a row already listed is
 -- not listed twice. An imported row never carries a fall: that addon
 -- keeps none. Words live in UI_CompanionChronicle.lua.
@@ -19,7 +24,7 @@ local ADDON_NAME, ns = ...
 -- happened; a quiet row as an evening in a place.
 -- =========================================================
 
-local C = { gen = 0, cache = {} }
+local C = { gen = 0, cache = {}, ROAD_MOST = 5 }
 ns.companionChronicle = C
 
 local function Plain(s) return ns.StripColors and ns.StripColors(tostring(s or "")) or tostring(s or "") end
@@ -95,6 +100,12 @@ local function Build(key)
             if not dup then rows[#rows + 1] = row end
         end
     end
+    -- (1.4) the solo road: a few weighty moments with this person
+    local WM = ns.WorldMemory
+    for _, m in ipairs(WM and WM.CompanionRoadMoments and WM.CompanionRoadMoments(nil, key, C.ROAD_MOST) or {}) do
+        rows[#rows + 1] = { kind = "road", at = tonumber(m.at) or 0, place = Clean(m.place), sub = Clean(m.sub), how = m.how,
+            foe = Clean(m.foe), volId = m.volId, beatId = m.beatId }
+    end
     table.sort(rows, function(a, b) return (a.at or 0) > (b.at or 0) end)
     return rows
 end
@@ -113,6 +124,6 @@ end
 
 function C.Forget() C.gen = C.gen + 1 C.cache = {} end
 for _, what in ipairs({ "companionChanged", "bondReceipt", "storyAdded", "shelfChanged", "runJudged", "runEnded", "companionRemoved",
-    "companionRestored" }) do
+    "companionRestored", "volumeChanged", "volumeBound", "personForgotten", "metForgotten" }) do
     ns.Listen(what, C.Forget)
 end

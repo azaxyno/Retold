@@ -19,7 +19,7 @@ end
 -- (name of the table in ns.UI, the word for the debug log)
 local OURS = {
     { "setup", "our letter" }, { "letterWindow", "a letter" }, { "tale", "a short tale" },
-    { "sendBooks", "our window" }, { "book", "a book" }, { "welcomeLetter", "our letter" }, { "away", "away reading" },
+    { "sendBooks", "our window" }, { "book", "a book" }, { "away", "away reading" },
 }
 
 ns.QuietGuard(function(context, trigger)

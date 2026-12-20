@@ -22,7 +22,7 @@ local UI = ns.UI
 -- UI_ShelfBooks.lua: a book, a pile, the upright, drag and drop.
 -- UI_ShelfIndex.lua: the markers and the contents list on the left.
 -- UI_ShelfRail.lua: the tabs, the search line, the foot rail, the bar.
--- The numbers are the theme's `closeup` (UI_RoomTheme.lua); saved data
+-- The numbers are the theme's `closeup` (UI_StudyTheme.lua); saved data
 -- changes only through the shelf functions in Stories/Shelves.lua, and
 -- the groups and the search come from Stories/ShelfFind.lua.
 -- =========================================================
@@ -38,94 +38,6 @@ local C = { tiles = {}, tabs = {}, sorts = {}, shows = {}, markers = {}, rows = 
     page = 1, picked = {}, show = "ALL" }
 S.close = C
 
--- =========================================================
--- The way in
--- =========================================================
--- 0.8.2: the bookcase itself (its crest and the wood between the
--- books) opens the close-up shelf, where every title can be read
-S.caseBtn = CreateFrame("Button", nil, S.frame)
-S.caseBtn:SetFrameLevel(S.frame:GetFrameLevel())
-R.Place(S.caseBtn, T.bookcase.case)
-S.caseBtn.tipAnchor = "ANCHOR_RIGHT"
--- 0.8.2: the whole bookcase catches the light under the mouse (on its
--- wood or a shelf's tag; a book shows its own title instead), the
--- cursor is the game's magnifying glass, and until the close-up has
--- been opened once it catches the light by itself now and then
--- Instead of an aura wash across the whole bookcase, a small parchment tag
--- "Your library" hangs from the top crest knob (matching "Options" on the key).
-local LT = T.bookcase.libraryTag
-if LT then
-    local tg = CreateFrame("Button", nil, S.frame)
-    tg:SetFrameLevel(S.front:GetFrameLevel() + 3)
-    R.Place(tg, LT.rect)
-    tg.picture = tg:CreateTexture(nil, "ARTWORK")
-    tg.picture:SetAllPoints(tg)
-    tg.picture:SetTexture(LT.picture)
-    R.Steady(tg.picture)
-    R.Shade(tg.picture, "bookcase")
-    local TT = T.bookcase.tagTint or { 0.80, 0.74, 0.66 }
-    tg.restTint = { TT[1], TT[2], TT[3] }
-    tg.hoverTint = { math.min(1, TT[1] * 1.22), math.min(1, TT[2] * 1.18), math.min(1, TT[3] * 1.12) }
-    R.Tint(tg.picture, tg.restTint[1], tg.restTint[2], tg.restTint[3])
-    R.Ground(tg, "keytag")
-    tg.tipAnchor = "ANCHOR_RIGHT"
-    tg:Show()
-    S.libraryTag = tg
-end
-if R.Catch then
-    local target = S.libraryTag or S.caseBtn
-    local rect = LT and LT.rect or T.bookcase.case
-    S.caseLight = R.Catch(target, rect, {
-        picture = LT and LT.picture or nil,
-        level = target:GetFrameLevel() + 1,
-        rest = true,
-    })
-    R.Hintable("bookcase", S.caseLight, function() return S.frame and S.frame:IsShown() end)
-    -- 1.0.1: its subtle tag catch light comes and goes with the bookcase
-    S.frame:HookScript("OnShow", function() S.caseLight:Rest(0) end)
-    S.frame:HookScript("OnHide", function() S.caseLight:Off() end)
-    if S.frame:IsShown() then S.caseLight:Rest(0) end
-end
-function S.LightCase(on)
-    if S.caseLight then
-        if on then S.caseLight:To(T.catch.hover * 0.8, T.catch.fadeIn) else S.caseLight:Rest(T.catch.fadeOut) end
-    end
-    if S.libraryTag then
-        local c = on and S.libraryTag.hoverTint or S.libraryTag.restTint
-        R.Tint(S.libraryTag.picture, c[1], c[2], c[3])
-    end
-    if R.Hovered then R.Hovered(on and S.caseBtn or nil) end
-    if on then
-        if SetCursor then pcall(SetCursor, "Interface\\CURSOR\\Inspect") end
-    elseif ResetCursor then
-        pcall(ResetCursor)
-    end
-end
-S.caseBtn:SetScript("OnEnter", function(self)
-    S.LightCase(true)
-    UI.Tooltip(self, GOLD .. "Your library|r")
-end)
-S.caseBtn:SetScript("OnLeave", function() S.LightCase(false) UI.HideTooltip() end)
-S.caseBtn:SetScript("OnClick", function()
-    UI.HideTooltip()
-    if ResetCursor then pcall(ResetCursor) end
-    if R.Used then R.Used("bookcase") end
-    if S.OpenCloseup then S.OpenCloseup() end
-end)
-if S.libraryTag then
-    S.libraryTag:SetScript("OnEnter", function(self)
-        S.LightCase(true)
-        UI.Tooltip(self, GOLD .. "Your library|r")
-    end)
-    S.libraryTag:SetScript("OnLeave", function() S.LightCase(false) UI.HideTooltip() end)
-    S.libraryTag:SetScript("OnClick", function()
-        UI.HideTooltip()
-        if ResetCursor then pcall(ResetCursor) end
-        if R.Used then R.Used("bookcase") end
-        if S.OpenCloseup then S.OpenCloseup() end
-    end)
-end
-S.caseBtn:Show()
 -- =========================================================
 -- The frame and its words
 -- =========================================================
@@ -266,15 +178,36 @@ function C.Metrics(W, H, u)
     M.rowH = (H - M.top - M.foot) / CU.rows
     M.boardH = CU.board * H
     -- (with the contents list shown, the boards start right of it)
-    M.left = M.post + (C.indexShown and CU.index * W or 0)
+    M.left = M.post + (C.indexShown and C.IndexShare() * W or 0)
     M.gap, M.mk, M.dv = CU.gap * u, CU.marker.w * u, CU.divider * u
     M.x0 = M.left + 12 * u
     M.x1 = W - M.post - (CU.scroll + 12) * u
+    M.per = CU.per
+    if C.in14 then return C.Metrics14(M, W, H, u) end
     M.slot = math.max(20, (M.x1 - M.x0 - 2 * (M.mk + M.gap) - (M.dv + M.gap) - CU.per * M.gap) / CU.per)
     M.ch = math.min((M.rowH - M.boardH) * CU.coverFit, M.slot / CU.aspect)
     M.cw = M.ch * CU.aspect
     M.mh = math.min((M.rowH - M.boardH) * CU.marker.fit, CU.marker.h * u)
     return M
+end
+
+-- 1.4 (Build 3): the bookcase in the window. A book keeps one size in
+-- the shelf's steps; how many stand on a board comes from the width; the
+-- two caption lines under each book have their own room (the foot rail
+-- grows by what they hang under the last board), and the books of the
+-- board below never come nearer than `gapMin`.
+-- The quick-jump slip's share of the width and its own width in steps
+-- (a little narrower in the window, so three books stand beside it)
+function C.IndexShare()
+    if C.in14 then return CU.win.index, CU.win.indexW end
+    return CU.index, CU.indexW
+end
+
+-- (Round B1) one caption line under a book: the title is on the leather
+function C.CapH(u)
+    local WN = CU.win
+    local l = C.Pt(WN.cap.line, u, 12)
+    return l + 2 * WN.capPad * math.max(0.5, u) + 4
 end
 
 -- The top of the `r`th board in view (pixels down the shelf)
@@ -288,7 +221,7 @@ end
 function C.LayCells(board, M)
     local x = M.x0 + (board.cont and (M.mk + M.gap) or 0)
     for _, cell in ipairs(board.cells) do
-        local w = cell.marker and M.mk or (cell.div and M.dv or M.slot)
+        local w = cell.marker and (cell.slim and M.when or M.mk) or (cell.div and M.dv or M.slot)
         cell.x, cell.w = x, w
         x = x + w + M.gap
     end
@@ -383,6 +316,10 @@ end
 local FR = T.leaf.frame
 function C.Place()
     local f = C.frame
+    if C.in14 then
+        C.placedW, C.placedH = C.host:GetWidth() or 1, C.host:GetHeight() or 1
+        return
+    end
     local l, t, r, b, rw, rh = R.LedgerRect()
     local w, h = R.Size()
     -- (the ribbon stands on the top edge, so the rail under it stays free)
@@ -521,7 +458,7 @@ do
     C.light = light
     -- a click on the wood goes back to the room
     f:RegisterForClicks("LeftButtonUp")
-    f:SetScript("OnClick", function() S.CloseCloseup() end)
+    f:SetScript("OnClick", function() if C.in14 then C.LetGo() else S.CloseCloseup() end end)
     f:SetScript("OnHide", function()
         C.dragging = nil
         if C.ghost then C.ghost:Hide() end
@@ -529,7 +466,6 @@ do
     end)
     -- it covers the whole room, the desk quill too (UI_DeskQuill.lua;
     -- after its own OnHide, as SetScript would drop the hook)
-    if UI.deskQuill then UI.deskQuill.HideUnder(f) end
     -- 0.8.2: the brass x in the top-right corner, as on every page of the
     -- study; the window's own x waits until you are back in the room
     C.closeX = UI.BookIconButton(f, "close", T.leaf.frame.closeSize)
@@ -539,7 +475,7 @@ do
     C.closeX.tipText = "Closes the shelf. Escape, or a click on the wood, does the same."
     C.closeX:SetScript("OnClick", function() S.CloseCloseup() end)
     S.closeX = C.closeX
-    UI.AddInsideView(function() return f:IsShown() end)
+    UI.AddInsideView(function() return f:IsShown() and not C.in14 end)
     f:HookScript("OnShow", function() UI.SyncCloseButton() end)
     f:HookScript("OnHide", function() UI.SyncCloseButton() end)
     -- the mouse wheel scrolls the boards, one at a time (over the
@@ -564,6 +500,7 @@ end
 -- (1.0.0a, the author: the unfinished books are not a Library shelf; they wait on
 -- the study's lowest board and in the Journal)
 function C.Shelves()
+    if C.in14 then return C.Shelves14() end
     local out = {}
     for _, sh in ipairs(ns.GetShelves()) do
         if not sh.runs then
@@ -579,6 +516,13 @@ end
 -- what it is ("runs", "stories" or "found").
 function C.Base()
     local sh = ns.FindShelf(C.shelfId)
+    if C.in14 then
+        -- (the window: the unfinished books are rows on a sheet, never
+        -- the boards; Gifts stands even before the first gift)
+        if C.find then return ns.GetStories(), "found" end
+        if sh and sh.runs then return {}, "runs" end
+        if not sh and C.shelfId == "gifts" then return {}, "stories" end
+    end
     if not sh or sh.runs then
         C.shelfId = "tales"
         sh = ns.FindShelf(C.shelfId)
@@ -592,7 +536,14 @@ end
 -- Returns the list, what it is, why each matched (search) and the facts.
 function C.Items()
     local list, what = C.Base()
-    list = ns.ShelfFilter(list, C.show)
+    if C.in14 then
+        -- (World stands only while the shelf holds a book of solo play)
+        C.worldShown = ns.ShelfHasSolo(list)
+        if C.show == "WORLD" and not C.worldShown then C.show = "ALL" end
+        list = ns.AdventureFilter(list, C.show)
+    else
+        list = ns.ShelfFilter(list, C.show)
+    end
     local facts, why = {}, {}
     if C.find then list, why, facts = ns.FindBooks(list, C.find, facts) end
     return list, what, why, facts
@@ -613,8 +564,11 @@ end
 -- "folded" | "open" | nil }, { div = true }, { item, group, at } or
 -- { pile = group, n, items }; `at` is a book's place in the whole list,
 -- hidden books counted) and the board each group's marker is on.
-function C.Arrange(groups, open, all)
-    local per, fold = CU.per, CU.fold
+-- (Round B1) `stack`: a folded group is its marker and ONE stack cell
+-- ({ pile = group, stack = true }), taking one book place, and may share a
+-- board as a small group does (UI_ShelfStack.lua draws it)
+function C.Arrange(groups, open, all, per, fold, pileShow, stack)
+    per, fold, pileShow = per or CU.per, fold or CU.fold, pileShow or CU.pileShow
     local boards, at = {}, {}
     local cur
     local count = 0
@@ -629,14 +583,20 @@ function C.Arrange(groups, open, all)
         local n = #items
         local first = count
         count = count + n
-        if n > fold and not (all or (open ~= nil and open == g.key)) then
+        if stack and n > fold and not (all or (open ~= nil and open == g.key)) then
+            if cur and not cur.full and cur.places < 2 and cur.slots + 1 <= per then Put({ div = true }) else New() end
+            at[g] = #boards
+            Put({ marker = g, fold = "folded" })
+            Put({ pile = g, n = n, items = items, at = first + 1, stack = true })
+            cur.slots, cur.places = cur.slots + 1, cur.places + 1
+        elseif n > fold and not (all or (open ~= nil and open == g.key)) then
             New()
             at[g] = #boards
             Put({ marker = g, fold = "folded" })
-            for i = 1, CU.pileShow do Put({ item = items[i], group = g, at = first + i }) end
+            for i = 1, pileShow do Put({ item = items[i], group = g, at = first + i }) end
             local rest = {}
-            for i = CU.pileShow + 1, n do rest[#rest + 1] = items[i] end
-            Put({ pile = g, n = #rest, items = rest, at = first + CU.pileShow + 1 })
+            for i = pileShow + 1, n do rest[#rest + 1] = items[i] end
+            Put({ pile = g, n = #rest, items = rest, at = first + pileShow + 1 })
             cur.slots, cur.places, cur.full = per, 1, true
         elseif n > fold then
             for i = 1, n, per do
@@ -681,7 +641,7 @@ end
 -- the rest pushed down), or folds the open one; one group is open at a
 -- time. The shelf scrolls to it.
 function C.Toggle(g)
-    if not g or #(g.items or {}) <= CU.fold or C.find then return false end
+    if not g or #(g.items or {}) <= (C.foldAt or CU.fold) or C.find or C.noFold then return false end
     C.LetGo()
     C.open = (C.open ~= g.key) and g.key or nil
     C.goTo = g.key
@@ -694,7 +654,7 @@ end
 function C.ShowGroup(g)
     if not g then return end
     C.LetGo()
-    if #(g.items or {}) > CU.fold and not C.find then C.open = g.key end
+    if #(g.items or {}) > (C.foldAt or CU.fold) and not C.find and not C.noFold then C.open = g.key end
     C.goTo = g.key
     -- (a place already in view, with nothing to scroll to, is marked in
     -- the list and its marker glows, so a click always shows something)
@@ -732,9 +692,29 @@ function C.Refresh()
     local mode = ns.Get("shelfSort")
     local groups
     groups, facts = ns.GroupBooks(items, mode, facts)
-    -- (every arrangement, My own order too, has its markers and list)
-    C.indexShown = #items > 0
-    local boards, at = C.Arrange(groups, C.open, C.find ~= nil)
+    -- (every arrangement, My own order too, has its markers and list;
+    -- in the window the list stands only for Where and Who was there
+    -- with two groups or more, and only Where and Who was there fold)
+    local M
+    if C.in14 then
+        C.unread = ns.UnreadBookIds and ns.UnreadBookIds() or {}
+        C.noFold = mode ~= "PLACE" and mode ~= "FRIEND"
+        C.indexShown = not C.noFold and #groups >= 2 and not C.find
+        M = C.Metrics(W, H, u)
+        -- (Round B1: Where and Who was there stack a place of three books)
+        C.foldAt = 2
+    else
+        C.noFold, C.foldAt = nil, nil
+        C.indexShown = #items > 0
+        M = C.Metrics(W, H, u)
+    end
+    local boards, at
+    if C.in14 then
+        boards, at = C.Arrange(groups, C.open, C.find ~= nil or C.noFold, M.per, 2, 0, true)
+        if C.MarkSlim then C.MarkSlim(boards, mode, M) end
+    else
+        boards, at = C.Arrange(groups, C.open, C.find ~= nil)
+    end
     C.pages = math.max(1, #boards - CU.rows + 1)
     if C.goTo then
         for g, n in pairs(at) do
@@ -749,8 +729,6 @@ function C.Refresh()
     -- the first), and the cells of each board in view (drops)
     C.onPage, C.here, C.shown = {}, nil, {}
     local wentTo
-
-    local M = C.Metrics(W, H, u)
     C.M = M
     local shown, markers, piles, dividers, gifts = 0, 0, 0, 0, 0
     local smallest
@@ -772,6 +750,9 @@ function C.Refresh()
                 elseif cell.div then
                     dividers = dividers + 1
                     C.PlaceDivider(dividers, cell, r, M)
+                elseif cell.pile and cell.stack then
+                    shown = shown + 1
+                    C.PlaceStack(shown, cell, r, M, what, facts, mode, why)
                 elseif cell.pile then
                     piles = piles + 1
                     C.PlacePile(piles, cell, r, M)
@@ -788,12 +769,16 @@ function C.Refresh()
 
     if wentTo then C.here = wentTo else C.goneTo = nil end
     C.LayoutWood(M)
+    if C.LayDepth then C.LayDepth(M) end
     if C.LayoutIndex then C.LayoutIndex(W, H, u) end
     if C.LayoutRails then C.LayoutRails(W, H, u) end
 
     if shown == 0 then
         UI.BookFont(C.empty, "italic", C.Pt(17, u, 11))
         local word = C.show == "DUNGEON" and "dungeon " or (C.show == "WORLD" and "open-world " or "")
+        if C.in14 then
+            word = ({ DUNGEON = "dungeon ", RAID = "raid ", PARTY = "party ", WORLD = "open-world " })[C.show or "ALL"] or ""
+        end
         C.empty:SetText(C.find and ("No " .. word .. "book matches \"" .. tostring(C.find) .. "\".")
             or (what == "runs" and (word ~= "" and ("No unfinished " .. word .. "books.") or "No unfinished books: every recording has its story.")
             or (word ~= "" and ("No " .. word .. "books on this shelf.") or "No books on this shelf yet.")))
@@ -822,10 +807,14 @@ function C.Refresh()
             ns.SelfCheckSeen("shelf boards", string.format("%d boards, %d in view, %d books a board at most", #boards, CU.rows, CU.per))
             if folded > 0 then ns.SelfCheckSeen("place folded", folded .. " folded, " .. piles .. " piles in view") end
             if opened then ns.SelfCheckSeen("place opened", tostring(opened.name) .. ": " .. #opened.items .. " books") end
-            local word = C.ribbon.title:GetText()
-            ns.SelfCheckSeen("ribbon title shown", tostring(word) .. (C.ribbon.title:IsShown() and "" or " (hidden)"))
+            if not C.in14 then
+                local word = C.ribbon.title:GetText()
+                ns.SelfCheckSeen("ribbon title shown", tostring(word) .. (C.ribbon.title:IsShown() and "" or " (hidden)"))
+            end
         end
     end
+    C.shownBooks, C.shownSmallest = shown, smallest
+    if C.OnLaid then C.OnLaid(shown, M) end
 end
 
 -- =========================================================
@@ -833,6 +822,12 @@ end
 -- =========================================================
 -- Opens the close-up on a shelf (none: the one last seen, or the first)
 function S.OpenCloseup(shelfId)
+    -- (1.4: with the new window the bookcase is the Adventures place)
+    if UI.OpenAdventuresPlace then
+        if shelfId then C.shelfId = shelfId end
+        return UI.OpenAdventuresPlace(shelfId == "waiting" and "drafts" or nil)
+    end
+    if C.in14 then C.Unmount() end
     local want = shelfId and ns.FindShelf(shelfId)
     if want and want.runs then
         -- (the unfinished books are seen in the Journal, not up close)
@@ -863,7 +858,7 @@ function C.DeletePicked()
     local n = #ids
     UI.ShowPrompt("|cffffd100Delete " .. n .. (n == 1 and " book?" or " books?") .. "|r\n|cffd7c4a3" ..
         "Their recordings stay in your Journal, so a story can be made again. This can't be undone.|r",
-        "|cffff6b6bDelete " .. n .. "|r", function()
+        "|cffa0302aDelete " .. n .. "|r", function()
             local open = ns.state.bookOpen
             for _, id in ipairs(ids) do
                 if ns.state.bookStoryId == id then ns.state.bookStoryId = nil end
@@ -880,7 +875,7 @@ function C.DeletePicked()
 end
 
 function S.CloseCloseup()
-    if not C.frame:IsShown() then return false end
+    if not C.frame:IsShown() or C.in14 then return false end
     C.picking = false
     for k in pairs(C.picked) do C.picked[k] = nil end
     C.frame:Hide()

@@ -72,9 +72,9 @@ local CHOICES = {
 -- The card's words (ASCII only; raids carry "(Alpha)", CLAUDE.md)
 local WORDS = {
     title = "Before You Set Out",
-    privacy = "Everything stays on your PC -- no internet access, never speaks in chat. Only your version number, a short note to your group when a run becomes a book, and stories you offer travel to other Retold players.",
+    privacy = "Everything stays on your PC: no internet access, never speaks in chat. Only your version number, a short note to your group when a run becomes a book, and stories you offer travel to other Retold players.",
     link = "[What is kept & Privacy]",
-    closer = "This study grows with every mile you walk. Speak in the dark of a dungeon, laugh on a long road, and live the run -- the ink remembers, and the more you adventure, the more you will find waiting on your shelves and by the fire.",
+    closer = "This study grows with every mile you walk. Speak in the dark of a dungeon, laugh on a long road, and live the run. The ink remembers, and the more you adventure, the more you will find waiting on your shelves and by the fire.",
     -- (the author 9 Dec, after the in-game look: the line must say plainly that
     -- it is there to be signed)
     signHead = "Sign Your Chronicle",
@@ -95,6 +95,12 @@ local BEGIN = { write = 0.45, sweep = 0.45, sweepPeak = 0.8, finish = 0.5, lift 
 
 local S = { rows = {} }
 UI.setup = S
+-- (1.4: no choice for reading by the fire while it is put away, ns.AWAY_PAUSED)
+if ns.AWAY_PAUSED then
+    for i = #CHOICES, 1, -1 do
+        if CHOICES[i].key == "awayReading" then table.remove(CHOICES, i) end
+    end
+end
 S.CHOICES = CHOICES   -- (the smoke test reads them)
 S.WORDS = WORDS
 S.BEGIN = BEGIN
@@ -140,7 +146,7 @@ local function Tick(item)
     b.text:SetText(Kt.Ink(item.label))
     b.why = Kt.Line(b, "italic", 15, nil, "LEFT")
     b.why:SetPoint("LEFT", b.text, "RIGHT", 0, 0)
-    b.why:SetText(Kt.Ink(" -- " .. item.why, "muted"))
+    b.why:SetText(Kt.Ink(":  " .. item.why, "muted"))
     b.over = b:CreateTexture(nil, "BACKGROUND")
     b.over:SetColorTexture(SH.ink[1], SH.ink[2], SH.ink[3], 0.08)
     b.over:SetAllPoints(b)
@@ -176,9 +182,7 @@ do
     S.stamp.art = S.stamp:CreateTexture(nil, "ARTWORK")
     S.stamp.art:SetAllPoints(S.stamp)
     S.stamp.art:SetTexture(WEL.stamp)
-    -- (a stamp pressed by hand is never quite straight; guarded: an
-    -- engine without SetRotation shows it straight)
-    if S.stamp.art.SetRotation then pcall(S.stamp.art.SetRotation, S.stamp.art, math.rad(WEL.turn or 0)) end
+    -- (1.4: straight on, square to the card: nothing is turned for looks)
 end
 
 S.title = Kt.Line(f, "title", 21, TEXT_W)
@@ -240,7 +244,7 @@ local signTop = CreateFrame("Frame", nil, f)
 signTop:SetAllPoints(pad)
 signTop:SetFrameLevel(over)
 signTop:EnableMouse(false)
-S.autoSign = signTop:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+S.autoSign = signTop:CreateFontString(nil, "OVERLAY")
 if UI.BookFont then UI.BookFont(S.autoSign, "sign", 30) end
 S.autoSign:SetJustifyH("LEFT")
 S.autoSign:SetPoint("BOTTOMLEFT", pad, "BOTTOMLEFT", 16, math.floor(SIGN_H * 0.22) - 2)
@@ -476,8 +480,6 @@ local function Finish()
     if fresh then ns.MarkWhatsNewSeen() end
     ns.MarkWelcomeShown()
     S.Close(true)
-    UI.SyncCopyChip()
-    UI.UpdateOverrideBindings()
     print("|cffffd100Retold|r |cff9aa5b4" .. WORDS.said .. "|r")
     ns.Debug("info", "welcome: " .. (first and "chronicle begun" or "ticks kept") .. " (v" .. SETUP_VERSION .. ")"
         .. (S.Drawn() and ", signed by hand" or ""))

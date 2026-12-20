@@ -1,9 +1,9 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- Quests (0.8.0: split out of Events.lua and Chronicle.lua): the quest
--- line of the live copy, and for a run the [QUEST] and [QUEST TEXT] lines,
--- finished objectives and the NPC dialogue filter.
+-- Quests (0.8.0: split out of Events.lua and Chronicle.lua): for a run
+-- the [QUEST] and [QUEST TEXT] lines, finished objectives and the NPC
+-- dialogue filter, and the title a finished quest's picture is named for.
 -- =========================================================
 local C = ns.ChronicleState
 local Run, Line, Later, Me, Trim = C.Run, C.Line, C.Later, C.Me, C.Trim
@@ -31,9 +31,6 @@ local function CaptureQuestContext(prefixLabel, questID)
     if not title or title == "" then return end
 
     lastCapturedQuestTitle = title
-    -- One quest line only: the snapshot's [Quest] line reads this. Quest
-    -- lines are no longer copied into the NPC buffer as well.
-    ns.state.lastQuestInfo = string.format("%s: %s", prefixLabel, title)
 end
 
 -- =========================================================

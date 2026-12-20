@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 -- Raid nights (1.1.0; Dev/RAID_CONTRACT.md). A raid is recorded like a
 -- dungeon at its door, one run per night, but it is not a bigger dungeon:
 --  * the people: only the inner circle (companions, friends, people met
---    before, your old party, whoever whispered to you, saved you or raised
+--    before, your old party, whoever saved you or raised
 --    you) are on the roster, up to a cap by size. Everyone else in the raid
 --    is the company: counted, never named, never kept (the guids live in
 --    memory only, for the count);
@@ -62,7 +62,7 @@ local companyNames = {}  -- run id -> { [full name, lower case] = the name }: me
 -- Why someone is of the inner circle, from a table keyed by lower-case
 -- names. Only first and last name together are one person: a full name is
 -- matched whole, and its first name alone counts only when nobody else's
--- full name in the table owns that first name (a whisper or a save that
+-- full name in the table owns that first name (a save that
 -- gave a first name only).
 local function Known(t, name)
     if type(t) ~= "table" or not name then return nil end
@@ -97,7 +97,7 @@ end
 
 -- Why this person is of the inner circle: "companion", "friend", "party"
 -- (your party before it became a raid), "met", or a hint the run noted
--- ("whisper", "save", "rez"); nil for the company
+-- ("save", "rez"); nil for the company
 local function WhyInner(name, run)
     local hints = type(run.innerHints) == "table" and run.innerHints or {}
     local hint = Known(hints, ns.StripRealm and ns.StripRealm(name) or name)
@@ -255,14 +255,7 @@ function ns.RunPersonHint(name, why)
     if not run.innerHints[key] then run.innerHints[key] = why end
     if not run.innerHints[Low(FirstOf(key))] then run.innerHints[Low(FirstOf(key))] = why end
 end
-ns.On("CHAT_MSG_WHISPER", function(_, _, author)
-    local name = ns.SafeStr(author)
-    if name then ns.RunPersonHint(name, "whisper") end
-end)
-ns.On("CHAT_MSG_WHISPER_INFORM", function(_, _, recipient)
-    local name = ns.SafeStr(recipient)
-    if name then ns.RunPersonHint(name, "whisper") end
-end)
+-- (1.4: whispers are never used as a hint: they never reach the saved file)
 
 -- ---------------------------------------------------------
 -- Marking a run as a raid night

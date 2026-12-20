@@ -19,7 +19,7 @@ local ADDON_NAME, ns = ...
 
 -- Chat that may become a companion's "Latest Chat": scene chat only.
 -- Trade, General, LFG, guild and OOC never do.
-local CONVO_CHANNELS = { Say = true, Yell = true, Emote = true, Whisper = true, Party = true, Raid = true, Instance = true }
+local CONVO_CHANNELS = { Say = true, Yell = true, Emote = true, Party = true, Raid = true, Instance = true }
 
 local function Trim(s) return ((s or ""):match("^%s*(.-)%s*$")) end
 local function Low(s) return Trim(s):lower() end
@@ -289,21 +289,13 @@ function ns.AppendConvoForPlayer(name, line)
     end
 end
 
-function ns.HandleConversationCapture(channelLabel, rawAuthor, cleanMsg, isOutgoingWhisper, whisperRecipient)
+function ns.HandleConversationCapture(channelLabel, rawAuthor, cleanMsg)
     if not CONVO_CHANNELS[channelLabel] then return end
     if ns.IsOocText(cleanMsg) or ns.IsOocText(channelLabel) then return end
     local selfShort = ns.StripRealm(UnitName("player")) or ""
     local selfFull = ns.GetUnitFullName("player") or selfShort
     local author = ns.StripRealm(rawAuthor) or "Unknown"
     local where = ns.GetCurrentWhere()
-
-    if isOutgoingWhisper then
-        local recip = ns.ResolveCanonicalPlayerName(ns.StripRealm(whisperRecipient))
-        if recip then
-            ns.AppendConvoForPlayer(recip, string.format("[Whisper | %s] %s: %s", where, selfFull, cleanMsg))
-        end
-        return
-    end
 
     local isSelf = author ~= "Unknown" and (author == selfShort or author == selfFull)
     local hasTarget = UnitExists("target") and ns.SafeBool(UnitIsPlayer("target"))
@@ -331,10 +323,9 @@ function ns.HandleConversationCapture(channelLabel, rawAuthor, cleanMsg, isOutgo
         return
     end
 
-    local isWhisper = channelLabel == "Whisper"
     local isTarget = hasTarget and (author == targetShort or author == targetFull)
     local speaker = isTarget and (targetFull or author) or ns.ResolveCanonicalPlayerName(author)
-    if isWhisper or isTarget or ns.CompanionByName(speaker) then
+    if isTarget or ns.CompanionByName(speaker) then
         ns.AppendConvoForPlayer(speaker, string.format("[%s | %s] %s: %s", channelLabel, where, speaker, cleanMsg))
     end
 end
@@ -577,12 +568,8 @@ function ns.RenameCompanion(oldKey, newName)
     return true, newName
 end
 
--- =========================================================
--- [Known Player] blocks for a snapshot. people: names that are really
--- in the snapshot (target, party, chat authors). A first name in plain
--- text never counts, so "Will", "Grace" or "Storm" in a sentence no
--- longer pull in a companion; a full name in the text still does.
--- =========================================================
+-- A companion's note on one line, cut at a word (the Full Log reads it
+-- through ns.ClipCompanionNote)
 local function ClipNote(text, max)
     text = ns.StripColors(text or ""):gsub("[\r\n]+", " ")
     text = Trim(text)
@@ -590,82 +577,6 @@ local function ClipNote(text, max)
     return text
 end
 ns.ClipCompanionNote = ClipNote
-
-function ns.GetKnownPlayerBlocks(people, bodyText)
-    if not ns.Get("knownPlayerBlocks") then return {} end
-    local players = RetoldDB.players
-    local haystack = ns.StripColors(bodyText or ""):lower()
-    local picked, order = {}, {}
-    local function Pick(key, rank)
-        -- (1.0: the Include switch is gone; an old "never" or "always"
-        -- saved on a companion is no longer read)
-        if key and players[key] and not picked[key] then
-            picked[key] = rank
-            table.insert(order, key)
-        end
-    end
-    for i, name in ipairs(people or {}) do Pick(ns.CompanionByName(name), i) end
-    for key in pairs(players) do
-        if HasLast(key) and #key >= 5 and haystack:find(key:lower(), 1, true) then Pick(key, 900) end
-    end
-    table.sort(order, function(a, b)
-        if picked[a] ~= picked[b] then return picked[a] < picked[b] end
-        return a < b
-    end)
-
-    local max, noteMax = ns.KNOWN_PLAYER_MAX, ns.KNOWN_NOTE_MAX
-    local blocks = {}
-    for _, key in ipairs(order) do
-        if #blocks >= max then break end
-        local d = players[key]
-        local kind = d.kind or "player"
-        local label = (kind == "npc" and "[Known NPC:") or (kind == "pet" and "[Known Pet:") or "[Known Player:"
-        local cf = d.classFile or ns.ClassToken(d.class)
-        local shown = cf and ns.ColorizeClass(key, cf) or ns.ColorText(key, ns.COLORS.speaker)
-        if kind == "pet" then shown = ns.ColorText(ns.FormatPet(key, Trim(d.race) ~= "" and Trim(d.race) or nil), ns.COLORS.speaker) end
-        local lines = { ns.ColorText(label, ns.COLORS.gold) .. " " .. shown .. ns.ColorText("]", ns.COLORS.gold) }
-        -- 0.8.0: the epithet first, the tags with the relationship
-        if Trim(d.epithet) ~= "" then
-            table.insert(lines, ns.ColorText("Epithet:", ns.COLORS.lootType) .. " " .. ns.ColorText(ClipNote(d.epithet, 80), ns.COLORS.softWhite))
-        end
-        local rel = {}
-        local tagText = ns.CompanionTagText(d, false)
-        if tagText ~= "" then table.insert(rel, tagText) end
-        if Trim(d.relationship) ~= "" then table.insert(rel, Trim(d.relationship)) end
-        if Trim(d.tone) ~= "" then table.insert(rel, Trim(d.tone)) end
-        if #rel > 0 then
-            table.insert(lines, ns.ColorText("Relationship:", ns.COLORS.lootType) .. " " .. ns.ColorText(table.concat(rel, ", "), ns.COLORS.softWhite))
-        end
-        local who = ClipNote(d.note, noteMax)
-        -- 1.1.0: no note written: their story so far stands in for it
-        -- (zero-homework players still give the AI something to read)
-        if who == "" and ns.BuildCompanionStory then
-            local ok, story = pcall(ns.BuildCompanionStory, key)
-            if ok and type(story) == "table" and story.state == "story" then who = ClipNote(story.text, 300) end
-        end
-        table.insert(lines, ns.ColorText("Who they are:", ns.COLORS.lootType) .. " "
-            .. (who ~= "" and ns.ColorText(who, ns.COLORS.softWhite) or ns.ColorText("None", ns.COLORS.muted)))
-        -- 0.8.0: how you met, in sentences (MetPeople.lua)
-        local hist = ns.MetHistoryText and ClipNote(ns.MetHistoryText(key), 240) or ""
-        if hist ~= "" then
-            table.insert(lines, ns.ColorText("History:", ns.COLORS.lootType) .. " " .. ns.ColorText(hist, ns.COLORS.softWhite))
-        end
-        -- Skip chat lines the copy already shows, so nothing is pasted twice
-        local fresh = {}
-        for _, line in ipairs(type(d.chatHistory) == "table" and d.chatHistory or {}) do
-            local plainLine = ns.StripColors(line or "")
-            local msg = plainLine:match("^%[[^%]]*%]%s*[^:]+:%s*(.+)$") or plainLine
-            msg = Trim(msg):lower()
-            if msg ~= "" and not haystack:find(msg, 1, true) then table.insert(fresh, line) end
-        end
-        if #fresh > 0 then
-            table.insert(lines, ns.ColorText("Latest Chat:", ns.COLORS.lootType))
-            for _, line in ipairs(fresh) do table.insert(lines, ns.ColorText(line, ns.COLORS.text)) end
-        end
-        table.insert(blocks, table.concat(lines, "\n"))
-    end
-    return blocks
-end
 
 -- Companions around you right now (0.8.0): only while the game still draws
 -- them: your target or mouseover, a group member in view, or a nameplate.
@@ -676,7 +587,6 @@ ns.On({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANG
     "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE" }, function() near.dirty = true end)
 function ns.NearbyCompanions()
     local out, seen = {}, {}
-    if not ns.RpCopyOn() then return out end
     local function Add(key, why)
         if key and not seen[key] and RetoldDB.players[key] then
             seen[key] = true

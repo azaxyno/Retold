@@ -335,13 +335,13 @@ T["stretch.solo"] = { "{who} fought on, mostly against {foes}.", "{fights} went 
 
 -- bosses
 T["boss.killQuick"] = { "{foe} fell quickly.", "{foe} did not last long.", "{foe} was down almost before it began.", "It was over fast: {foe} fell." }
-T["boss.kill"] = { "{foe} fell.", "{foe} was slain.", "{foe} went down.", "Next to fall was {foe}.", "They brought down {foe}.", "{foe} did not get up again." }
+T["boss.kill"] = { "{foe} fell.", "{foe} was slain.", "{foe} was brought down.", "Next to fall was {foe}.", "They brought down {foe}.", "{foe} did not get up again." }
 -- (1.0: a quiet one right after another, so two kills never read alike)
 T["boss.killAnother"] = { "Not long after, {foe} fell too.", "{foe} fell soon after.", "Before long {foe} was down as well." }
 T["boss.killAsSaid"] = { "Before long {foe} lay dead.", "Soon {foe} lay dead." }
 T["boss.killLong"] = { "{foe} fell after a long fight.", "It was a long fight, but {foe} fell.", "{foe} held out a long time, but fell in the end." }
 T["boss.killTries"] = { "{foe} fell on the {nth} attempt.", "On the {nth} attempt {foe} fell." }
-T["boss.fastest"] = { "None of the others fell faster.", "Nothing else in there went down so fast.", "It was the quickest of the great fights that day." }
+T["boss.fastest"] = { "None of the others fell faster.", "Nothing else in there fell so fast.", "It was the quickest of the great fights that day." }
 T["boss.slowest"] = { "It was the longest fight of the day.", "Nothing else in there held out so long." }
 T["boss.fastestLord"] = { "No other lord in there fell so fast.", "None of the other lords was over so quickly." }
 T["boss.slowestLord"] = { "No other lord in there held out so long.", "None of the other lords held out so long." }
@@ -353,27 +353,27 @@ T["boss.yell"] = { "{who} shouted:", "{who} cried out:" }
 T["npc.said"] = { "{who} said:", "{who} called out:", "{who} spoke up:" }
 
 -- a fall of the party
-T["fall.one"] = { "{who} fell to {foes}.", "{foes} killed {who}." }
+T["fall.one"] = { "{who} fell to {foes}.", "{foes} struck {who} down." }
 -- the same person falls again to the same foes: one more fall, not the same
 -- sentence twice (1.1.0)
 -- (another of the party down to the same foes soon after: never the
 -- same sentence turned around, "X fell to A. A killed Y.")
-T["fall.too"] = { "{who} fell the same way soon after.", "{who} went down next, the same way." }
-T["fall.again"] = { "{who} fell again.", "{who} went down a second time.", "Then {who} fell once more." }
-T["fall.onePlain"] = { "{who} died.", "{who} fell." }
-T["fall.first"] = "in the fight against {foes}, {who} went down"
-T["fall.firstPlain"] = "{who} went down"
+T["fall.too"] = { "{who} fell the same way soon after.", "{who} fell next, the same way." }
+T["fall.again"] = { "{who} fell again.", "{who} fell a second time.", "Then {who} fell once more." }
+T["fall.onePlain"] = { "{who} was struck down.", "{who} fell." }
+T["fall.first"] = "in the fight against {foes}, {who} fell"
+T["fall.firstPlain"] = "{who} fell"
 T["fall.then"] = ", then {who}"
 T["fall.thenMore"] = ", then {n} more"
 T["fall.thenRest"] = ", then the rest"
-T["fall.restFollowed"] = { "The rest followed one by one.", "The others went down after, one by one." }
+T["fall.restFollowed"] = { "The rest followed one by one.", "The others fell after, one by one." }
 -- (1.2) a second fall of the whole party right after the first is told short
-T["fall.allAgain"] = { "Again they all went down, {who} first.", "Again none of them was left standing; {who} fell first." }
-T["fall.allAgainTo"] = { "Again they all went down to {foes}, {who} first.", "Again {foes} left none of them standing; {who} fell first." }
-T["fall.sameOrder"] = { "It went the same way again: {first} first, then {rest}.", "Again {first} went down first, then {rest}." }
+T["fall.allAgain"] = { "Again they all fell, {who} first.", "Again none of them was left standing; {who} fell first." }
+T["fall.allAgainTo"] = { "Again they all fell to {foes}, {who} first.", "Again {foes} left none of them standing; {who} fell first." }
+T["fall.sameOrder"] = { "It went the same way again: {first} first, then {rest}.", "Again {first} fell first, then {rest}." }
 -- (1.2: someone who fell later in the same fight; "held on" belongs only to one who did not fall)
-T["fall.followedOne"] = { "One more went down a little after.", "Another fell soon after." }
-T["fall.followed"] = { "{who} went down a little after.", "{who} fell soon after." }
+T["fall.followedOne"] = { "One more fell a little after.", "Another fell soon after." }
+T["fall.followed"] = { "{who} fell a little after.", "{who} fell soon after." }
 T["fall.pet"] = "{whose} {family} {pet} fell too."
 T["fall.petPlain"] = "{whose} pet {pet} fell too."
 T["fall.later"] = "{later}, "
@@ -387,7 +387,7 @@ T["fall.alone"] = "{who} finished the fight alone."
 T["fall.finished"] = "{who} finished the fight."
 T["fall.longest"] = { "None of the fights on the way had lasted so long.", "It was the hardest fight on the way." }
 T["fall.onlyWipe"] = { "It was the only time all of them fell.", "Only once in the run did the whole party go down." }
-T["fall.nthWipe"] = { "It was the {nth} time all of them fell.", "For the {nth} time in the run the whole party went down." }
+T["fall.nthWipe"] = { "It was the {nth} time all of them fell.", "For the {nth} time in the run the whole party fell." }
 T["fall.blame"] = "{n} of them took the blame for it."
 T["fall.bossClose"] = "It happened against {foe}, who was nearly beaten."
 T["fall.boss"] = "It happened against {foe}."
@@ -568,13 +568,10 @@ T["errand.news"] = { "{to} listened, and said:", "{to} said:", "{to} had this to
 -- the last errand taken on, when the book ends before it is done
 T["end.ahead"] = { "Before the day was out, {giver} had one more thing to ask:", "And there was already more to do. {giver} said:",
     "The last word that day was {giver}'s:" }
--- 1.0: strangers met on the road (NarratorRoad.lua). Never what was said
--- in a whisper: only that they met and talked. In character the same.
+-- 1.0: strangers met on the road (NarratorRoad.lua). From 1.4 only kin who
+-- greeted each other and a stranger's fuss: whispers are never saved.
 T["stranger.kin"] = { "On the way {who} crossed paths with {first}, another {family}, and they greeted each other like kin.",
     "{who} met {first}, a stranger who was also a {family}, and the two of them stopped a moment over it." }
-T["stranger.kinTalk"] = { "On the way {who} crossed paths with {first}, another {family}, and the two of them stopped to talk a while.",
-    "{who} met a stranger who was also a {family}: {first}. They found plenty to talk about." }
-T["stranger.talk"] = { "{who} fell to talking with a passer-by, {first}.", "A stranger, {first}, stopped {who}, and they talked a while." }
 T["stranger.fuss"] = { "A passer-by, {first}, made quite a fuss of {who}.", "{first}, a stranger, would not leave {who} alone." }
 -- 1.0: a fight on the road alone worth its own line
 T["fight.fled"] = { "{foes} came at {who}, and turned to run when it went badly for them.",
@@ -593,7 +590,7 @@ T["note.own"] = { "{who} made a note of it:", "{who} wrote down a thought:" }
 -- 0.8.3: a marked moment as one short line (the Journal and the book's
 -- look back, Stories/MarkWords.lua). In character later: "grew
 -- stronger" for a level, "came upon" for a find.
-T["mark.boss"] = "{foe} went down."
+T["mark.boss"] = "{foe} was brought down."
 T["mark.fall"] = "{who} fell."
 T["mark.fallFoe"] = "{who} fell to {foe}."
 T["mark.wipe"] = "The party fell."
@@ -836,7 +833,7 @@ T["back.alone"] = { "It nearly ended them all: only {who} was still standing.", 
 T["back.saved"] = { "{by} pulled {who} back from the brink.", "{who} was all but lost when {by} pulled {him} back." }
 T["back.bosses"] = { "{n} of its great foes fell.", "{n} great foes fell before them." }
 T["back.boss"] = "{foe} fell."
-T["back.wipes"] = { "All of them fell {times}, and talked about why.", "The whole party went down {times}." }
+T["back.wipes"] = { "All of them fell {times}, and talked about why.", "The whole party fell {times}." }
 T["back.noDeaths"] = "Nobody died."
 -- (the one who said it is always named, and only a line with its setup
 -- goes on a back cover: back.gemFight and the others above)

@@ -25,7 +25,9 @@ local ADDON_NAME, ns = ...
 -- with the renamed one (rec.owner) and the name is free.
 --
 -- Who a character is (written at every login and level-up, nothing shown):
---   chars[key].guid, .class (class file), .level, .name, .seenAt
+--   chars[key].guid, .class (class file), .level, .name, .seenAt, .sex
+--   (1.4: sex is the game's 2 or 3, so a book of another character on the
+--   account says she or he)
 -- A character from before 1.2 is told by its own newest run: its own line
 -- in the roster holds its GUID, class and level.
 --
@@ -39,7 +41,7 @@ local ADDON_NAME, ns = ...
 -- note and the window are in UI/UI_CharRename.lua.
 -- =========================================================
 ns.RENAME_MIN_LEVEL = 10
-local IDENT = { guid = true, class = true, level = true, name = true, seenAt = true, renameAsked = true, realm = true }
+local IDENT = { guid = true, class = true, level = true, name = true, seenAt = true, renameAsked = true, realm = true, sex = true }
 
 local function DB() return type(RetoldDB) == "table" and RetoldDB or nil end
 local function Num(x) return tonumber(x) or 0 end
@@ -77,8 +79,14 @@ function ns.WhoAmI()
         cls = ok and ns.SafeStr(file) or nil
     end
     local lvl = UnitLevel and ns.SafeNum(UnitLevel("player")) or nil
+    local sex
+    if UnitSex then
+        local ok, v = pcall(UnitSex, "player")
+        v = ok and ns.SafeNum(v) or nil
+        if v == 2 or v == 3 then sex = v end
+    end
     return { key = ns.MyCharKey(), name = ns.Me(), realm = ns.MyRealm(), guid = guid ~= "" and guid or nil,
-        class = cls ~= "" and cls or nil, level = lvl and lvl > 0 and lvl or nil }
+        class = cls ~= "" and cls or nil, level = lvl and lvl > 0 and lvl or nil, sex = sex }
 end
 
 local function Stamp()
@@ -89,6 +97,7 @@ local function Stamp()
     c.guid = me.guid or c.guid
     c.class = me.class or c.class
     c.level = me.level or c.level
+    c.sex = me.sex or c.sex
     c.seenAt = time and time() or c.seenAt
 end
 ns.StampCharacter = Stamp
@@ -430,9 +439,9 @@ ns.RegisterMessage("renamed", { head = "A new name?", exempt = true })
 ns.On("PLAYER_LOGIN", function()
     pcall(Stamp)
 end)
-ns.On("PLAYER_LEVEL_UP", function(lvl)
+ns.On("PLAYER_LEVEL_UP", function(_, lvl)
     local c = ns.CharState()
-    c.level = tonumber(lvl) or c.level
+    c.level = ns.SafeNum(lvl) or c.level
 end)
 ns.On("PLAYER_ENTERING_WORLD", function()
     if asked or not (C_Timer and C_Timer.After) then return end

@@ -9,7 +9,8 @@ local ADDON_NAME, ns = ...
 --   RetoldDB.seasons[id] = { id, char, key, place, core = { names },
 --       firstAt, lastAt, entries = { { runId, at, secs, kills, wipes,
 --       deaths, dayPart, finds = { { item, who, q } }, joined = { names },
---       missing = { names }, fell = name, quote = { who, text } } },
+--       missing = { names }, fell = name, quote = { who, text },
+--       lords = { names } (1.4, optional: older entries hold the count only) } },
 --       storyId, closed }                      (saved-data step 41)
 --   ns.SeasonFor(run)    the open season this run belongs to, or nil
 --   ns.SeasonFold(run)   adds the run's entry (once) and writes the book;
@@ -185,8 +186,14 @@ local function Entry(run, season)
             end
         end
     end
+    -- (1.4) which lords fell, by name; kept short
+    local lords = {}
+    for _, n in ipairs(type(run.bossKills) == "table" and run.bossKills or {}) do
+        if type(n) == "string" and n ~= "" and #lords < 12 then lords[#lords + 1] = n end
+    end
     return {
         runId = run.id,
+        lords = lords,
         at = tonumber(run.startTime) or time(),
         secs = math.floor(tonumber(ns.GetRunDuration and ns.GetRunDuration(run)) or 0),
         kills = #(type(run.bossKills) == "table" and run.bossKills or {}),
@@ -315,6 +322,7 @@ function ns.BuildSeasonFullLog(season)
             Add("- Lords fell: " .. (tonumber(e.kills) or 0) .. "; wipes: " .. (tonumber(e.wipes) or 0) .. "; falls: " .. (tonumber(e.deaths) or 0)
                 .. "; " .. ((ns.FormatDuration and ns.FormatDuration(tonumber(e.secs) or 0):gsub(" 00s$", "")) or "?"))
         end
+        if type(e.lords) == "table" and #e.lords > 0 then Add("- Lords: " .. table.concat(e.lords, ", ")) end
         local joined, missing = Joined(e.joined), Joined(e.missing)
         if joined ~= "" then Add("- Joined (new to the crew): " .. joined) end
         if missing ~= "" then Add("- Missing (of the crew): " .. missing) end

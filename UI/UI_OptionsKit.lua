@@ -50,6 +50,19 @@ function K.Frame(f, fill)
     return fr
 end
 
+-- (1.4, package 3E) the tick box's template through the native art door:
+-- the modern one where the game has it, today's UICheckButtonTemplate else
+K.TICK_FALLBACK = "UICheckButtonTemplate"
+function K.TickTemplate()
+    if not K.tick then
+        local N = UI.Native
+        local ok, t = pcall(function() return N and N.TemplateFor and N.TemplateFor("tickBox") end)
+        K.tick = (ok and type(t) == "string" and t) or K.TICK_FALLBACK
+    end
+    return K.tick
+end
+function K.NativeTick() return K.TickTemplate() ~= K.TICK_FALLBACK end
+
 local function Tip(self)
     local d = self.def or self
     if d.tip or self.tipLine then
@@ -58,12 +71,16 @@ local function Tip(self)
 end
 
 -- A framed parchment button. style: "gold" (default), "tool" or "danger"
+-- (Build 5: every style is the one parchment button of the sweep,
+-- UI.PaperButtonLook: cream paper, sepia edge, dark ink, never red; a
+-- "danger" one still asks before it acts, in its own words)
 function K.Button(parent, text, tip, onClick, style)
     local b = UI.CreateSleekButton(parent, 120, 24, nil, style or "gold")
+    b.optStyle = style or "gold"
     b.framed = true
     b.ApplyNormalLook()
     b:SetText(text)
-    K.Frame(b)
+    if UI.PaperButtonLook then UI.PaperButtonLook(b) else K.Frame(b) end
     b.minW, b.extraW = 72, 14
     b.optKind = "button"
     local plain = tostring(text or "")
@@ -121,7 +138,7 @@ function K.Row(parent, d)
     row.hover = Solid(row, "BACKGROUND", K.HOVER, -3)
     row.hover:SetAllPoints(row)
     row.hover:Hide()
-    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.label = UI.BookText(row, "OVERLAY", "body", 12)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
     if s.choices then
@@ -135,7 +152,7 @@ function K.Row(parent, d)
         row.prev:SetPoint("LEFT", box, "LEFT", 1, 0)
         row.next = Arrow(box, ">", function() Step(row, 1) end)
         row.next:SetPoint("RIGHT", box, "RIGHT", -1, 0)
-        row.value = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.value = UI.BookText(box, "OVERLAY", "body", 12)
         row.value:SetPoint("LEFT", row.prev, "RIGHT", 2, 0)
         row.value:SetPoint("RIGHT", row.next, "LEFT", -2, 0)
         row.value:SetJustifyH("CENTER")
@@ -147,7 +164,7 @@ function K.Row(parent, d)
         end
     else
         row.optKind = "check"
-        local cb = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        local cb = CreateFrame("CheckButton", nil, row, K.TickTemplate())
         cb:SetSize(22, 22)
         cb:SetPoint("LEFT", row, "LEFT", 0, 0)
         cb:SetScript("OnClick", function() Step(row, 1) end)
@@ -204,7 +221,7 @@ function K.Number(parent, key, label, tip)
     row.findLabel, row.findTip = label, tip
     row.tipLine = (tip or "") .. string.format(" From %d to %d. Default %d.", s.min, s.max, s.default)
     row.tipAnchor = "ANCHOR_BOTTOM"
-    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.label = UI.BookText(row, "OVERLAY", "body", 12)
     row.label:SetPoint("LEFT", row, "LEFT", 2, 0)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
@@ -222,7 +239,7 @@ function K.Number(parent, key, label, tip)
     eb:SetNumeric(true)
     eb:SetMaxLetters(7)
     eb:SetJustifyH("CENTER")
-    if eb.SetFontObject then pcall(eb.SetFontObject, eb, "GameFontHighlightSmall") end
+    UI.BookFont(eb, "body", 12)
     -- (the paper's ink draws no line under it: the box has its own frame)
     eb.rpcLine = true
     local frameBox = CreateFrame("Frame", nil, holder)
@@ -265,10 +282,10 @@ end
 -- get and set)
 -- ---------------------------------------------------------
 function K.GridCheck(parent, d, isOn, setOn, prefix)
-    local cb = CreateFrame("CheckButton", prefix and (prefix .. d.key) or nil, parent, "UICheckButtonTemplate")
+    local cb = CreateFrame("CheckButton", prefix and (prefix .. d.key) or nil, parent, K.TickTemplate())
     cb:SetSize(22, 22)
     cb.optKind = "grid"
-    local lbl = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local lbl = UI.BookText(cb, "OVERLAY", "body", 12)
     lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     lbl:SetJustifyH("LEFT")
     lbl:SetWordWrap(false)
@@ -393,7 +410,7 @@ end
 -- opts: muted (default true), font, shown
 function Sec:Text(text, opts)
     opts = opts or {}
-    local fs = UI.Label(self.frame, "", opts.font or "GameFontHighlightSmall")
+    local fs = UI.Label(self.frame, "", opts.font)
     fs:SetJustifyV("TOP")
     fs:SetWordWrap(true)
     if fs.SetSpacing then fs:SetSpacing(2) end

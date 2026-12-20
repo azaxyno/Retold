@@ -16,7 +16,7 @@ local UI = ns.UI
 -- owner.tipOwner: the tooltip hangs on another frame (a row of buttons);
 -- owner.tipAnchor: which side ("ANCHOR_RIGHT", "ANCHOR_TOP", ...).
 -- The tooltip always stays inside the window and off its top bar.
--- Its look is the theme's `tip` (UI_RoomTheme.lua).
+-- Its look is the theme's `tip` (UI_StudyTheme.lua).
 -- =========================================================
 local T = UI.ROOM_THEME
 local TP = T.tip
@@ -81,7 +81,7 @@ local function Slip()
     f.shadow:SetVertexColor(0, 0, 0, TP.shadow[3])
     f.shadow:SetPoint("TOPLEFT", TP.shadow[1], TP.shadow[2])
     f.shadow:SetPoint("BOTTOMRIGHT", TP.shadow[1], TP.shadow[2])
-    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title = UI.BookText(f, "OVERLAY", "body", 12)
     f.lines = {}
     ns.WatchFrame(f, "paper tooltip")
     Tip.frame = f
@@ -91,7 +91,7 @@ end
 local function Line(f, i)
     local fs = f.lines[i]
     if fs then return fs end
-    fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs = UI.BookText(f, "OVERLAY", "body", 12)
     f.lines[i] = fs
     return fs
 end
@@ -229,7 +229,8 @@ local function GameTip(owner, anchor, title, ...)
     if GameTooltip.SetClampedToScreen then pcall(GameTooltip.SetClampedToScreen, GameTooltip, true) end
     GameTooltip:SetText(title or "", 1, 1, 1)
     for i = 1, select("#", ...) do
-        GameTooltip:AddLine((select(i, ...)), 0.82, 0.82, 0.82, true)
+        local l = select(i, ...)
+        if l and l ~= "" then GameTooltip:AddLine(l, 0.82, 0.82, 0.82, true) end
     end
     GameTooltip:Show()
 end
@@ -328,8 +329,33 @@ end
 -- the game's side-by-side comparison with what you wear never opens (the
 -- player's own compare setting is left alone). extra: grey lines under it.
 -- Returns the tooltip, or nil when the game would not show the link.
+-- (19 Dec) Inside the book reader an item is told on our own parchment
+-- slip, never on the game's dark tooltip: its name and the grey lines under
+-- it. A reader registers its frames here (UI.PaperItemRoot); anything under
+-- one of them takes the slip.
+UI.paperItemRoots = UI.paperItemRoots or {}
+function UI.PaperItemRoot(frame) if frame then UI.paperItemRoots[frame] = true end end
+local function UnderPaperRoot(owner)
+    local p = owner
+    for _ = 1, 16 do
+        if type(p) ~= "table" then return false end
+        if UI.paperItemRoots[p] then return true end
+        p = p.GetParent and p:GetParent()
+    end
+    return false
+end
+function UI.PaperItemTip(owner, link, extra, name)
+    name = name or (type(link) == "string" and link:match("|h%[(.-)%]|h")) or (type(link) == "string" and link:match("%[(.-)%]"))
+    if not name or name == "" then return nil end
+    local lines = {}
+    for _, l in ipairs(type(extra) == "table" and extra or {}) do lines[#lines + 1] = l end
+    UI.Tooltip(owner, name, unpack(lines))
+    Tip.paperItem = true
+    return Tip.frame or true
+end
 function UI.ItemTip(owner, anchor, link, extra)
     if not (link and CreateFrame) then return nil end
+    if UnderPaperRoot(owner) then return UI.PaperItemTip(owner, link, extra) end
     if not UI.itemTip then
         local ok, tip = pcall(CreateFrame, "GameTooltip", "RetoldItemTip", UIParent, "GameTooltipTemplate")
         if not ok or not tip then return nil end
@@ -346,4 +372,8 @@ function UI.ItemTip(owner, anchor, link, extra)
 end
 function UI.HideItemTip()
     if UI.itemTip then UI.itemTip:Hide() end
+    if Tip.paperItem then
+        Tip.paperItem = nil
+        UI.HideTooltip()
+    end
 end

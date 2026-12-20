@@ -161,13 +161,26 @@ local function Person(story, name)
 end
 
 -- The tail a memory may carry: its bank group and facts, or nil
-local function Tail(m, group, seed)
+local function Tail(m, group, seed, st)
     if not (m.person and RECALL.tailAfter[group]) then return nil end
     if Rc.Hash(tostring(seed) .. ":tail") % RECALL.tailOneIn ~= 0 then return nil end
+    -- (1.4, Recall 2.0) never a tail right after a memory that had one
+    if Rc.On and Rc.On() and st and #st.log > 0 and st.log[#st.log].tail then return nil end
     local books = (Rc.booksWith or {})[tostring(m.person):lower()]
     if not books then return nil end
     if books >= 2 then return "tail.more", { more = true } end
     return "tail.gone", { gone = true }
+end
+
+-- (1.4) the tails said lately, newest last: the same tail is stepped past
+function Rc.TailRing(st)
+    local ring = {}
+    if not st then return ring end
+    for i = #st.log, 1, -1 do
+        if #ring >= RECALL.rest.tails then break end
+        if st.log[i].tail then table.insert(ring, 1, st.log[i].tail) end
+    end
+    return ring
 end
 
 -- The thought a memory may carry: the bank's line or nil
@@ -272,7 +285,7 @@ function Rc.PlaceNumber(story)
     local list, seen = {}, {}
     for _, s in ipairs(RetoldDB.stories) do
         if type(s) == "table" and s.id and not s.example and (s.kind == "dungeon" or s.kind == "world")
-            and not tostring(s.runId or ""):find("^sim_") and not s.isSimulated then
+            and not tostring(s.runId or ""):find("^sim_") and not s.isSimulated and s.volumeId == nil then
             local owner = ns.OwnerOf(s)
             local run = RunOf(s)
             if (s.id == story.id or (owner and ns.SameCharacter(owner, me))) and not seen[run] and Rc.Place(s):lower() == key then
@@ -304,7 +317,8 @@ function Rc.Attr(story)
     local title = tostring(story.title or "")
     title = (ns.StripColors and ns.StripColors(title) or title):gsub('[|"]', "")
     if title == "" then return nil end
-    local count, index = Rc.PlaceNumber(story)
+    local count, index = 1, 1
+    if story.volumeId == nil then count, index = Rc.PlaceNumber(story) end
     local slots = { title = title }
     local long, short = A.single, A.short
     if count >= 2 and index >= 13 then
@@ -348,20 +362,27 @@ function Rc.Word(m, story, trigger, st, now, seed)
         slots.did, didFrame = did, ns.BankFrameKey("recall", g, at)
     end
     slots.who = slots.who or (m.who and First(m.who)) or nil
-    slots.place = Rc.Place(story)
+    -- (1.4) a moment of the road keeps its own place and time (the reunion
+    -- ladder's first rung); a book's memory says the book's
+    slots.place = m.placeName and Rc.Place({ zone = m.placeName, kind = "world" }) or Rc.Place(story)
     slots.Place = Cap(slots.place)
     if slots.foe then slots.Foe = Cap(slots.foe) end
-    slots.when = Rc.When(now - (story.endTime or now))
+    slots.when = Rc.When(now - (tonumber(m.at) or story.endTime or now))
     slots.When = Cap(slots.when)
     if m.quote then slots.quote = '"' .. tostring(m.text) .. '"' end
     local ring = st and Rc.FrameRing(st) or nil
     local text, at = Say(group, facts, slots, seed, ring)
     if not text then return nil end
     text = Cap(text)
-    local tailGroup, tailFacts = Tail(m, group, seed)
+    local tailGroup, tailFacts = Tail(m, group, seed, st)
+    local tailFrame
     if tailGroup then
-        local tail = Say(tailGroup, tailFacts, slots, tostring(seed) .. ":tail", ring)
-        if tail then text = text .. " " .. Cap(tail) end
+        local tailRing = (Rc.On and Rc.On() and st) and Rc.TailRing(st) or ring
+        local tail, tat = Say(tailGroup, tailFacts, slots, tostring(seed) .. ":tail", tailRing)
+        if tail then
+            text = text .. " " .. Cap(tail)
+            tailFrame = ns.BankFrameKey("recall", tailGroup, tat)
+        end
     end
     local thought = Thought(group, facts, slots, trigger, st, tailGroup ~= nil, seed)
     if thought then text = text .. " " .. thought end
@@ -375,6 +396,14 @@ function Rc.Word(m, story, trigger, st, now, seed)
         out.line, out.who = text, ""
     end
     out.didFrame = didFrame
+    out.tailFrame = tailFrame
+    -- (1.4, A-Q3) a banter: the answer on its own line under the first
+    if m.text2 then
+        out.line2 = '"' .. tostring(m.text2) .. '"'
+        out.banter = true
+    end
+    -- (1.4) a moment of the road opens its volume at that moment
+    out.volume = m.volume
     -- where it stands in the book (only while it shows; never saved)
     out.moment = m.moment
     out.head = Head(trigger, slots, seed)
@@ -382,7 +411,7 @@ function Rc.Word(m, story, trigger, st, now, seed)
     out.attr, out.attrShort, out.zoneCount, out.zoneIndex = Rc.Attr(story)
     for _, p in ipairs(type(story.participants) == "table" and story.participants or {}) do
         local first = type(p) == "table" and First(p.name) or nil
-        if first and first ~= "" and (out.line .. " " .. out.who):find(first, 1, true) then
+        if first and first ~= "" and (out.line .. " " .. (out.line2 or "") .. " " .. out.who):find(first, 1, true) then
             out.names[#out.names + 1] = { text = first, classFile = p.classFile }
         end
     end

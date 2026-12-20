@@ -12,7 +12,14 @@ local ADDON_NAME, ns = ...
 function ns.EffectiveRunKind(adv)
     if type(adv) ~= "table" then return "world" end
     if adv.kind ~= "world" then return adv.kind end
-    if type(adv.bossKills) == "table" and #adv.bossKills > 0 then return "dungeon" end
+    if type(adv.bossKills) == "table" and #adv.bossKills > 0 then
+        -- (1.4) a run made by 1.4.0 or later switches to a dungeon run itself on going in
+        -- (Recording/Runs.lua), so one still saved as open world with no instance id met
+        -- its lord on the road: a road day, told as one (a world boss)
+        local v = type(adv.addonVersion) == "string" and adv.addonVersion:match("^%d+%.%d+%.?%d*") or nil
+        if not adv.instanceID and v and ns.CompareVersions(v, "1.4.0") >= 0 then return "world" end
+        return "dungeon"
+    end
     return "world"
 end
 -- 1.1.0: which story template a run is told by: a raid night with the raid

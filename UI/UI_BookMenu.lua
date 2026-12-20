@@ -85,7 +85,7 @@ do
     pop:SetFrameStrata("TOOLTIP")
     pop:Hide()
     UI.ApplyStoryTomeLook(pop)
-    pop.name = pop:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pop.name = UI.BookText(pop, "OVERLAY", "label", 12)
     pop.name:SetPoint("BOTTOM", 0, 8)
     pop.name:SetWidth(176)
     pop.name:SetWordWrap(false)
@@ -206,15 +206,14 @@ do
         if LevelCard(owner, link) then return end
         -- 1.0: the red "Told freely" mark says what it means
         if link == "rpcnote:free" then
-            GameTooltip:SetOwner(owner or UIParent, "ANCHOR_CURSOR")
-            GameTooltip:SetText("Told freely", 0.70, 0.08, 0.06)
+            -- (Round B2, noticed 871: the book's parchment tip, not the game's dark one)
             -- (1.1.0: and which numbers, at most 8; a friend's book has none)
             local st = K.CurrentStory and K.CurrentStory() or nil
             local free = st and ns.StoryToldFreely and ns.StoryToldFreely(st)
-            for _, e in ipairs(free and free.list or {}) do
-                GameTooltip:AddLine(ns.StripColors(ns.StrayWords(e)), 0.85, 0.80, 0.70, true)
-            end
-            GameTooltip:Show()
+            local lines = {}
+            for _, e in ipairs(free and free.list or {}) do lines[#lines + 1] = ns.StripColors(ns.StrayWords(e)) end
+            UI.Tooltip(owner or UIParent, "|cffb31410Told freely|r", unpack(lines))
+            K.tipSeen = "told freely: parchment, " .. #lines .. " lines"
             return
         end
         -- 0.7.1: an item icon shows the real item (without side-by-side gear comparison)
@@ -227,9 +226,8 @@ do
                 if ok and type(l) == "string" then itemLink = l end
             end
             if itemLink and UI.ItemTip and UI.ItemTip(owner or UIParent, "ANCHOR_CURSOR", itemLink) then return end
-            GameTooltip:SetOwner(owner or UIParent, "ANCHOR_CURSOR")
-            GameTooltip:SetText(((itemName or ""):gsub("_", " ")))
-            GameTooltip:Show()
+            UI.Tooltip(owner or UIParent, ((itemName or ""):gsub("_", " ")))
+            K.tipSeen = "item name: parchment"
             return
         end
         local sid, idx = tostring(link or ""):match("^rpcboss:(.-):(%d+)$")
@@ -255,7 +253,7 @@ do
     local function Leave()
         PopOut()
         UI.HideItemTip()
-        GameTooltip:Hide()
+        UI.HideTooltip()
         if UI.levelCard then UI.levelCard.Hide() end
     end
     for _, pg in ipairs(K.pages) do
@@ -267,7 +265,7 @@ do
     K.frame:HookScript("OnHide", function()
         PopOut(true)
         UI.HideItemTip()
-        GameTooltip:Hide()
+        UI.HideTooltip()
         if UI.levelCard then UI.levelCard.Hide() end
     end)
 end

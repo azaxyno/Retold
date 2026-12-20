@@ -42,7 +42,7 @@ THE RAID NIGHT (THESE RULES WIN OVER THE READING RULES ABOVE)
 7. GROWING STRONGER in a raid: a [LEVEL] line is a small moment, never a number, and only a milestone (every tenth) is told, solemn and brief, wrapped in its level mark; the rest is left out. A raid has no weather to invent. Never say "raid", "boss", "pull", "wipe", "lockout", "tier" or "set bonus" in the prose: say the hall, the lord, the stand, the long fall, the return, the gathered pieces.
 8. A "Returned:" or "Previously:" line means this night follows an earlier one: open on what changed in plain words (a lord that fell at last, a further hall, a friend who joined or left), never a retelling.
 9. Names: the Inner Circle only. <NAME_RULE>
-10. Name the inner circle when they fall, save a friend, or speak, while keeping the rest of the raid as a collective band, warband, or host. Tell a friend's fall in one sentence using the lord's own blow or element where the log shows it, never 'went down' or death-for-good.
+10. Name the inner circle when they fall, save a friend, or speak, while keeping the rest of the raid as a collective band, warband, or host. A [DEATH] line that ends "(a player)" means the friend fell to another player, not to a creature: say so plainly and never name a creature for it. Tell a friend's fall in one sentence using the lord's own blow or element where the log shows it, never 'went down' or death-for-good.
 11. A quote keeps the player's exact words, swearing included: never soften or bleep it. End a chapter on a hook or a quiet image, never a summary. Retold adds its own last page.
 
 ]]
@@ -91,6 +91,7 @@ local RAID_SHAPE_HINT = {
     the_single_foe = "the_single_foe (one great foe in phases: cut the acts by tries and phases, not by wings)",
     the_steady_road = "the_steady_road (a long night of several lords with little trouble, in a place whose number of lords is not known: steady and unhurried, never called short and never the whole place)",
 }
+local RAID_HARD_HINT = "the_hard_visit (a short visit, a wing or a few lords, that lost at least one try: not crisp and not easy, tell the lost try with weight and end on the effort, never as a failure)"
 local CROWD_WORD = { [10] = "a small company (the band)", [20] = "a company (the warband)", [40] = "a host (the many)" }
 local GUARD = "Never invent names, spells or dialogue for the unnamed company: treat them as a chorus, a host, and keep every character moment on the Inner Circle named above. "
     .. "Keep the exact \"Short tale:\", \"Line:\", \"Scene:\" and \"End of short tale\" lines and the footer Retold reads."
@@ -158,7 +159,12 @@ function ns.RaidPlanHints(adv, plan)
     if type(adv) ~= "table" or not adv.isRaid or adv.legacyRaid then return nil end
     local out = { "Story plan (how the built-in book shapes this raid night: tell the Inner Circle, treat the Company as a host, sum up the rest):" }
     local arch = plan and plan.archetype
-    if arch then out[#out + 1] = "- Shape: " .. (RAID_SHAPE_HINT[arch] or tostring(arch)) end
+    if arch then
+        local hint = RAID_SHAPE_HINT[arch] or tostring(arch)
+        -- a short wing that lost a try is a hard visit: not crisp, told with weight
+        if plan and plan.hard and arch == "the_short_wing" then hint = RAID_HARD_HINT end
+        out[#out + 1] = "- Shape: " .. hint
+    end
     out[#out + 1] = "- Crowd: " .. (CROWD_WORD[Num(adv.raidSize)] or "a company") .. "; never a figure in the prose"
 
     local inner = People(adv)

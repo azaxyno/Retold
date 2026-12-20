@@ -527,7 +527,7 @@ function Tale.Fact(st, party, wentIn, stood)
 end
 
 -- =========================================================
--- The run ledger (1.1.0, Page 2 Ledger v2, the spec of 10 Dec): what
+-- The run ledger (1.1.0, Page 2 Ledger v2, Neon's spec of 10 Dec): what
 -- Page 2 of a dungeon shows, as plain numbers ("1% HP", "2m 48s",
 -- "3 rezzes"): Page 2 keeps real numbers by the approved spec; the
 -- in-character telling stays on Page 1. Built when the tale is opened,
@@ -890,6 +890,7 @@ function Tale.Highlights(c)
             if not ok and ns.Debug then ns.Debug("ui", "tale highlight " .. d.key .. ": " .. tostring(h)) end
             if ok and type(h) == "table" then
                 h.key, h.label, h.icon = d.key, h.label or d.label, h.icon or d.icon
+                h.short = h.short or (Tale.HIGHLIGHT_SHORT or {})[h.label]
                 h.title = h.title or h.label
                 if h.t and c.ribbon then h.scene = SceneAt(c.ribbon, h.t) end
                 if d.key == "clean" then cleanShown = true end

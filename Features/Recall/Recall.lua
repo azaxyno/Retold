@@ -58,6 +58,8 @@ local RECALL = {
         gold = 21 * DAY,        -- a gold memory, in the fallback pass only
         cut = 1 * DAY,          -- one that was cut short may come back
         frames = 6,             -- the same wording not within the last 6
+        tails = 4,              -- (1.4) the same tail not within the last 4 tails
+        hook = 60 * DAY,        -- (1.4, A-Q6) a reunion never repeats a hook shown this lately
         budget = 3,             -- memories of one book ...
         budgetSpan = 30 * DAY,  -- ... in this long
     },
@@ -245,7 +247,12 @@ local function Keep(st, m, story, shown, now, trigger, pool)
     st.lastAt = now
     st.v = RECALL.v
     st.log[#st.log + 1] = { at = now, key = m.key, kind = m.kind, storyId = story.id, trigger = trigger,
-        look = ns.Get("recallLook"), tier = m.tier, pool = pool, frame = shown.frame, thought = shown.thought and true or nil, v = RECALL.v }
+        look = ns.Get("recallLook"), tier = m.tier, pool = pool, frame = shown.frame, thought = shown.thought and true or nil, v = RECALL.v,
+        -- (1.4, Recall 2.0) the tail's wording (no tail twice running, none
+        -- of the last few again), the hook told as a key (a reunion never
+        -- tells it again within RECALL.rest.hook), the familiarity tier and
+        -- the ladder's rung: keys and numbers only, never a word
+        tail = shown.tailFrame, hook = m.hookKey, fam = m.fam, rung = m.rung }
     while #st.log > RECALL.logMax do table.remove(st.log, 1) end
 end
 
@@ -376,6 +383,13 @@ function ns.RecallShow(trigger, opts)
         shown.firstReal = true
     end
     if keep then Keep(st, m, story, shown, now, trigger, pool) end
+    -- (1.4.0) a memory of the solo road: which kind, and whether its moment
+    -- can still be opened, proved at the next logout
+    if type(shown.volume) == "table" and ns.SelfCheckSeen then
+        ns.SelfCheckSeen("memory of the road shown", tostring(m.kind) .. " " .. tostring(trigger))
+        ns.Debug("recall", string.format("memory of the road: %s, %s, volume %s, moment %s", tostring(m.kind), tostring(trigger),
+            tostring(shown.volume.volId), tostring(shown.volume.cardId)))
+    end
     ns.Notify("recall", "show", shown)
     return shown
 end

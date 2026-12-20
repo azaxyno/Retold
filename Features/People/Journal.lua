@@ -1,7 +1,8 @@
 local ADDON_NAME, ns = ...
 
 -- =========================================================
--- MY CHARACTER'S JOURNAL (0.8.2): entries the player writes in their
+-- MY CHARACTER'S JOURNAL (0.8.2; 1.4.0: the page that wrote it is retired,
+-- the entries already kept still count): entries the player wrote in their
 -- character's own voice (thoughts, fears, hopes, what happened today),
 -- one journal per character, kept in RetoldDB.journals.
 --
@@ -11,9 +12,9 @@ local ADDON_NAME, ns = ...
 -- The key is the character's GUID (names can change and first names
 -- repeat on Forever), else "Name-Realm". Entries are kept oldest first.
 -- Your AI gets the newest entries up to about ns.JOURNAL_AI_LETTERS
--- letters: in the copy (each copy tab's "My character" switch) and in the
--- Full Log (Options > Recording > My character's journal), where only
--- the entries written before the run ended count. Older ones stay here.
+-- letters in the Full Log (Options > Recording > My character's journal),
+-- where only the entries written before the run ended count. Older ones
+-- stay here. (1.4: the live copy that also carried them is gone.)
 -- The UI changes a journal only through these functions and listens for
 -- "journalChanged".
 -- =========================================================
@@ -157,36 +158,6 @@ local function Who(j)
     local n = j and Trim(j.name) or ""
     return n ~= "" and n or "My character"
 end
-
--- The copy's block: "[My Character: Maren Ashvale]" and the newest
--- entries as lines. Nothing when the journal is empty.
--- 0.8.3: with your RP profile first (title and the start of your
--- description, read only from Total RP 3 or MyRolePlay), when there is one.
-function ns.MyJournalLines()
-    local key = ns.MyJournalKey()
-    local j = ns.GetJournal(key)
-    local list = ns.JournalForAI(key)
-    local profile = ns.MyRpLine and ns.MyRpLine() or nil
-    if #list == 0 and not profile then return {} end
-    local name = j and Who(j) or (ns.PlayerName and ns.PlayerName()) or "My character"
-    local lines = { ns.ColorText("[My Character:", ns.COLORS.gold) .. " " .. ns.ColorText(name, ns.COLORS.speaker)
-        .. ns.ColorText("]", ns.COLORS.gold) .. " "
-        .. ns.ColorText(#list > 0 and "their journal, in their own words, newest first" or "who they are, as played", ns.COLORS.muted) }
-    if profile then
-        lines[#lines + 1] = ns.ColorText("RP profile:", ns.COLORS.lootType) .. " " .. ns.ColorText(profile, ns.COLORS.softWhite)
-    end
-    for _, e in ipairs(list) do
-        lines[#lines + 1] = ns.ColorText(ns.FriendlyDay(e.at) .. ":", ns.COLORS.lootType) .. " " .. ns.ColorText(e.text, ns.COLORS.softWhite)
-    end
-    return lines
-end
-
--- In every copy whose tab has "My character" on (0.8.3: through the copy
--- block registry, so the snapshot never names this feature)
-ns.RegisterCopyBlock(10, function(_, tabCfg)
-    if not (tabCfg and tabCfg.incJournal) then return nil end
-    return ns.MyJournalLines()
-end)
 
 -- ---------------------------------------------------------
 -- The Full Log: a run remembers whose journal it is; the header gets the

@@ -83,11 +83,12 @@ function UI.CreateStoryScene(parent, opts)
     local top = self.top
     top:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
 
-    self.label = top:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self.label = UI.BookText(top, "OVERLAY", "body", 12)
+    self.label:SetTextColor(1, 0.82, 0)
     self.label:SetPoint("TOPLEFT", 8, -6)
     self.label:SetShadowOffset(1, -1)
     self.label:SetShadowColor(0, 0, 0, 1)
-    self.more = top:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.more = UI.BookText(top, "OVERLAY", "body", 12)
     self.more:SetPoint("TOPLEFT", self.label, "BOTTOMLEFT", 0, -2)
 
     -- view controls: previous / next scene, zoom, enlarge (0.8.1 fix part
@@ -770,14 +771,14 @@ do
     f:Hide()
     UI.ApplyStoryTomeLook(f)
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "RetoldSceneFrame") end
-    local title = UI.Label(f, "", "GameFontNormal")
+    local title = UI.Label(f, "", "label")
     title:SetPoint("TOPLEFT", 14, -12)
     title:SetPoint("RIGHT", -40, 0)
-    pcall(title.SetFont, title, "Fonts\\MORPHEUS.TTF", 18, "")
+    UI.BookFont(title, "label", 18)
     local closeX = UI.CloseButton(f)
     closeX:SetPoint("TOPRIGHT", -8, -8)
     closeX:SetScript("OnClick", function() f:Hide() end)
-    local hint = UI.Label(f, "|cff8f9ba8Mouse wheel: zoom. Drag: move the camera. Click someone to see them up close. Drag the corner to resize.|r", "GameFontHighlightSmall")
+    local hint = UI.Label(f, "|cff8f9ba8Mouse wheel: zoom. Drag: move the camera. Click someone to see them up close. Drag the corner to resize.|r", "body")
     hint:SetPoint("BOTTOMLEFT", 14, 10)
     local grip = CreateFrame("Button", nil, f)
     grip:SetSize(16, 16)

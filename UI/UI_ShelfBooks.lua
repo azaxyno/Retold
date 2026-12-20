@@ -28,7 +28,12 @@ local C = S.close
 local Face = UI.coverFace
 
 local GOLD = "|cffffd100"
-local CONTACT = "Interface\\AddOns\\Retold\\Media\\Room\\contact.png"
+-- 1.4 (Build 3b): the painted NEW TALE bookmark of an unread book in the
+-- window (Media/Book/ribbon-unread.png, 128 x 256, its words painted): `w`
+-- of the cover's width wide, its middle at `x` of the width, its top `up`
+-- of the height above the cover's edge
+C.RIBBON = { file = "ribbon-unread", w = 0.20, x = 0.80, up = 0.02 }
+local CONTACT = "Interface\\AddOns\\Retold\\Media\\Shelf\\contact.png"
 
 -- =========================================================
 -- The words on the board under a book
@@ -97,6 +102,10 @@ local function MakeTile()
     t.look:SetAllPoints(t.art)
     t.gift = t.art:CreateTexture(nil, "ARTWORK", nil, 5)
     t.gift:SetAllPoints(t.art)
+    -- 1.4: the red wax seal of a bound solo volume (drawn in C.PlaceBook)
+    t.volSeal = t.art:CreateTexture(nil, "OVERLAY", nil, 4)
+    t.volSeal:SetTexture(T.seal)
+    t.volSeal:Hide()
     t.shine = t.art:CreateTexture(nil, "ARTWORK", nil, 6)
     t.shine:SetAllPoints(t.art)
     t.shine:SetTexture(UI.SOLID_TEX)
@@ -123,6 +132,22 @@ local function MakeTile()
     t.by:SetTextColor(CU.by[1], CU.by[2], CU.by[3])
     t.by:SetShadowColor(0, 0, 0, 0.9)
     t.by:SetShadowOffset(1, -1)
+    -- 1.4 (Build 3): under a book in the window, its title in cream over
+    -- a soft dark band, then t.by with its day and party; (Build 3b) the
+    -- painted NEW TALE bookmark hanging from the top of an unread book
+    t.capBand = t:CreateTexture(nil, "ARTWORK", nil, 1)
+    t.capBand:SetTexture(UI.SOLID_TEX)
+    t.capBand:SetVertexColor(0, 0, 0, CU.win.capBand)
+    t.capBand:Hide()
+    t.cap = t:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    t.cap:SetJustifyH("CENTER")
+    t.cap:SetTextColor(CU.win.capTitle[1], CU.win.capTitle[2], CU.win.capTitle[3])
+    t.cap:SetShadowColor(0, 0, 0, 0.9)
+    t.cap:SetShadowOffset(1, -1)
+    t.cap:Hide()
+    t.unread = t.art:CreateTexture(nil, "OVERLAY", nil, 5)
+    t.unreadLoaded = Face.SetArt(t.unread, UI.BookArt(C.RIBBON.file), "bookcase ribbon")
+    t.unread:Hide()
     -- 1.0.1 (the author: deleting a gift took a menu): a small paper tag on the
     -- book under the mouse, Delete, with the same question as the menu
     t.del = CreateFrame("Button", nil, t.art)
@@ -154,15 +179,20 @@ local function MakeTile()
     t:RegisterForDrag("LeftButton")
     t:SetScript("OnEnter", function(self)
         if C.dragging then return end
-        TileLift(self, math.max(2, 4 * R.Unit()))
+        TileLift(self, C.in14 and 4 or math.max(2, 4 * R.Unit()))
         self.shine:Show()
+        -- (Round B1) the foot's shadow stays on the board, softer
+        if C.in14 then self.contact:SetAlpha(CU.win.hover) end
+        if self.stackGroup and C.StackSlip then C.StackSlip(self) return end
         if self.st and not self.st.example and not C.picking then
-            UI.BookFont(self.del.fs, "title", C.Pt(11, R.Unit(), 9))
+            UI.BookFont(self.del.fs, C.in14 and "label" or "title", C.Pt(11, C.in14 and C.Unit() or R.Unit(), 9))
             self.del.fs:SetText("Delete")
             self.del:SetSize(self.del.fs:GetStringWidth() + 14, self.del.fs:GetStringHeight() + 8)
             self.del:Show()
         end
-        if self.st then
+        if self.st and C.in14 then
+            C.BookSlip(self, self.st)
+        elseif self.st then
             B.StoryTip(self, self.st)
         elseif self.adv then
             local adv = self.adv
@@ -176,6 +206,7 @@ local function MakeTile()
     t:SetScript("OnLeave", function(self)
         TileLift(self, 0)
         self.shine:Hide()
+        if C.in14 then self.contact:SetAlpha(CU.win.foot) end
         UI.HideTooltip()
         DelGone()
     end)
@@ -185,6 +216,11 @@ local function MakeTile()
         if self.adv then
             S.CloseCloseup()
             if UI.OpenRecording then UI.OpenRecording(self.adv.id) end
+            return
+        end
+        -- (Round B1) a stack opens its place or friend
+        if self.stackGroup then
+            if not C.Toggle(self.stackGroup) then C.ShowGroup(self.stackGroup) end
             return
         end
         local st = self.st
@@ -201,7 +237,8 @@ local function MakeTile()
             if not st.example then S.OpenShelfMenu(self, nil, st.id) end
             return
         end
-        if B.OpenFromShelf then B.OpenFromShelf({ kind = "story", id = st.id }) end
+        if C.in14 then C.OpenBook(st) return end
+        S.OpenStory({ kind = "story", id = st.id })
     end)
     t:SetScript("OnDragStart", function(self) C.BeginDrag(self) end)
     t:SetScript("OnDragStop", function(self) C.EndDrag(self) end)
@@ -218,6 +255,7 @@ function C.PlaceBook(i, cell, r, M, what, f, mode, why)
     local cw, ch = M.cw, M.ch
     local by = C.BoardY(M, r)
     t.index, t.st, t.adv = cell.at, nil, nil
+    if t.stackGroup and C.Unstack then C.Unstack(t) end
     t:SetSize(cell.w, ch + M.boardH)
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", C.frame, "TOPLEFT", cell.x, -(by - ch))
@@ -236,19 +274,26 @@ function C.PlaceBook(i, cell, r, M, what, f, mode, why)
         Face.Hide(t.face)
         t.look:Hide()
         t.gift:Hide()
+        t.volSeal:Hide()
         t.title:Hide()
         title = tostring(it.title or "Adventure")
         line = title
     else
         t.st = it
         -- the open book's own front cover: the painted leather with its
-        -- plate, the kind's look over it, a gift's ribbon
+        -- plate, the kind's look over it, a gift's ribbon. 1.4 (Build 3b):
+        -- in the window, the plain leather as painted, no look, no title on
+        -- it (the caption under the book carries it), the emblem in its
+        -- kind's bezel on the board's middle
         local cover = UI.BookCover(B.SpineOf(it).color)
         local BT = UI.BOOK_THEME
-        t.cover:SetTexture(UI.BookArt(cover.file))
+        local plain = C.in14 and cover.plain
+        t.plain = plain and true or false
+        t.coverLoaded = Face.SetArt(t.cover, UI.BookArt(plain or cover.file), "bookcase cover")
         t.cover:SetVertexColor(1, 1, 1)
         t.cover:SetTexCoord(0, 1, 0, 1)
-        local look = BT.looks[(it.kind == "dungeon" or it.kind == "raid") and it.kind or "world"]
+        if C.in14 and not plain then Face.Loud("bookcase: cover " .. tostring(cover.file) .. " has no plain leather (UI_ShelfBooks.lua)") end
+        local look = (not plain) and BT.looks[(it.kind == "dungeon" or it.kind == "raid") and it.kind or "world"] or nil
         if look then t.look:SetTexture(UI.BookArt(look)) t.look:Show() else t.look:Hide() end
         if it.shared then
             t.gift:SetTexture(UI.BookArt(BT.looks.gift))
@@ -256,7 +301,22 @@ function C.PlaceBook(i, cell, r, M, what, f, mode, why)
         else
             t.gift:Hide()
         end
-        local tx, ty, bw, bh = Face.Dress(t.face, cover, look, ns.GetAdventureIcon(it), cw, ch)
+        -- 1.4: a bound solo volume wears its seal on the cover's corner
+        local vol = it.volumeId ~= nil and ns.VolumeOf and ns.VolumeOf(it.volumeId) or nil
+        if vol and vol.state == "bound" then
+            t.volSeal:SetSize(cw * 0.2, cw * 0.2)
+            t.volSeal:ClearAllPoints()
+            t.volSeal:SetPoint("CENTER", t.art, "BOTTOMRIGHT", -cw * 0.16, ch * 0.12)
+            t.volSeal:Show()
+        else
+            t.volSeal:Hide()
+        end
+        -- (Round B1) on the plain leather the emblem stands higher and a
+        -- little smaller, so the title fits under it (C.LeatherBox)
+        local LB = plain and C.LeatherBox(cw, ch) or nil
+        local tx, ty, bw, bh = Face.Dress(t.face, cover, look, ns.GetAdventureIcon(it), cw, ch,
+            plain and { bezel = ns.BookKindWord and ns.BookKindWord(it) or nil, x = BT.plainMid or 0.5,
+                y = LB.emblemY, size = LB.emblemSize } or nil)
         local ink = cover.darkPlate and BT.plateGold or BT.plateInk
         t.title:SetTextColor(ink[1], ink[2], ink[3])
         if cover.darkPlate then
@@ -268,14 +328,22 @@ function C.PlaceBook(i, cell, r, M, what, f, mode, why)
             t.title:SetShadowOffset(0, -1)
         end
         title = f.title
-        t.title:ClearAllPoints()
-        t.title:SetPoint("CENTER", t.art, "TOPLEFT", tx, -ty)
-        local k = cw / (178 * u)
-        -- (the whole title when it fits, at a smaller size if need be;
-        -- else its first whole words)
-        fit = Face.FitTitle(t.title, title, bw, bh,
-            math.max(7, CU.sizes.title[1] * u * k), math.max(6, math.floor(CU.sizes.title[2] * u * k)))
-        t.title:SetHeight(bh + 2)
+        if plain then
+            -- (Round B1) the title on the leather under the emblem, as the
+            -- stand's book wears it: Cinzel capitals in cream with a
+            -- one-pixel dark shadow, two lines at most, cut at a whole word
+            fit = C.LeatherTitle(t, ns.StripColors(tostring(title or "Adventure")), LB, u)
+        else
+            t.title:ClearAllPoints()
+            t.title:SetPoint("CENTER", t.art, "TOPLEFT", tx, -ty)
+            local k = cw / (178 * u)
+            -- (the whole title when it fits, at a smaller size if need be;
+            -- else its first whole words)
+            fit = Face.FitTitle(t.title, title, bw, bh,
+                math.max(7, CU.sizes.title[1] * u * k), math.max(6, math.floor(CU.sizes.title[2] * u * k)))
+            t.title:SetHeight(bh + 2)
+            t.leatherWhole = nil
+        end
         t.title:Show()
         line = C.ByLine(it, f, mode, why)
     end
@@ -288,20 +356,166 @@ function C.PlaceBook(i, cell, r, M, what, f, mode, why)
     t.contact:ClearAllPoints()
     t.contact:SetSize(cw * 1.06, math.max(4, 9 * u))
     t.contact:SetPoint("CENTER", t, "TOP", 0, -ch + 1)
+    -- (Round B1) in the window a fuller contact shadow under the foot
+    if C.in14 then
+        t.contact:SetSize(cw * 1.14, math.max(6, 12 * u))
+        t.contact:SetAlpha(CU.win.foot)
+    else
+        t.contact:SetAlpha(1)
+    end
+    if C.in14 and t.st then
+        C.Caption(t, it, cell, M)
+        -- (Build 3b) the painted bookmark, twice as tall as wide (its file)
+        local RB = C.RIBBON
+        local rw = math.max(6, cw * RB.w)
+        t.unread:SetSize(rw, rw * 2)
+        t.unread:ClearAllPoints()
+        t.unread:SetPoint("TOP", t.art, "TOPLEFT", cw * RB.x, ch * RB.up)
+        t.unread:SetShown(C.unread and C.unread[it.id] and true or false)
+        line = t.capLine
+    else
+    t.cap:Hide()
+    t.capBand:Hide()
+    t.unread:Hide()
     -- the line on the board's face: smaller before it is cut
     local size = C.Pt(CU.sizes.by, u, 9)
     local shown = S.FitLine(t.by, line or "", cell.w + M.gap - 6 * u, size, math.max(8, size - 3), "italic")
     t.by:SetText(shown)
+    t.by:SetTextColor(CU.by[1], CU.by[2], CU.by[3])
     t.by:ClearAllPoints()
     t.by:SetPoint("CENTER", t, "BOTTOM", 0, M.boardH / 2)
     t.by:SetShown(shown ~= "")
+    end
     t.fullTitle, t.line = title, line
     t:SetAlpha(1)
     local pickable = C.picking and t.st and not t.st.example
     t.box:SetShown(pickable and true or false)
     t.tick:SetShown((pickable and C.picked[t.st.id]) and true or false)
     t:Show()
+    if C.in14 and t.st then C.CoverNote() end
     return fit
+end
+
+-- =========================================================
+-- (Round B1) The title on a bookcase book's plain leather
+-- =========================================================
+-- Where the emblem and the title stand on a plain cover `cw` x `ch`
+-- (pixels), from the cover's numbers (CU.win.leather): the title's middle
+-- (tx, ty), its box (tw, th) and its two edges (left, right), never nearer
+-- the spine's edge or the rim than the air
+function C.LeatherBox(cw, ch)
+    local L = CU.win.leather
+    local mid = (UI.BOOK_THEME and UI.BOOK_THEME.plainMid) or 0.5
+    local half = L.share * (L.right - L.left) * cw / 2
+    half = math.min(half, (mid - L.left - L.air) * cw, (L.right - L.air - mid) * cw)
+    return { tx = mid * cw, ty = L.y * ch, tw = 2 * half, th = L.h * ch,
+        left = mid * cw - half, right = mid * cw + half, spine = L.left * cw, rim = L.right * cw,
+        emblemY = L.emblemY, emblemSize = L.emblemSize }
+end
+
+-- Writes `text` on the leather of tile `t` in its box LB: Cinzel in cream
+-- #f2e6cf with a one-pixel dark shadow, as large as fits in two lines down
+-- to the 12-unit floor; a title too long even then keeps its first whole
+-- words (never "..."; the whole title is in the hover slip). Returns the
+-- size; t.leatherWhole says whether the whole title stands.
+function C.LeatherTitle(t, text, LB, u)
+    local fs, L, col = t.title, CU.win.leather, CU.win.capTitle
+    local small = C.Pt(12, u, 12)
+    local big = math.max(small, C.Pt(L.big, u, 12))
+    fs:SetTextColor(col[1], col[2], col[3])
+    fs:SetShadowColor(0, 0, 0, 0.9)
+    fs:SetShadowOffset(1, -1)
+    fs:ClearAllPoints()
+    fs:SetPoint("CENTER", t.art, "TOPLEFT", LB.tx, -LB.ty)
+    local size, shown, whole = Face.FitTitle(fs, text, LB.tw, LB.th, big, small, "label")
+    fs:SetHeight(LB.th + 2)
+    t.leatherWhole, t.leatherText, t.leatherBox = whole and true or false, shown, LB
+    return size
+end
+
+-- 1.4 (Build 3b) self-check "adventures covers": of the books drawn in the
+-- window, how many wear the plain leather, how many have their emblem in a
+-- bezel that drew, how many carry the unread bookmark, and the files that
+-- did not load
+function C.CoverNote()
+    local n, plain, bezels, ribbons, bad = 0, 0, 0, 0, 0
+    for _, t in ipairs(C.tiles or {}) do
+        if t:IsShown() and t.st then
+            n = n + 1
+            if t.plain and t.coverLoaded ~= false then plain = plain + 1 end
+            if t.face and t.face.bezel and t.face.bezelLoaded ~= false then bezels = bezels + 1 end
+            if t.unread:IsShown() and t.unreadLoaded ~= false then ribbons = ribbons + 1 end
+            if t.coverLoaded == false or (t.face and t.face.bezelLoaded == false) or (t.unread:IsShown() and t.unreadLoaded == false) then
+                bad = bad + 1
+            end
+        end
+    end
+    local line = string.format("plain covers %d of %d, bezels %d of %d, unread ribbons %d%s", plain, n, bezels, n, ribbons,
+        bad > 0 and (", " .. bad .. " with a file NOT LOADED") or "")
+    C.coverLine = line
+    if ns.SelfCheckNote then ns.SelfCheckNote("adventures covers", line) end
+    return line
+end
+
+-- =========================================================
+-- 1.4 (Build 3): the two lines under a book in the window, its slip on
+-- hover and the click that opens it
+-- =========================================================
+-- (Round B1) under a book in the window ONE line: its day and its party
+-- in the words ns.ShelfCaption makes ("19 Dec, party of 5", "19 Dec,
+-- alone"), Crimson Pro in sand on the dark band. The title is on the
+-- leather now (C.LeatherTitle); t.cap stays empty.
+function C.Caption(t, st, cell, M)
+    local u, WN = M.u, CU.win
+    local room = cell.w + M.gap - 6 * u
+    local ls = C.Pt(WN.cap.line, u, 12)
+    t.cap:SetText("")
+    t.cap:Hide()
+    local line = ns.ShelfCaption and ns.ShelfCaption(st) or ""
+    local lshown = S.FitLine(t.by, line, room, ls, 12, "body")
+    t.by:SetText(lshown)
+    t.by:SetTextColor(WN.capLine[1], WN.capLine[2], WN.capLine[3])
+    local pad = WN.capPad * math.max(0.5, u)
+    -- (the band lies from the board's top down, the width of the cell)
+    t.capBand:ClearAllPoints()
+    t.capBand:SetPoint("TOP", t, "TOPLEFT", cell.w / 2, -M.ch)
+    t.capBand:SetSize(math.max(cell.w, M.cw) + M.gap * 0.6, M.capH)
+    t.capBand:Show()
+    t.by:ClearAllPoints()
+    t.by:SetPoint("TOP", t.capBand, "TOP", 0, -pad)
+    t.by:SetShown(lshown ~= "")
+    t.capTitle, t.capLine, t.capSizes = nil, line, { ls }
+end
+
+-- The parchment slip on hover: the whole title, the back cover's own
+-- quote as typed, who was there, and the find that mattered
+function C.BookSlip(owner, st)
+    local f = ns.ShelfSlipFacts and ns.ShelfSlipFacts(st)
+    if not f then return end
+    local lines = {}
+    local place, day = tostring(f.place or ""), tostring(f.day or "")
+    local head = place .. ((place ~= "" and day ~= "") and ", " or "") .. day
+    if head ~= "" then lines[#lines + 1] = "|cff745c48" .. head .. "|r" end
+    if f.quote and f.quote ~= "" then lines[#lines + 1] = "|cff2a1d15\"" .. f.quote .. "\"|r" end
+    local party = f.party or ""
+    local names = type(f.names) == "table" and table.concat(f.names, ", ") or ""
+    if names ~= "" then party = party ~= "" and (party .. ": " .. names) or names end
+    if party ~= "" then lines[#lines + 1] = "|cff4e392b" .. party:sub(1, 1):upper() .. party:sub(2) .. "|r" end
+    if f.spoil and f.spoil ~= "" then lines[#lines + 1] = "|cff4e392bFound: " .. f.spoil .. "|r" end
+    UI.Tooltip(owner, "|cff781717" .. f.title .. "|r", unpack(lines))
+    C.lastSlip = { title = f.title, lines = #lines, quote = f.quote ~= nil and f.quote ~= "" }
+end
+
+-- A click: the book on the window's own two-page reader (a book with no
+-- tale opens as the chapter book); the shelf keeps its place to come back to
+function C.OpenBook(st)
+    if not st then return false end
+    C.openedId = st.id
+    local ok, shown = false, false
+    if UI.OpenTale then ok, shown = pcall(UI.OpenTale, st.id) end
+    if ok and shown then return true end
+    if UI.OpenChronicle then pcall(UI.OpenChronicle, st.id) end
+    return false
 end
 
 -- =========================================================
@@ -407,7 +621,7 @@ function C.PlacePile(i, cell, r, M)
             local facts = (C.facts and C.facts[it]) or ns.BookFacts(it)
             local from, to = (sp.stamp and sp.stamp[1] or 0.04) + SS.pad, (sp.stamp and sp.stamp[2] or 0.75) - SS.pad
             local words = table.concat(S.SpineWords(facts.title), " ")
-            local shown = S.FitLine(b.title, words, w * (to - from), size, math.max(7, size - 2), T.nameFace)
+            local shown = S.FitLine(b.title, words, w * (to - from), size, math.max(7, size - 2), C.in14 and "label" or T.nameFace)
             b.title:SetText(shown)
             b.title:SetTextColor(ink.ink[1], ink.ink[2], ink.ink[3])
             b.title:SetShadowColor(ink.shadow[1], ink.shadow[2], ink.shadow[3], ink.shadow[4])
@@ -564,7 +778,8 @@ do
         UI.CloseMenu()
         local g = Ghost()
         g:SetSize(t.art:GetWidth() or 60, t.art:GetHeight() or 80)
-        g.tex:SetTexture(UI.BookArt(UI.BookCover(B.SpineOf(t.st).color).file))
+        local cover = UI.BookCover(B.SpineOf(t.st).color)
+        g.tex:SetTexture(UI.BookArt((C.in14 and cover.plain) or cover.file))
         g:SetAlpha(0.9)
         g:Show()
         TileLift(t, 0)

@@ -166,7 +166,7 @@ function ns.MetTick()
 end
 
 -- ---------------------------------------------------------
--- A real conversation: whispers, /say or emotes both ways
+-- A real conversation: /say or emotes both ways (1.4: never whispers)
 -- ---------------------------------------------------------
 local function Prune(list, t)
     local i = 1
@@ -228,12 +228,7 @@ end
 ns.On({ "CHAT_MSG_SAY", "CHAT_MSG_EMOTE" }, function(_, msg, author)
     ChatLine("say", msg, author, false)
 end)
-ns.On("CHAT_MSG_WHISPER", function(_, msg, author)
-    ChatLine("whisper", msg, author, false)
-end)
-ns.On("CHAT_MSG_WHISPER_INFORM", function(_, msg, recipient)
-    ChatLine("whisper", msg, nil, true, ns.StripRealm(recipient))
-end)
+-- (1.4: whispers are not counted: they never reach the saved file)
 
 -- ---------------------------------------------------------
 -- Trades: only the totals and the best quality are read, at each change
@@ -299,7 +294,11 @@ ns.On("UI_INFO_MESSAGE", function(_, _, msg)
     local t = M.trade
     M.trade = nil
     local kind = ns.ClassifyTrade(t)
-    if kind then ns.RememberMet(t.who, kind) end
+    if kind then
+        ns.RememberMet(t.who, kind)
+        -- 1.4: who and how, for strangers on the road (Features/Solo/SoloStrangers.lua)
+        ns.Notify("metMoment", t.who, kind)
+    end
 end)
 
 -- ---------------------------------------------------------
@@ -307,18 +306,18 @@ end)
 -- ---------------------------------------------------------
 local duelPatterns
 ns.On("CHAT_MSG_SYSTEM", function(_, msg)
-    if not ns.Get("metRemember") or not ns.Get("metDuel") then return end
     msg = ns.SafeStr(msg)
     if not msg then return end
     if not duelPatterns then
         duelPatterns = {}
-        for _, g in ipairs({ DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT }) do
-            local p = ns.FormatToPattern(g)
-            if p then duelPatterns[#duelPatterns + 1] = p end
+        -- (the winner is %1$s in both lines; a line that writes %2$s first names the loser first)
+        for _, g in ipairs({ DUEL_WINNER_KNOCKOUT or false, DUEL_WINNER_RETREAT or false }) do
+            local p = g and ns.FormatToPattern(g)
+            if p then duelPatterns[#duelPatterns + 1] = { p = p, firstWon = not g:find("%%2%$s.-%%1%$s") } end
         end
     end
-    for _, p in ipairs(duelPatterns) do
-        local a, b = msg:match(p)
+    for _, dp in ipairs(duelPatterns) do
+        local a, b = msg:match(dp.p)
         if a and b then
             a, b = ns.StripRealm(a), ns.StripRealm(b)
             local other = (IsMe(a) and b) or (IsMe(b) and a) or nil
@@ -328,7 +327,9 @@ ns.On("CHAT_MSG_SYSTEM", function(_, msg)
                 if UnitExists("target") and ns.SafeBool(UnitIsPlayer("target")) and ns.StripRealm(UnitName("target")) == other then
                     unit, name = "target", ns.GetUnitFullName("target") or other
                 end
-                ns.RememberMet(name, "duel", { unit = unit })
+                if ns.Get("metRemember") and ns.Get("metDuel") then ns.RememberMet(name, "duel", { unit = unit }) end
+                -- 1.4: who and how, for strangers on the road (with or without People you meet)
+                ns.Notify("metMoment", name, "duel", { unit = unit, won = (dp.firstWon and IsMe(a)) or (not dp.firstWon and IsMe(b)) })
             end
             return
         end
@@ -505,10 +506,8 @@ function ns.MetSawCompanion(key, unit, why)
     if level <= 0 then level = lastLevel end
     local grew = lastLevel > 0 and level > lastLevel
     local apart = seen > 0 and now - seen or 0
-    if ns.Get("metAgain") and seen > 0 and (apart >= AGAIN_AFTER or (grew and apart >= AGAIN_GREW)) and now - noted >= AGAIN_COOLDOWN and InABook(key) then
+    if seen > 0 and (apart >= AGAIN_AFTER or (grew and apart >= AGAIN_GREW)) and now - noted >= AGAIN_COOLDOWN and InABook(key) then
         noted = now
-        -- (the words: MetAgainWords.lua; the note says it as one sentence)
-        local text = ns.ReunionText(key, { seen = seen, now = now, where = ns.GetCurrentWhere(), level = level, grew = grew })
         -- the name the game targets by (a companion's key can be a first
         -- name only, or one you gave them)
         local who
@@ -518,7 +517,14 @@ function ns.MetSawCompanion(key, unit, why)
             realm = ns.SafeStr(realm)
             if who and realm and realm ~= "" then who = who .. "-" .. realm end
         end
-        ns.Notify("metAgain", key, text, why, who)
+        -- (1.4) the crossing is a fact on its own: a living volume notes it
+        -- whether or not the "Met again" note is switched on
+        ns.Notify("friendCrossed", key, who)
+        if ns.Get("metAgain") then
+            -- (the words: MetAgainWords.lua; the note says it as one sentence)
+            local text = ns.ReunionText(key, { seen = seen, now = now, where = ns.GetCurrentWhere(), level = level, grew = grew })
+            ns.Notify("metAgain", key, text, why, who)
+        end
     end
     WriteSeen(key, now, ns.GetCurrentWhere(), noted, level > 0 and level or lastLevel)
 end

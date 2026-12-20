@@ -87,7 +87,7 @@ end
 function R.InkWord(parent, size)
     local b = CreateFrame("Button", nil, parent)
     b:SetHeight(18)
-    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label = UI.BookText(b, "OVERLAY", "body", 12)
     b.label:SetPoint("LEFT")
     b.under = b:CreateTexture(nil, "ARTWORK")
     b.under:SetTexture(UI.SOLID_TEX)
@@ -157,6 +157,7 @@ end
 
 -- A memory of a book that can be opened (a look-ahead for an empty shelf has none)
 function R.HasBook(m)
+    if m and type(m.volume) == "table" and m.volume.volId ~= nil then return UI.OpenVolume ~= nil end
     return m and not m.empty and m.storyId ~= nil and tostring(m.storyId) ~= ""
 end
 
@@ -252,6 +253,22 @@ function R.Open()
     local id, moment = c.m.storyId, c.m.moment
     R.Report("opened")
     R.End(0.3)
+    -- (1.4, Recall 2.0) a moment of the solo road opens its volume at that
+    -- moment (the volume's overview when the moment is no longer in it)
+    local v = c.m.volume
+    if type(v) == "table" and v.volId ~= nil and UI.OpenVolume then
+        -- (is the moment still kept? else the volume opens at its overview)
+        local vol = ns.VolumeOf and ns.VolumeOf(v.volId)
+        local kept = false
+        for _, b in ipairs(type(vol) == "table" and type(vol.beats) == "table" and vol.beats or {}) do
+            if type(b) == "table" and v.cardId ~= nil and b.id == v.cardId then kept = true break end
+        end
+        local ok, shown = pcall(UI.OpenVolume, v.volId, kept and v.cardId or nil)
+        local where = kept and "at its moment" or "at its overview"
+        ns.Debug("ui", "memory: volume opened " .. ((ok and shown) and where or "not (" .. tostring(shown) .. ")"))
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("memory opened a volume", (ok and shown) and where or "no") end
+        return
+    end
     R.OpenAt(id, moment)
 end
 
@@ -297,14 +314,14 @@ end
 R.looks.CHAT = {
     Show = function(c)
         local m = c.m
-        local line = R.Dress(Clean(m.line), m.names)
+        local line = R.Dress(Clean(tostring(m.line or "") .. (m.line2 and (" " .. tostring(m.line2)) or "")), m.names)
         local who = R.Dress(Clean(m.who), m.names)
         local text = line .. ((who ~= "") and (" " .. who) or "")
         if m.example then text = text .. " (the example book)" end
         local head = Clean(m.head)
         local attr = Clean(R.AttrOf(m))
         local link = ""
-        if R.HasBook(m) then
+        if R.HasBook(m) and not m.volume then
             -- the book's line is the link: a click opens that exact book
             local label = attr ~= "" and attr or Clean(m.title)
             link = "  |cfff2a05a|Haddon:Retold:book:" .. tostring(m.storyId) .. "|h[" .. label .. "]|h|r"
@@ -475,6 +492,17 @@ function R.Preview()
     R.previewing = true
     local m, why = ns.RecallShow("preview", { preview = true, n = R.nPreview })
     R.previewing = false
+    -- (proof for the next logout: what the click did and where the memory stands)
+    local f = R.staged and R.staged.f
+    local ok, shown = pcall(function() return f and f:IsShown() end)
+    local strata = f and f.GetFrameStrata and f:GetFrameStrata() or "?"
+    local win = UI.frame and UI.frame.GetFrameStrata and UI.frame:GetFrameStrata() or "none"
+    local line = string.format("click %d: %s%s, look %s, memory frame %s, strata %s (window %s), alpha %s",
+        R.nPreview, m and "shown" or "refused", m and "" or (" (" .. tostring(why) .. ")"),
+        tostring(ns.Get("recallLook")), (ok and shown) and "shown" or "not shown", tostring(strata), tostring(win),
+        tostring(f and f.GetAlpha and f:GetAlpha() or "?"))
+    ns.Debug("recall", "preview " .. line)
+    if ns.SelfCheckNote then ns.SelfCheckNote("memory preview click", line) end
     if not m and UI.SetStatus then
         UI.SetStatus(why == "dry" and "Nothing is worth showing from your books just now."
             or "There is no memory to show yet.", "warn")
@@ -484,3 +512,13 @@ end
 
 -- (the key "Call up a memory" that calls R.Call is a test build's only:
 -- UI/UI_TestCommands.lua and Bindings.xml's dev-only block)
+
+-- the fire view opens: a memory that is showing goes away at once, without
+-- an answer (the player did not answer it) and it does not come back
+ns.Listen("away", function(what)
+    if what ~= "open" or not R.cur then return end
+    local c = R.cur
+    c.ended = true
+    R.End(0)
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("memory put away for away reading", c.preview and "preview" or "memory") end
+end)

@@ -21,13 +21,13 @@ local RESUME_WINDOW = 120 -- seconds: a run seen this recently resumes after /re
 -- The Full Log lines the run itself writes: their groups (one switch
 -- each in Options > Recording) and their tags (explained to the story AI)
 ns.RegisterLogGroup(60, { key = "chat", label = "Group chat", cats = { "chat", "guildmates" },
-    tip = "Say, yell, emotes, whispers and group chat, and which party members are your guildmates. Guild and world channels and OOC never go in." })
+    tip = "Say, yell, emotes and group chat, and which party members are your guildmates. Guild and world channels and OOC never go in." })
 ns.RegisterLogGroup(70, { key = "notes", label = "Your notes", cats = { "notes" },
     tip = "The words you add to a mark with /retold mark [words] while a run records." })
 ns.RegisterLogTag(180, "[HIGHLIGHT]", "a marked moment. \"yours\": the player marked it; \"auto, boss\" (or fall, wipe, level, epic, laugh): it marked itself. \"from 21:13:35\" is where it starts: the lines from then to this one are the moment. Give it a scene from what was really said and done in them, the player's own marks first. Words after the colon are the player's own, about that moment.")
 ns.RegisterLogTag(190, "[NOTE]", "the player character's own thought at that moment: their inner voice, never spoken aloud.")
 ns.RegisterLogTag(200, "[SHOT ID]", "a screenshot with its ID (e.g. [SHOT TPX8OK-2]); the \"Screenshots\" header list says what each shows. Pick only the ones that fit, and put each marker on its own line where it fits, copied exactly (e.g. [Shot TPX8OK-2], each once, in order), outside any color code. Retold hides markers in game; the story viewer shows the pictures.")
-ns.RegisterLogTag(210, "[Party] [Say] [Emote] [Whisper]", "real chat quotes: weave them in verbatim.")
+ns.RegisterLogTag(210, "[Party] [Say] [Emote]", "real chat quotes: weave them in verbatim.")
 
 local function PreciseStamp()
     return (date and date("%H:%M:%S")) or ns.TimeOnlyStamp()

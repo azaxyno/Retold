@@ -23,9 +23,9 @@ do
     UI.Skin(f, "window")
     tpl.frame = f
 
-    tpl.title = UI.Label(f, "", "GameFontNormal")
+    tpl.title = UI.Label(f, "", "label")
     tpl.title:SetPoint("TOPLEFT", 14, -12)
-    tpl.sub = UI.Label(f, "", "GameFontHighlightSmall")
+    tpl.sub = UI.Label(f, "")
     tpl.sub:SetPoint("TOPLEFT", 14, -28)
 
     local closeX = UI.CloseButton(f)
@@ -40,6 +40,7 @@ do
     local scroll = CreateFrame("ScrollFrame", "RetoldSkillTemplateScroll", boxBg, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 8, -8)
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+    UI.WarmScrollLater(scroll, { gap = 4, step = 40, name = "story template" })
 
     local eb = CreateFrame("EditBox", "RetoldSkillTemplateEditBox", scroll)
     eb:SetMultiLine(true)
@@ -71,25 +72,26 @@ local function EscapeForEditBox(text)
     return escaped
 end
 
--- mode: "STORY" (Dungeon Story), "ADVENTURE" (Adventure Story), "RAID" (Raid Story) or "RP"
+-- mode: "STORY" (Dungeon Story), "ADVENTURE" (Adventure Story), "RAID" (Raid Story) or "VOLUME" (Solo Story);
+-- any other mode opens the dungeon's. (1.4: the RP template went with Copy for RP.)
 function UI.OpenSkillTemplateModal(mode)
-    if mode == "STORY" or mode == "ADVENTURE" or mode == "RAID" then ns.MarkTemplateCopied() end
-    if mode == "STORY" then
-        tpl.title:SetText("|cffffd100Dungeon Story Template (press Ctrl+C to copy)|r")
-        tpl.sub:SetText("|cffb0bac5Paste it into your AI once: chapters shaped by the run's story. Full Logs of dungeons start with 'use " .. ns.STORY_SKILLS.dungeon .. "'.|r")
-        tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("dungeon")))
-    elseif mode == "RAID" then
+    ns.MarkTemplateCopied()
+    if mode == "RAID" then
         tpl.title:SetText("|cffffd100Raid Story Template (press Ctrl+C to copy)|r")
-        tpl.sub:SetText("|cffb0bac5Paste it into your AI once: a raid night told in acts, naming only your friends. Those Full Logs start with 'use " .. ns.STORY_SKILLS.raid .. "'.|r")
+        tpl.sub:SetText("|cffb0bac5Paste it into your own storyteller once: a raid night told in acts, naming only your friends. Those Full Logs start with 'use " .. ns.STORY_SKILLS.raid .. "'.|r")
         tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("raid")))
+    elseif mode == "VOLUME" then
+        tpl.title:SetText("|cffffd100Solo Story Template (press Ctrl+C to copy)|r")
+        tpl.sub:SetText("|cffb0bac5Paste it into your own storyteller once: a solo book told one visit a chapter. Those Full Logs start with 'use " .. ns.STORY_SKILLS.volume .. "'.|r")
+        tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("volume")))
     elseif mode == "ADVENTURE" then
         tpl.title:SetText("|cffffd100Adventure Story Template (press Ctrl+C to copy)|r")
-        tpl.sub:SetText("|cffb0bac5Paste it into your AI once: open world, solo, by place and event. Those Full Logs start with 'use " .. ns.STORY_SKILLS.world .. "'.|r")
+        tpl.sub:SetText("|cffb0bac5Paste it into your own storyteller once: open world, solo, by place and event. Those Full Logs start with 'use " .. ns.STORY_SKILLS.world .. "'.|r")
         tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("world")))
     else
-        tpl.title:SetText("|cffffd100Character RP Skill Template (press Ctrl+C to copy)|r")
-        tpl.sub:SetText("|cffb0bac5A simple starter: fill in the <...> fields and make it your character before you paste it into your AI.|r")
-        tpl.editBox:SetText(EscapeForEditBox(ns.GetRpSkillTemplate()))
+        tpl.title:SetText("|cffffd100Dungeon Story Template (press Ctrl+C to copy)|r")
+        tpl.sub:SetText("|cffb0bac5Paste it into your own storyteller once: chapters shaped by the run's story. Full Logs of dungeons start with 'use " .. ns.STORY_SKILLS.dungeon .. "'.|r")
+        tpl.editBox:SetText(EscapeForEditBox(ns.StoryTemplate("dungeon")))
     end
     tpl.frame:Show()
     tpl.editBox:SetFocus()

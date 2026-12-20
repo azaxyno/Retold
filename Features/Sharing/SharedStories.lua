@@ -77,6 +77,8 @@ function ns.AddSharedStory(d, o)
     st.places = d.places
     -- 1.1.0: a raid night's facts, so the book is told as one here too (ShareRaid.lua)
     if ns.shareRaid then pcall(ns.shareRaid.Keep, st, d) end
+    -- 1.4: a solo volume's cards and their detail, read-only (ShareVolume.lua)
+    if ns.shareVolume then pcall(ns.shareVolume.Keep, st, d) end
     -- 1.0.1: the map that came with it (ShareMap.lua)
     st.map = ns.shareMap and ns.shareMap.Keep(d) or nil
     local giver = o.author and not ns.ShareSameName(o.author, author) and o.author or nil

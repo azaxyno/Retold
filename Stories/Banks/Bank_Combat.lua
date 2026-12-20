@@ -61,9 +61,9 @@ local enUS = {
     ["tank"] = { need = { "tank" }, lines = {
         "{tank} stood at the front of it from first to last.", "{tank} held the front and did not go down.", "At the front {tank} took it and stayed standing." } },
     ["healer"] = { need = { "healer", "noFall" }, lines = {
-        "Nobody fell, with {healer} keeping them on their feet.", "{healer} kept them all standing through it.", "With {healer} behind them, nobody went down." } },
+        "Nobody fell, with {healer} keeping them on their feet.", "{healer} kept them all standing through it.", "With {healer} behind them, nobody fell." } },
     ["roles"] = { need = { "tank", "healer", "noFall" }, lines = {
-        "{tank} held the front, {healer} kept them standing, and nobody fell.", "With {tank} in front and {healer} behind, nobody went down." } },
+        "{tank} held the front, {healer} kept them standing, and nobody fell.", "With {tank} in front and {healer} behind, nobody fell." } },
 
     -- how long it took (only where the kill line has not said it)
     ["quick"] = { need = { "quick" }, lines = { "It was over almost as soon as it began.", "It did not take long.", "It was short work." } },
@@ -88,29 +88,29 @@ local enUS = {
     -- foes first, the foes as a clause after, the foes as a sentence after; the writer
     -- never sets the same shape twice running, NarratorRealizeBoss.lua)
     ["montage"] = { need = { "montage" }, lines = {
-        "{list} fell one after the other.", "{list} went down in turn.", "{list} did not hold them long." } },
+        "{list} fell one after the other.", "{list} fell in turn.", "{list} did not hold them long." } },
     ["montageLead"] = { need = { "montage", "lead" }, lines = {
-        "One after the other, {list} fell.", "Further in, {list} fell one after the other.", "In turn, {list} went down." } },
+        "One after the other, {list} fell.", "Further in, {list} fell one after the other.", "In turn, {list} fell." } },
     ["montageWay"] = { need = { "montage", "way" }, lines = {
-        "Past {foes}, {list} fell one after the other.", "The way led through {foes}; {list} went down in turn.",
-        "Through {foes} they went, and {list} fell one after the other.", "Beyond {foes}, {list} went down one by one." } },
+        "Past {foes}, {list} fell one after the other.", "The way led through {foes}; {list} fell in turn.",
+        "Through {foes} they went, and {list} fell one after the other.", "Beyond {foes}, {list} fell one by one." } },
     ["montageWayLord"] = { need = { "montage", "way", "lord" }, lines = {
-        "{list} fell one after the other, with {foes} left behind.", "{list} went down in turn, once {foes} were behind them.",
+        "{list} fell one after the other, with {foes} left behind.", "{list} fell in turn, once {foes} were behind them.",
         "{list} did not hold them long, past {foes} and on." } },
     ["montageWayAfter"] = { need = { "montage", "way", "after" }, lines = {
-        "{list} went down in turn. {foes} had stood in the way before them.", "{list} fell one after the other. Before them had come {foes}.",
+        "{list} fell in turn. {foes} had stood in the way before them.", "{list} fell one after the other. Before them had come {foes}.",
         "{list} fell, each in turn. {foes} had been first." } },
     ["montageOne"] = { need = { "montage" }, lines = {
-        "{foe} went down on the way.", "{foe} did not hold them long." } },
+        "{foe} fell on the way.", "{foe} did not hold them long." } },
     ["montageOneLead"] = { need = { "montage", "lead" }, lines = {
         "On the way, {foe} fell.", "Along the way they brought down {foe}." } },
     ["montageOneWay"] = { need = { "montage", "way" }, lines = {
-        "Past {foes}, {foe} went down.", "The way led through {foes}, and {foe} fell on it.",
+        "Past {foes}, {foe} was brought down.", "The way led through {foes}, and {foe} fell on it.",
         "Through {foes} they went, and brought down {foe}.", "Beyond {foes}, {foe} fell." } },
     ["montageOneWayLord"] = { need = { "montage", "way", "lord" }, lines = {
-        "{foe} went down once {foes} were behind them.", "{foe} fell, with {foes} left behind." } },
+        "{foe} fell once {foes} were behind them.", "{foe} fell, with {foes} left behind." } },
     ["montageOneWayAfter"] = { need = { "montage", "way", "after" }, lines = {
-        "{foe} went down. {foes} had stood in the way before it.", "{foe} fell. Before it had come {foes}." } },
+        "{foe} was brought down. {foes} had stood in the way before it.", "{foe} fell. Before it had come {foes}." } },
 }
 
 local Combat = { enUS = enUS }

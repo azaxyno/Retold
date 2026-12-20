@@ -19,6 +19,9 @@ local TL = UI.tale
 -- that the slip was put away (RetoldDB.raidEarlyNote).
 -- In character: the stamp is the clerk's mark on the night, a lord's line
 -- is a name on the wall of the hall.
+-- (1.4, wave 2, package 2C) Every piece lies on the book's right column
+-- (TL.right, a child of TL.pageR, 512 wide): the rows take its width, the
+-- words are a size larger, the head and captions never under 12.
 -- =========================================================
 local R = UI.raidLedger or {}
 UI.raidLedger = R
@@ -83,7 +86,7 @@ end
 -- ---------------------------------------------------------
 -- The block
 -- ---------------------------------------------------------
-TL.raidHead = Text(right, "label", 11, "CENTER")
+TL.raidHead = Text(right, "label", 12, "CENTER")
 TL.raidHead:SetWidth(W)
 TL.raidHead:SetText("|cff" .. TL.RED .. "~ THE NIGHT'S LEDGER ~|r")
 TL.raidHead:Hide()
@@ -102,10 +105,10 @@ local function Row(i)
     l.mark = Tex(l, "ink-crown.png", "ARTWORK")
     l.mark:SetSize(24, 24)
     l.mark:SetPoint("CENTER", l.ring, "CENTER", 0, 0)
-    l.name = Text(l, "title", 14.5)
+    l.name = Text(l, "title", 15.5)
     l.name:SetPoint("TOPLEFT", 50, -3)
     l.name:SetWordWrap(false)
-    l.sub = Text(l, "italic", 13)
+    l.sub = Text(l, "italic", 14)
     l.sub:SetPoint("TOPLEFT", l.name, "BOTTOMLEFT", 0, -1)
     if l.sub.SetMaxLines then l.sub:SetMaxLines(2) end
     l:EnableMouse(true)
@@ -118,7 +121,7 @@ end
 -- the tucked slip: shown until it is put away
 local slip = CreateFrame("Frame", nil, right)
 slip:SetSize(W, 34)
-slip.text = Text(slip, "italic", 13)
+slip.text = Text(slip, "italic", 14)
 slip.text:SetPoint("TOPLEFT", 0, 0)
 slip.text:SetWidth(W - 110)
 slip.text:SetText("|cff" .. TL.MUTED .. R.ALPHA .. "|r")
@@ -134,7 +137,7 @@ ns.WatchFrame(slip, "raid alpha slip")
 -- the last raid night: one quiet line under the lords
 R.AWAY = { full = "Made whole away from the halls: %s.", bonus = "Grown stronger away from the halls: %s." }
 R.AWAY_NONAME = { full = "A matched harness, made whole away from the halls.", bonus = "A matched harness, grown stronger away from the halls." }
-local awayNote = Text(right, "italic", 13)
+local awayNote = Text(right, "italic", 14)
 awayNote:SetWidth(W)
 awayNote:Hide()
 R.awayNote = awayNote
@@ -153,6 +156,7 @@ function R.LayAway(page, y)
     return 22
 end
 
+function R.HideSlip() slip:Hide() end
 function R.LaySlip(y)
     if RetoldDB and RetoldDB.raidEarlyNote == true then slip:Hide() return 0 end
     slip:ClearAllPoints()

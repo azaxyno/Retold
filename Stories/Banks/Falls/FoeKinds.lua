@@ -51,7 +51,8 @@ ns.FOE_KINDS = {
     { key = "crushing",    hook = "heavy clawed paws", words = { "bear", "gorilla", "yeti", "mauler", "grizzly", "brute" } },
     -- the four elements
     { key = "fire",        hook = "roaring embers", words = { "fire", "flame", "embers", "magma", "lava", "cinder", "molten", "inferno", "scorch", "furnace", "blaze" } },
-    { key = "water",       hook = "freezing spray", words = { "water", "tidal", "tide", "wave", "frost", "frozen", "glacier", "icicle", "icy", "snow", "blizzard" } },
+    { key = "frost",       hook = "biting frost", words = { "frost", "frozen", "glacier", "icicle", "icy", "snow", "blizzard" } },
+    { key = "water",       hook = "heavy surge", words = { "water", "tidal", "tide", "wave" } },
     { key = "earth",       hook = "granite fists", words = { "earth", "stone", "rock", "boulder", "granite", "gravel", "crag", "clay", "obsidian" } },
     { key = "air",         hook = "howling wind", words = { "wind", "gale", "cyclone", "tempest", "lightning", "storm", "whirlwind", "gust", "zephyr", "thunder", "cloud" } },
     -- last, because short words hide in longer ones

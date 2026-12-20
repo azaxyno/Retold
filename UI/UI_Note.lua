@@ -28,7 +28,8 @@ N.LOOK = {
     width = 300,
     pad = { l = 22, r = 14, t = 10, b = 10 },
     ribbon = { w = 5, color = { 0.56, 0.16, 0.14, 1 } },
-    headSize = 10, textSize = 14, choiceSize = 13, linkSize = 10,
+    -- (1.4 Round A: the heading and the quiet link at the small-word floor)
+    headSize = 12, textSize = 14, choiceSize = 13, linkSize = 12,
     choiceGap = 14, choiceH = 18,
     -- the main choice (red ink), the others (dark ink), the quiet link
     red = { 0.56, 0.16, 0.14 },
@@ -86,10 +87,13 @@ ribbon:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3, 3)
 ribbon:SetWidth(L.ribbon.w)
 N.ribbon = ribbon
 
-local head = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+local head = UI.BookText(f, "OVERLAY", "label", L.headSize)
 head:SetPoint("TOPLEFT", L.pad.l, -L.pad.t)
 head:SetJustifyH("LEFT")
-local text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+-- (1.4 Round A: the heading has the note's inner width and wraps)
+head:SetWidth(L.width - L.pad.l - L.pad.r)
+head:SetWordWrap(true)
+local text = UI.BookText(f, "OVERLAY", "body", L.textSize)
 text:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -3)
 text:SetWidth(L.width - L.pad.l - L.pad.r)
 text:SetJustifyH("LEFT")
@@ -102,7 +106,7 @@ N.head, N.text = head, text
 local function InkWord(parent, size)
     local b = CreateFrame("Button", nil, parent)
     b:SetHeight(L.choiceH)
-    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label = UI.BookText(b, "OVERLAY", "body", size)
     b.label:SetPoint("LEFT")
     b.under = b:CreateTexture(nil, "ARTWORK")
     b.under:SetTexture(UI.SOLID_TEX)
@@ -176,7 +180,11 @@ local function Layout(m)
     head:SetText(N.HeadOf(m))
     text:SetText(UI.InkText and UI.InkText(m.say or "") or (m.say or ""))
     local inner = L.width - L.pad.l - L.pad.r
-    local y = L.pad.t + 12 + 3 + math.ceil(text:GetStringHeight() or 14)
+    -- (1.4 Round A: the heading's real height, one line or more)
+    head:SetWidth(inner)
+    local headH = math.max(L.headSize, math.ceil(tonumber(head:GetStringHeight()) or L.headSize))
+    N.headH, N.headLines = headH, math.max(1, math.floor(headH / L.headSize + 0.5))
+    local y = L.pad.t + headH + 3 + math.ceil(text:GetStringHeight() or 14)
     -- the choices, in one row (a row too long goes on to a second one)
     local x, rowY = 0, y + 8
     local shown = 0
@@ -340,12 +348,18 @@ local function Show(m)
     f:SetAlpha(1)
     f:Show()
     SetState("shown")
-    if Moving() and fade then
+    if Moving() and fade and (not f.IsVisible or f:IsVisible()) then
         f:SetAlpha(0)
         fade:Play()
     end
     ns.Debug("note", string.format("shows %s (%s)", tostring(m.kind), m.ask and "question" or "notice"))
     if ns.SelfCheckSeen then ns.SelfCheckSeen("note", tostring(m.kind)) end
+    -- (1.4 Round A) the last note's heading and size, as the game measured them
+    if ns.SelfCheckNote then
+        local hf = select(2, pcall(head.GetFont, head))
+        ns.SelfCheckNote("note look", string.format("%s: heading %d line(s), %d high, face %s; note %d high",
+            tostring(m.kind), N.headLines or 1, N.headH or 0, tostring(hf), math.floor((tonumber(f:GetHeight()) or 0) + 0.5)))
+    end
     local sound = SOUNDKIT and (SOUNDKIT.IG_ABILITY_PAGE_TURN or SOUNDKIT.IG_SPELLBOOK_OPEN)
     if PlaySound and sound and ns.Get("noteSound") ~= false then pcall(PlaySound, sound) end
 end
@@ -367,6 +381,8 @@ local function Held()
     return UI.LoginHold and UI.LoginHold() and true or false
 end
 ns.Listen("loginHold", function() Later(0.5, function() Pump() end) end)
+-- (1.4 Round A) a book face the game took late: the shown note is laid out again
+ns.Listen("fontLoaded", function() if cur and f:IsShown() then Layout(cur) end end)
 
 function Pump()
     if state ~= "hidden" or Busy() or Held() then return end
@@ -525,18 +541,18 @@ function N.Sample(parent, width)
     s.ribbon:SetPoint("TOPLEFT", s, "TOPLEFT", 2, -2)
     s.ribbon:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", 2, 2)
     s.ribbon:SetWidth(4)
-    s.head = s:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    s.head = UI.BookText(s, "OVERLAY", "label", SL.headSize)
     s.head:SetPoint("TOPLEFT", SL.pad.l, -SL.pad.t)
-    s.mark = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.mark = UI.BookText(s, "OVERLAY", "italic", SL.headSize + 1)
     s.mark:SetPoint("TOPRIGHT", -SL.pad.r, -SL.pad.t)
-    s.text = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.text = UI.BookText(s, "OVERLAY", "body", SL.textSize)
     s.text:SetPoint("TOPLEFT", s.head, "BOTTOMLEFT", 0, -2)
     s.text:SetWidth(width - SL.pad.l - SL.pad.r)
     s.text:SetJustifyH("LEFT")
     s.text:SetWordWrap(true)
     s.words = {}
     for i = 1, 2 do
-        local w = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local w = UI.BookText(s, "OVERLAY", "body", SL.choiceSize)
         local u = s:CreateTexture(nil, "ARTWORK")
         u:SetTexture(UI.SOLID_TEX)
         u:SetHeight(1)

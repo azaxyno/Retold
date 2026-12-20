@@ -2,17 +2,22 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- THE TOUR AND THE HINTS. (1.1.0: the welcome left for UI_Welcome.lua.)
+-- THE TOUR. (1.1.0: the welcome left for UI_Welcome.lua; Build 6A: the
+-- first-visit hints left with the old room.)
 --
 -- The tour (1.0): a letter's "Show me" walks one small note with a gold
 -- arrow through the things it names (G.Tour(steps), UI_News.lua).
 --
--- The hints: one line at the foot of the page it belongs to, until the
--- player has done what it speaks of.
---
 -- The notes' paper, inks and arrow: the theme's `sheet`.
+--
+-- 1.4 (wave 4): a step names what it points at through the anchors
+-- (UI_WelcomeAnchors.lua): step.anchor or step.newAnchor. A step opens
+-- no page: the note stands in the study, over it (UI.study.MAX_LEVEL + 2) but under the open book, so
+-- a place opened from the rail lies over it. A tab of the rail is pointed
+-- at from under it (where = "BELOW"; Pass 1: the tabs stand along the top). Each step shown is noted with its
+-- target's real rect (self-check "tour").
 -- =========================================================
-local R = UI.room
+local W = UI.welcomeAnchors
 local T = UI.ROOM_THEME
 local SH = T.sheet
 local G = { step = 0, active = false }
@@ -29,16 +34,17 @@ note:SetFrameLevel(base + 120)
 note:SetSize(NOTE_W, 130)
 note:EnableMouse(true)
 note:Hide()
-R.Sheet(note)
+UI.Sheet(note)
 ns.WatchFrame(note, "guide note")
 G.note = note
 
-note.count = R.OnSheet(note:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "RIGHT")
+note.count = UI.OnSheet(UI.BookText(note, "OVERLAY", "body", 12), nil, "RIGHT")
 note.count:SetPoint("TOPRIGHT", -12, -10)
 -- (0.8.3: written like the Journal, the game's type, its heading in red ink)
-note.title = R.OnSheet(note:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"), NOTE_W - 90, "LEFT")
+note.title = UI.OnSheet(UI.BookText(note, "OVERLAY", "label", 16), NOTE_W - 90, "LEFT")
 note.title:SetPoint("TOPLEFT", 14, -10)
-note.body = R.OnSheet(note:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), NOTE_W - 28, "LEFT")
+note.title:SetTextColor(1, 0.82, 0)
+note.body = UI.OnSheet(UI.BookText(note, "OVERLAY", "body", 12), NOTE_W - 28, "LEFT")
 note.body:SetPoint("TOPLEFT", 14, -32)
 -- 0.8.3: a small example of the note the game shows by itself, under the
 -- words of the steps that have one
@@ -48,9 +54,9 @@ note.sample:Hide()
 
 -- (0.8.3: Next on the left where the eye starts, Skip on the right in a
 -- reddish ink)
-note.next = UI.CreateSleekButton(note, 76, 22, "Next", "gold")
+note.next = UI.PaperButtonLook(UI.CreateSleekButton(note, 76, 22, "Next", "gold"))
 note.next:SetPoint("BOTTOMLEFT", 10, 10)
-note.skip = UI.CreateSleekButton(note, 52, 22, "Skip", "danger")
+note.skip = UI.PaperButtonLook(UI.CreateSleekButton(note, 52, 22, "Skip", "plain"))
 note.skip:SetPoint("BOTTOMRIGHT", -10, 10)
 note.skip.tipTitle = "|cffffd100Skip|r"
 note.skip.tipText = "Ends the tour. The What's new page shows it again."
@@ -97,99 +103,112 @@ local function Bob(on)
 end
 
 -- =========================================================
--- The example book on the shelf
+-- The steps
 -- =========================================================
 
 G.steps = {}   -- the steps being walked (a letter's own, G.Tour)
 
-local function BookOpen()
-    local K = UI.book
-    return K and K.frame and K.frame:IsShown() or false
+-- (1.4) the new study's way: no page opens, the note points in the room
+-- or at the rail
+local SECTION_ANCHOR = { BOOK = "bookcase", ADVENTURES = "adventures", PLAYERS = "companions", OPTIONS = "options" }
+function G.AnchorOf(step)
+    if not step then return nil end
+    return step.anchor or step.newAnchor or SECTION_ANCHOR[step.section or ""]
+end
+-- the frame a step points at now, or nil
+function G.Target(step)
+    local name = G.AnchorOf(step)
+    if name and W then
+        local f = W.Ask(name)
+        return f
+    end
+    return step.target and step.target() or nil
+end
+-- where the note stands for a step: a rail tab is pointed at from under it
+-- (Pass 1: the tabs stand along the window's top edge)
+function G.Where(step)
+    local name = G.AnchorOf(step)
+    -- (the new study has its own sides: the bookcase stands right, the rail outside)
+    if step.newWhere then return step.newWhere end
+    if name and W and (name == "rail" or W.RAIL[name]) then return "BELOW" end
+    return nil
+end
+-- the note's level: over the study but under the open book
+function G.Levels()
+    local ST = UI.study
+    if ST and ST.MAX_LEVEL then return ST.MAX_LEVEL + 2, ST.MAX_LEVEL + 3 end
+    return base + 120, base + 121
 end
 
 -- Puts the note next to its target (only when something changed)
 function G.Place(force)
     local step = G.steps[G.step]
     if not step or not G.active then return end
-    -- 0.8.1: over an open leaf the note never covers it: the leaf is made
-    -- a little shorter and the note stands under it, without an arrow
-    if (ns.state.section or "BOOK") ~= "BOOK" then
-        local need = (note:GetHeight() or 130) + 12
-        if R.SetLeafFoot then R.SetLeafFoot(need) end
-        if not force and G.placedOn == "foot" then return end
-        G.placedOn = "foot"
-        Bob(false)
-        arrow:Hide()
-        note:ClearAllPoints()
-        note:SetPoint("BOTTOM", UI.frame, "BOTTOM", 0, 6)
-        return
-    end
-    if R.SetLeafFoot then R.SetLeafFoot(0) end
-    -- (on another page than the step's own, the note waits at the foot)
-    local here = (ns.state.section or "BOOK") == step.section
-    local target = here and (not BookOpen()) and step.target and step.target() or nil
+    return G.PlaceNew(force, step)
+end
+
+-- (1.4) the note by its target in the new study; with no target shown (a
+-- place lies open over the study) it waits at the window's foot, under
+-- the open book
+function G.PlaceNew(force, step)
+    local target = G.Target(step)
     if target and not target:IsVisible() then target = nil end
-    local below = step.where == "BELOW"
-    local dx = 0
-    if target then
-        -- no room on its side of the target: the note stands on the other
-        local top, bottom = target:GetTop(), target:GetBottom()
-        local ftop, fbottom = UI.frame:GetTop(), UI.frame:GetBottom()
-        if type(top) == "number" and type(bottom) == "number" and type(ftop) == "number" and type(fbottom) == "number" then
-            local need = (note:GetHeight() or 130) + 36
-            if below and bottom - need < fbottom + 30 and top + need <= ftop then
-                below = false
-            elseif not below and top + need > ftop and bottom - need >= fbottom + 30 then
-                below = true
-            end
-        end
-        -- keep the note inside the window
-        local tx = target.GetCenter and target:GetCenter()
-        local left, right = UI.frame:GetLeft(), UI.frame:GetRight()
-        if type(tx) == "number" and type(left) == "number" and type(right) == "number" then
-            local half = NOTE_W / 2 + 10
-            if tx - half < left then dx = left - (tx - half) elseif tx + half > right then dx = right - (tx + half) end
-            dx = math.floor(dx + 0.5)
-        end
-    end
-    if not force and G.placedOn == target and G.placedDx == dx and G.placedBelow == below then return end
-    G.placedOn, G.placedDx, G.placedBelow = target, dx, below
+    local where = G.Where(step)
+    if not force and G.placedOn == target and G.placedWhere == where then return end
+    G.placedOn, G.placedWhere = target, where
     note:ClearAllPoints()
     arrow:ClearAllPoints()
+    Bob(false)
     if not target then
-        Bob(false)
         arrow:Hide()
         note:SetPoint("BOTTOM", UI.frame, "BOTTOM", 0, 34)
         return
     end
-    if step.where == "RIGHT" then
-        -- 0.8.3: beside its target, level with its middle, the arrow
-        -- between them pointing left at it (the picture turned a quarter)
+    if where == "LEFT" then
+        -- (the note on the target's left, the arrow between them pointing
+        -- right at it: the picture turned a quarter the other way)
+        arrow.tex:SetTexCoord(0, 0, 1, 0, 0, 1, 1, 1)
+        BobAxis(5, 0)
+        arrow:SetPoint("RIGHT", target, "LEFT", 6, 0)
+        note:SetPoint("RIGHT", arrow, "LEFT", -2, 0)
+    elseif where == "RIGHT" then
         arrow.tex:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
-        Bob(false)
         BobAxis(-5, 0)
         arrow:SetPoint("LEFT", target, "RIGHT", -6, 0)
         note:SetPoint("LEFT", arrow, "RIGHT", 2, 0)
-        arrow:Show()
-        Bob(true)
-        return
+    else
+        -- over its target, else under it when the window's top is too near
+        local below = where == "BELOW"
+        local top, ftop = target:GetTop(), UI.frame:GetTop()
+        local need = (note:GetHeight() or 130) + 36
+        if not below and type(top) == "number" and type(ftop) == "number" and top + need > ftop then below = true end
+        BobAxis(0, -5)
+        arrow.tex:SetTexCoord(0, 1, below and 1 or 0, below and 0 or 1)
+        arrow:SetPoint(below and "TOP" or "BOTTOM", target, below and "BOTTOM" or "TOP", 0, below and -3 or 3)
+        note:SetPoint(below and "TOP" or "BOTTOM", arrow, below and "BOTTOM" or "TOP", 0, 0)
     end
-    Bob(false)
-    BobAxis(0, -5)
-    arrow.tex:SetTexCoord(0, 1, below and 1 or 0, below and 0 or 1)
-    -- 0.8.1: inset: the arrow reaches that share into its target (a book
-    -- on its board), so it points at the book, not at the plate under it
-    local into = (step.inset or 0) * (target:GetHeight() or 0)
-    arrow:SetPoint(below and "TOP" or "BOTTOM", target, below and "BOTTOM" or "TOP", 0, below and (into - 3) or (3 - into))
-    note:SetPoint(below and "TOP" or "BOTTOM", arrow, below and "BOTTOM" or "TOP", dx, 0)
     arrow:Show()
     Bob(true)
+end
+
+-- What each step of a tour pointed at, as the game drew it ("tour")
+G.tourLog = {}
+function G.LogStep(n, step)
+    local name = G.AnchorOf(step) or (step.target and "its own target") or ("the " .. tostring(step.section) .. " page")
+    local target = G.Target(step)
+    local line = string.format("%d %s -> %s %s", n, tostring(step.title), tostring(name),
+        (target and target:IsVisible()) and W.ScreenRect(target) or "(no target shown: the note waits at the foot)")
+    G.tourLog[n] = line
+    local parts = {}
+    for i = 1, #G.steps do if G.tourLog[i] then parts[#parts + 1] = G.tourLog[i] end end
+    if ns.SelfCheckNote then ns.SelfCheckNote("tour", "new study: " .. table.concat(parts, "; ")) end
+    ns.Debug("ui", "tour step " .. line)
 end
 
 -- Writes a step on the note and sizes it
 function G.Fill(c)
     note.title:SetText(UI.HeadText(c.title))
-    note.body:SetText(R.Ink(type(c.text) == "function" and c.text() or c.text))
+    note.body:SetText(UI.SheetInk(type(c.text) == "function" and c.text() or c.text))
     local h = math.floor((note.body:GetStringHeight() or 40) + 0.5)
     local extra = 0
     local m = c.example and c.example()
@@ -210,15 +229,6 @@ end
 -- the window to itself: the note waits until it is closed.
 function G.Follow()
     if not G.active then return end
-    if BookOpen() then
-        if note:IsShown() then
-            Bob(false)
-            arrow:Hide()
-            note:Hide()
-            G.placedOn = false
-        end
-        return
-    end
     if not note:IsShown() then
         note:Show()
         G.Place(true)
@@ -243,15 +253,11 @@ function G.Go(n)
     local step = G.steps[n]
     if not step then return G.End("done") end
     G.step = n
-    -- (set before the view opens, so the "section" signal below sees it)
-    if step.section == "BOOK" then
-        if UI.ShelveBook and BookOpen() then UI.ShelveBook() end
-        if ns.state.section ~= "BOOK" then UI.ShowSection("BOOK") end
-    elseif ns.state.section ~= step.section then
-        UI.ShowSection(step.section)
-    end
-    note:SetFrameLevel(base + 120)
-    note.count:SetText(R.Ink(n .. " of " .. #G.steps, "muted"))
+    -- (1.4: no page opens; the note points in the study or at the rail)
+    local nl, al = G.Levels()
+    note:SetFrameLevel(nl)
+    arrow:SetFrameLevel(al)
+    note.count:SetText(UI.SheetInk(n .. " of " .. #G.steps, "muted"))
     G.Fill(step)
     note.next:SetText(n == #G.steps and "Done" or "Next")
     note:Show()
@@ -259,7 +265,7 @@ function G.Go(n)
     UI.motion.WriteIn({ note.title, note.body }, "guide note writes itself")
     G.driver:Show()
     G.Place(true)
-    if step.open then step.open() end
+    G.LogStep(n, step)
 end
 
 -- how: "done" or "skipped"; "later" (put away by Escape, a fight or
@@ -272,12 +278,10 @@ function G.End(how)
     arrow:Hide()
     note:Hide()
     G.placedOn = nil
-    if R.SetLeafFoot then R.SetLeafFoot(0) end
     -- (Done on the last page: back to the study, where it all began)
     if how == "done" and UI.frame:IsShown() and ns.state.section ~= "BOOK" then UI.ShowSection("BOOK") end
     ns.Debug("ui", "1.0 tour " .. tostring(how))
     G.tour, G.steps = nil, {}
-    if UI.frame:IsShown() then G.ShowHint(ns.state.section) end
     return true
 end
 
@@ -295,9 +299,11 @@ function G.Tour(steps)
     if (UI.setup and UI.setup.frame:IsShown()) or (UI.welcome and UI.welcome.active) then return false end
     G.steps, G.tour = steps, true
     G.active = true
-    G.ShowHint(ns.state.section)
     if UI.news and UI.news:IsShown() then UI.news:Hide() end
     if not UI.frame:IsShown() then Retold_Open("", "BOOK") end
+    -- (1.4: the tour walks the study itself, whatever lay open in front of it)
+    G.tourLog = {}
+    if UI.study and UI.study.Show then pcall(UI.study.Show) end
     ns.Debug("ui", "1.0 tour: " .. #steps .. " steps")
     G.Go(1)
     return true
@@ -306,7 +312,9 @@ end
 -- Escape, a fight and closing the window put the tour away
 -- (an open book closes first: Escape is then the book's own step back)
 UI.OnEscape(function()
-    if G.active and not BookOpen() then
+    -- (the new study: an open book on the spread takes its own step back first)
+    local spread = UI.spread and UI.spread.IsShown and UI.spread.IsShown()
+    if G.active and not spread then
         G.End("later")
         return true
     end
@@ -314,89 +322,8 @@ end)
 ns.On("PLAYER_REGEN_DISABLED", function() if G.active then G.End("later") end end)
 UI.frame:HookScript("OnHide", function() if G.active then G.End("later") end end)
 
--- =========================================================
--- One-time hints. when(): whether the hint has something to speak of now.
--- =========================================================
-local function NoCompanions()
-    return not (RetoldDB and type(RetoldDB.players) == "table" and next(RetoldDB.players))
-end
-
-local HINTS = {
-    -- (0.8.3: books are moved by hand only in My own order)
-    { key = "order", section = "BOOK", text = "In the Library, Arrange by My own order lets you drag a book to where you like it.",
-      when = function() return #ns.GetStories() >= 2 and ns.Get("shelfSort") ~= "MANUAL" end },
-    { key = "createStory", section = "ADVENTURES", text = "A run without a book has Make the book: click it and the built-in writer turns the run into a book for your shelf.",
-      when = function() return ns.RunsWithoutStory and #ns.RunsWithoutStory() > 0 end },
-    { key = "companion", section = "PLAYERS", text = "In a group, Add the whole party keeps everyone you played with; Add someone keeps notes on one person.",
-      when = NoCompanions },
-}
-G.HINTS = HINTS
-
--- The hint that page shows now, or nil
-function G.HintFor(section)
-    -- 0.8.1: one helper at a time: no tip while the guide runs or a book
-    -- is open (the book has the window to itself)
-    if G.active or (UI.setup and UI.setup.Pending()) or (UI.welcome and UI.welcome.active) then return nil end
-    if section == "BOOK" and BookOpen() then return nil end
-    for _, h in ipairs(HINTS) do
-        if h.section == section and ns.HintWanted(h.key) then
-            local ok, yes = true, true
-            if h.when then ok, yes = pcall(h.when) end
-            if ok and yes then return h end
-        end
-    end
-    return nil
-end
-
-function G.ShowHint(section)
-    local had = G.hint
-    local h = G.HintFor(section)
-    G.hint = h and h.key or nil
-    if h then
-        UI.SetHint("Tip: " .. h.text)
-    elseif had then
-        -- the tip that was showing leaves (the page's own line, if any, comes back)
-        local sec = UI.sections[section or ""]
-        UI.SetHint(sec and section ~= "BOOK" and sec.hint or "")
-    end
-    return h
-end
-
--- 0.8.1: a book opening takes the tip away, closing brings it back
-if UI.book and UI.book.frame then
-    UI.book.frame:HookScript("OnShow", function() G.ShowHint(ns.state.section) end)
-    UI.book.frame:HookScript("OnHide", function() if UI.frame:IsShown() then G.ShowHint(ns.state.section) end end)
-end
-
-ns.Listen("section", function(key)
-    if G.active then
-        local step = G.steps[G.step]
-        -- the player clicked the object the note points at: next step
-        if step and step.jump == key then
-            G.Go(G.step + 1)
-        else
-            G.Place(true)
-        end
-        return
-    end
-    G.ShowHint(key)
+-- (Build 6A: the first-visit hints left with the old room; the tour
+-- notes follow the view)
+ns.Listen("section", function()
+    if G.active then G.Place(true) end
 end)
-
--- a hint that was just retired leaves the page
-ns.Listen("hintDone", function(key)
-    if G.hint ~= key then return end
-    G.hint = nil
-    local sec = UI.sections[ns.state.section or ""]
-    UI.SetHint(sec and ns.state.section ~= "BOOK" and sec.hint or "")
-    if UI.frame:IsShown() then G.ShowHint(ns.state.section) end
-end)
-
--- what retires them
-for _, spot in pairs(R.spots) do
-    spot:HookScript("OnClick", function() ns.HintDone("room") end)
-end
-ns.Listen("setting", function(key, value)
-    if key == "shelfSort" and value == "MANUAL" then ns.HintDone("order") end
-end)
-ns.Listen("companionAdded", function() ns.HintDone("companion") end)
-ns.Listen("companionChanged", function() if not NoCompanions() then ns.HintDone("companion") end end)

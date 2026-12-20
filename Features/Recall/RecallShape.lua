@@ -195,7 +195,16 @@ ns.RegisterRecallKind("step", { read = function(story, run, ctx)
     if not sh then return {} end
     local pick
     for _, s in ipairs(sh.steps.list or {}) do
-        if s.beforeLord and s.beforeLord ~= "" and s.who then
+        -- (1.4, Recall 2.0, A-Q7) a step taken between a lord's pull and his
+        -- fall counts too ("during"); any other step is no memory of its own
+        local during
+        if not (s.beforeLord and s.beforeLord ~= "") and tonumber(s.t) then
+            for _, e in ipairs(sh.enc or {}) do
+                if e.foe and e.foe ~= "" and e.from and e.to and s.t >= e.from and s.t <= e.to then during = e.foe break end
+            end
+        end
+        if (s.beforeLord and s.beforeLord ~= "" or during) and s.who then
+            s = setmetatable({ during = during, beforeLord = s.beforeLord ~= "" and s.beforeLord or during }, { __index = s })
             local mine = ctx.me and (ns.SameCharacter(s.who, ctx.me) or First(s.who) == First(ctx.me))
             local who = (not mine) and Rc.Member(story, s.who) or nil
             -- (the player's own first; a friend only a companion, kept or in two books or more)
@@ -205,7 +214,8 @@ ns.RegisterRecallKind("step", { read = function(story, run, ctx)
     end
     if not pick then return {} end
     local s = pick.s
-    local m = { tier = "silver", id = "step|" .. tostring(pick.who or "me"):lower() .. "|" .. tostring(s.n), group = pick.mine and "step.before.own" or "step.before",
+    local m = { tier = "silver", id = "step|" .. tostring(pick.who or "me"):lower() .. "|" .. tostring(s.n),
+        group = (s.during and (pick.mine and "step.during.own" or "step.during")) or (pick.mine and "step.before.own" or "step.before"),
         facts = { step = true, foe = true, who = (not pick.mine) or nil }, who = pick.who, person = pick.who,
         slots = { foe = s.beforeLord }, moment = { words = { s.beforeLord }, level = tonumber(s.n) } }
     return { m }
@@ -217,3 +227,155 @@ for _, g in ipairs({ "wall.won.clean", "wall.won.tries", "wall.won.talk" }) do R
 RECALL.thoughtOf["clutch.some"], RECALL.thoughtOf["clutch.half"] = "clutch", "clutch"
 RECALL.shortBack = RECALL.shortBack or {}
 for _, g in ipairs({ "wall.won.clean", "wall.won.tries", "wall.won.talk" }) do RECALL.shortBack[g] = "wall.won" end
+
+-- ---------------------------------------------------------
+-- closest (1.4, Recall 2.0, A-Q8 with the tank addendum): someone came
+-- within a breath of falling against a lord and stood. Read from the
+-- run's Full Log ([DANGER] and [SAVED], ns.narrator.Events); only when
+-- the log is gone, from the run's own fact run.nearest. No recording
+-- change. Keyed "closest" (the solo road's "close_call" is another thing).
+--   * a lord's fight only: the foe is a lord, or the moment falls between
+--     a lord's pull and his end;
+--   * role-aware: whoever holds the front (the TANK role, or a warrior
+--     when the book knows no role) must drop to RECALL.closest.tank or
+--     lower, everyone else to RECALL.closest.other (a tank's routine dip
+--     is never a memory, and never hides a real save of someone else);
+--   * one who fell later in that fight came back from nothing: no memory;
+--   * "extreme": at RECALL.closest.extreme or lower, or saved while some
+--     of the party already lay down in that fight (the reunion's rung two);
+--   * a save with a healer's name is told around the healer.
+-- Facts only; nothing is saved or sent.
+-- ---------------------------------------------------------
+RECALL.closest = { tank = 6, other = 12, extreme = 5 }
+
+local function IsMeIn(ctx, name)
+    return ctx.me and name and (ns.SameCharacter(name, ctx.me) or First(name) == First(ctx.me)) or false
+end
+
+function Rc.Closest(story, run, ctx)
+    if ctx.closest then return ctx.closest end
+    local out = {}
+    ctx.closest = out
+    if not Rc.On() then return out end
+    local ev = ctx.events or {}
+    -- the lords' fights of the run: pull to fall, a fall of the party or a reset
+    local fights, open = {}, {}
+    for _, e in ipairs(ev) do
+        if e.kind == "engage" and e.foe and e.foe ~= "" and e.t then
+            open[e.foe] = { foe = e.foe, from = e.t }
+        elseif (e.kind == "bosskill" or e.kind == "wipe" or e.kind == "reset") and e.foe and open[e.foe] and e.t then
+            open[e.foe].to = e.t
+            fights[#fights + 1] = open[e.foe]
+            open[e.foe] = nil
+        end
+    end
+    local function FightAt(t, foe)
+        for _, f in ipairs(fights) do
+            if t and t >= f.from - 1 and t <= (f.to or t) + 1 and (not foe or foe == f.foe) then return f end
+        end
+        if foe and Rc.IsLord(foe, story, ev) then return { foe = foe, from = (t or 0) - 600, to = (t or 0) + 60 } end
+        return nil
+    end
+    -- who holds the front
+    local tanks, roles = {}, false
+    for _, p in ipairs(type(story.participants) == "table" and story.participants or {}) do
+        if type(p) == "table" and type(p.name) == "string" then
+            local r = tostring(p.role or ""):upper()
+            if r == "TANK" then tanks[p.name:lower()] = true end
+            if r == "TANK" or r == "HEALER" or r == "DAMAGER" then roles = true end
+        end
+    end
+    if not roles then
+        for _, p in ipairs(type(story.participants) == "table" and story.participants or {}) do
+            if type(p) == "table" and type(p.name) == "string" and tostring(p.classFile or ""):upper() == "WARRIOR" then tanks[p.name:lower()] = true end
+        end
+    end
+    local function Full(name) return name and (Rc.Member(story, name) or name) or nil end
+    local B = RECALL.closest
+    local byWho = {}
+    local function Note(who, pct, by, foe, t, saved)
+        who = Full(who)
+        if not who or not pct then return end
+        local f = FightAt(t, foe)
+        if not f then return end
+        local tank = tanks[who:lower()] and true or false
+        if pct > (tank and B.tank or B.other) then return end
+        -- (stood: no fall of theirs later in that fight)
+        local down = 0
+        for _, e in ipairs(ev) do
+            if e.kind == "death" and e.t and t and e.t >= f.from - 1 and e.t <= (f.to or e.t) + 1 then
+                local d = Full(e.who)
+                if d and d:lower() == who:lower() and e.t >= t then return end
+                if d and d:lower() ~= who:lower() and e.t < t then down = down + 1 end
+            end
+        end
+        by = Full(by)
+        if by and by:lower() == who:lower() then by = nil end
+        local c = { who = who, pct = pct, by = by, foe = f.foe, t = t, tank = tank, saved = saved or nil,
+            extreme = (pct <= B.extreme or down > 0) or nil }
+        -- one call a person a fight: the save over the dip, the lower over the higher
+        local key = who:lower() .. "|" .. f.foe .. "|" .. tostring(f.from)
+        local had = byWho[key]
+        if not had or (c.by and not had.by) or ((c.by ~= nil) == (had.by ~= nil) and c.pct < had.pct) then
+            if had then for i, x in ipairs(out) do if x == had then table.remove(out, i) break end end end
+            byWho[key] = c
+            out[#out + 1] = c
+        end
+    end
+    for _, e in ipairs(ev) do
+        if e.kind == "saved" then Note(e.who, tonumber(e.pct), e.by, e.foe, e.t, true)
+        elseif e.kind == "danger" then Note(e.who, tonumber(e.pct), nil, nil, e.t, false) end
+    end
+    -- (no Full Log: the run's own fact, the same bars)
+    if #ev == 0 and type(run) == "table" and type(run.nearest) == "table" then
+        local n = run.nearest
+        if n.foe and Rc.IsLord(n.foe, story, ev) then
+            local who = Full(n.who)
+            local tank = who and tanks[who:lower()] or false
+            local pct = tonumber(n.pct)
+            if who and pct and pct <= (tank and B.tank or B.other) then
+                local by = Full(n.by)
+                out[#out + 1] = { who = who, pct = pct, by = (by and by:lower() ~= who:lower()) and by or nil, foe = n.foe, tank = tank,
+                    extreme = pct <= B.extreme or nil }
+            end
+        end
+    end
+    -- the strongest first: an extreme one, a save with a healer's name, a non-tank, the lowest
+    table.sort(out, function(a, b)
+        if (a.extreme ~= nil) ~= (b.extreme ~= nil) then return a.extreme ~= nil end
+        if (a.by ~= nil) ~= (b.by ~= nil) then return a.by ~= nil end
+        if a.tank ~= b.tank then return not a.tank end
+        if a.pct ~= b.pct then return a.pct < b.pct end
+        return (a.t or 0) < (b.t or 0)
+    end)
+    return out
+end
+
+-- The memory of one close call: its group, facts, slots and whose it is
+function Rc.ClosestMemory(c, story, ctx, idPrefix)
+    local meWho, meBy = IsMeIn(ctx, c.who), c.by and IsMeIn(ctx, c.by)
+    local group, slots = nil, { foe = c.foe }
+    local facts = { foe = true, closest = true }
+    local person
+    if c.by and meWho then
+        group, slots.saver, facts.saver, person = "closest.savedYou", First(c.by), true, c.by
+    elseif c.by and meBy then
+        group, facts.who, person = "closest.youSaved", true, c.who
+    elseif c.by then
+        group, slots.saver, facts.saver, facts.who, person = "closest.saved", First(c.by), true, true, c.by
+    elseif meWho then
+        group = "closest.own"
+    else
+        group, facts.who, person = "closest.plain", true, c.who
+    end
+    return { tier = c.extreme and "gold" or "silver", id = (idPrefix or "closest") .. "|" .. tostring(c.who):lower() .. "|" .. tostring(c.foe),
+        who = (not meWho) and c.who or nil, person = person, group = group, facts = facts, slots = slots,
+        extreme = c.extreme, moment = { words = { c.foe, First(c.who) } } }
+end
+
+ns.RegisterRecallKind("closest", { read = function(story, run, ctx)
+    if not Rc.On() then return {} end
+    local c = Rc.Closest(story, run, ctx)[1]
+    if not c then return {} end
+    return { Rc.ClosestMemory(c, story, ctx) }
+end })

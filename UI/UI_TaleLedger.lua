@@ -21,8 +21,12 @@ local TL = UI.tale
 local N, Text, Tex, Font = TL.N, TL.Text, TL.Tex, TL.Font
 local ART = TL.ART
 local R = TL.RIGHT
-local right = TL.Part("folio", CreateFrame("Frame", nil, TL.frame))
-right:SetPoint("TOPLEFT", R.x, -R.y)
+-- (1.4, wave 2, package 2C) the page is the book's right column: a child
+-- of TL.pageR (TL.RIGHT, 512 x 675 from y 86), so it goes when a drawer
+-- hides that page, and it takes the column's place and size, never numbers
+-- of its own
+local right = TL.Part("folio", CreateFrame("Frame", nil, TL.pageR))
+right:SetAllPoints(TL.pageR)
 right:SetSize(R.w, R.h)
 TL.right = right
 
@@ -39,12 +43,12 @@ TL.title:SetPoint("TOPLEFT", 54, -2)
 TL.CURL = 80
 TL.title:SetWidth(R.w - 54 - TL.CURL)
 TL.TITLE_SIZES = { 26, 24, 22, 20 }
-TL.fact = Text(right, "italic", 15)
+TL.fact = Text(right, "italic", 16)
 TL.fact:SetPoint("TOPLEFT", TL.title, "BOTTOMLEFT", 0, -3)
 TL.fact:SetWidth(R.w - 54 - TL.CURL)
 
 local function Header(text)
-    local h = Text(right, "label", 11, "CENTER")
+    local h = Text(right, "label", 12, "CENTER")
     h:SetWidth(R.w)
     h:SetText("|cff" .. TL.RED .. text .. "|r")
     return h
@@ -74,7 +78,7 @@ local rbLines, rbStamps, rbLabels, rbTicks = {}, {}, {}, {}
 -- short run).
 TL.RB_LINE_Y = 58
 TL.RIBBON_Y = { start = 0, ["end"] = 0, boss = 0, fight = 0, treasure = 0, level = -16, wipe = 16, fall = 16 }
-local RB_M, RB_LW = 18, 84
+local RB_M, RB_LW = 18, 100
 -- a stamp and the brass ring that marks it under the mouse or while its
 -- scene is read (a ring on the stamp, never a square); the last lord to
 -- fall stands a size larger and wears its ring always. Dips and steps
@@ -153,8 +157,8 @@ local function RbLabel(i)
     return fs
 end
 -- the two ends' times: "0m" and the run's length, small, under the line
-TL.rbFrom = Text(rbBox, "italic", 11, "LEFT")
-TL.rbTo = Text(rbBox, "italic", 11, "RIGHT")
+TL.rbFrom = Text(rbBox, "italic", 12, "LEFT")
+TL.rbTo = Text(rbBox, "italic", 12, "RIGHT")
 
 -- A stroke of ink between two points: a pooled line (where the game has
 -- lines at all; without them the stamps stand alone)
@@ -355,11 +359,11 @@ local function Lord(i)
     l.mark = Tex(l, "ink-crown.png", "ARTWORK")
     l.mark:SetSize(24, 24)
     l.mark:SetPoint("CENTER", l.ring, "CENTER", 0, 0)
-    l.name = Text(l, "title", 14.5)
+    l.name = Text(l, "title", 15.5)
     l.name:SetPoint("TOPLEFT", 50, -3)
     l.name:SetWidth(LORD_W - 54)
     l.name:SetWordWrap(false)
-    l.sub = Text(l, "italic", 13)
+    l.sub = Text(l, "italic", 14)
     l.sub:SetPoint("TOPLEFT", l.name, "BOTTOMLEFT", 0, -1)
     l.sub:SetWidth(LORD_W - 54)
     if l.sub.SetMaxLines then l.sub:SetMaxLines(2) end
@@ -389,7 +393,7 @@ end
 
 -- A lord's whole name on one line, a little smaller when it must be
 -- (never cut to its first word; the author, 9 Dec)
-TL.LORD_SIZES = { 14.5, 13, 12 }
+TL.LORD_SIZES = { 15.5, 14, 12.5 }
 local function FitName(l, name)
     for _, size in ipairs(TL.LORD_SIZES) do
         Font(l.name, "title", size)
@@ -458,8 +462,8 @@ end
 TL.companyHead = Header("~ THE COMPANY ~")
 TL.TALLY = { "said little.", "had a few words to say.", "talked along the way.", "had plenty to say.", "talked the most." }
 local people = {}
-local NAME_W = 120
-TL.TALK_W = 36
+local NAME_W = 150
+TL.TALK_W = 44
 TL.TALK_RANK = { "the most of anyone", "the second most", "the third most" }
 local function Row(i)
     local r = people[i]
@@ -492,7 +496,7 @@ local function Row(i)
     end)
     r.star:SetScript("OnLeave", function() TL.LeavePerson("star:" .. i) end)
     r.star:SetScript("OnClick", function() if r.who then TL.Fire("level:click", r.who) end end)
-    r.ep = Text(r, "italic", 14)
+    r.ep = Text(r, "italic", 15)
     r.ep:SetPoint("LEFT", 17 + NAME_W + 20, 0)
     r.ep:SetWidth(R.w - (17 + NAME_W + 20) - (TL.TALK_W + 12))
     r.ep:SetWordWrap(false)
@@ -584,7 +588,7 @@ end
 -- with fewer than two timed fights has none.
 -- ---------------------------------------------------------
 TL.fightHead = Header("~ THE LONGEST FIGHTS ~")
-TL.FIGHTS = { rowH = 17, nameW = 132, timeW = 52, stamp = 18 }
+TL.FIGHTS = { rowH = 18, nameW = 168, timeW = 56, stamp = 18 }
 local fightRows = {}
 local function FightRow(i)
     local r = fightRows[i]
@@ -592,7 +596,7 @@ local function FightRow(i)
     local F = TL.FIGHTS
     r = CreateFrame("Frame", nil, right)
     r:SetSize(R.w - 24, F.rowH)
-    r.name = Text(r, "italic", 13)
+    r.name = Text(r, "italic", 14)
     r.name:SetPoint("LEFT", 0, 0)
     r.name:SetWidth(F.nameW)
     r.name:SetWordWrap(false)
@@ -609,7 +613,7 @@ local function FightRow(i)
     r.bar:SetColorTexture(0.23, 0.15, 0.09, 0.82)
     r.bar:SetHeight(3)
     r.bar:SetPoint("LEFT", r.guide, "LEFT", 0, 0)
-    r.time = Text(r, "italic", 12.5, "RIGHT")
+    r.time = Text(r, "italic", 13.5, "RIGHT")
     r.time:SetPoint("RIGHT", 0, 0)
     r.time:SetWidth(F.timeW - 4)
     r:EnableMouse(true)
@@ -658,7 +662,7 @@ end
 -- next three side by side under it; "and N more finds" under them, right.
 -- (A FontString given a height lower than its font's line draws nothing,
 -- so no line here has a set height: only a width, one line, cut with dots.)
-TL.SPOILS = { big = 52, size = 26, bigH = 58, smallH = 42 }
+TL.SPOILS = { big = 52, size = 26, bigH = 60, smallH = 46 }
 TL.spoilsHead = Header("~ SPOILS ~")
 TL.spoils = {}
 local function SpoilLine(s, kind, size, x, w)
@@ -698,7 +702,7 @@ for i = 1, 4 do
     s.rim:SetPoint("CENTER", s.icon, "CENTER")
     local x = size + (big and 14 or 6)
     local w = s:GetWidth() - x - 2
-    s.name = SpoilLine(s, "body", big and 19 or 13, x, w)
+    s.name = SpoilLine(s, "body", big and 20 or 14, x, w)
     s.name:SetPoint("TOPLEFT", s, "TOPLEFT", x, big and -2 or -1)
     -- (1.1.0 polish: a side find's name is never cut to a few letters; it
     -- may take two lines, its owner under it)
@@ -706,12 +710,12 @@ for i = 1, 4 do
         s.name:SetWordWrap(true)
         if s.name.SetMaxLines then s.name:SetMaxLines(2) end
     end
-    s.who = SpoilLine(s, "italic", big and 13.5 or 12.5, x, w)
+    s.who = SpoilLine(s, "italic", big and 14.5 or 13.5, x, w)
     s.who:SetPoint("TOPLEFT", s.name, "BOTTOMLEFT", 0, big and -1 or 0)
     if big then
         -- (a third line only for a fact: put on at once, a roll you
         -- needed too, how far its set has come; Ledger v2, never a slogan)
-        s.words = SpoilLine(s, "italic", 14, x, w)
+        s.words = SpoilLine(s, "italic", 15, x, w)
         s.words:SetPoint("TOPLEFT", s.who, "BOTTOMLEFT", 0, -1)
         s.words:SetTextColor(0.557, 0.227, 0.078)
     end
@@ -722,14 +726,10 @@ for i = 1, 4 do
         local it = self.item
         if not it then return end
         local extra = it.who and { it.who .. "'s" } or nil
-        if it.link and UI.ItemTip(self, "ANCHOR_RIGHT", it.link, extra) then return end
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("|cff" .. (ns.QUALITY_HEX[it.q] or "ffffff") .. it.name .. "|r")
-        if it.who then GameTooltip:AddLine(it.who .. "'s", 0.62, 0.62, 0.62) end
-        GameTooltip:Show()
+        -- (19 Dec: on the book's own parchment, never the game's dark tooltip)
+        UI.PaperItemTip(self, it.link, extra, it.name)
     end)
-    s:SetScript("OnLeave", function() UI.HideItemTip() if GameTooltip then GameTooltip:Hide() end end)
+    s:SetScript("OnLeave", function() UI.HideItemTip() end)
     -- shift-click puts the item in your own chat box, as from a bag
     s:SetScript("OnClick", function(self)
         local link = self.item and self.item.link
@@ -740,29 +740,28 @@ for i = 1, 4 do
 end
 TL.moreSpoils = CreateFrame("Button", nil, right)
 TL.moreSpoils:SetSize(200, 16)
-TL.moreSpoils.text = Text(TL.moreSpoils, "italic", 13, "RIGHT")
+TL.moreSpoils.text = Text(TL.moreSpoils, "italic", 14, "RIGHT")
 TL.moreSpoils.text:SetPoint("TOPRIGHT")
 TL.moreSpoils.text:SetWidth(200)
 TL.moreSpoils.text:SetWordWrap(false)
 TL.moreSpoils:SetScript("OnEnter", function(self)
     local rest = TL.tale and TL.tale.restSpoils
-    if not (rest and #rest > 0 and GameTooltip) then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText("The rest of the spoils")
-    local most = ns.tale.SPOILS_LIST
+    if not (rest and #rest > 0) then return end
+    -- (19 Dec: on the book's own parchment slip)
+    local most, lines = ns.tale.SPOILS_LIST, {}
     for i = 1, math.min(#rest, most) do
         local it = rest[i]
-        GameTooltip:AddDoubleLine("|cff" .. (ns.QUALITY_HEX[it.q] or "ffffff") .. it.name .. "|r", it.who or "", 1, 1, 1, 0.62, 0.62, 0.62)
+        lines[#lines + 1] = tostring(it.name) .. (it.who and (" - " .. it.who) or "")
     end
-    if #rest > most then GameTooltip:AddLine(ns.tale.More(#rest - most), 0.62, 0.62, 0.62) end
-    GameTooltip:Show()
+    if #rest > most then lines[#lines + 1] = ns.tale.More(#rest - most) end
+    UI.Tooltip(self, "The rest of the spoils", unpack(lines))
 end)
-TL.moreSpoils:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+TL.moreSpoils:SetScript("OnLeave", function() UI.HideTooltip() end)
 -- a run with no finds worth showing: the words kept, the moments
 -- remembered or the road taken stand here instead (Stories/TaleFailover.lua
 -- chooses and words the rows; this only draws them). No set height: a
 -- width, and six lines at most.
-TL.lower = Text(right, "body", 14)
+TL.lower = Text(right, "body", 15)
 TL.lower:SetWidth(R.w - 28)
 if TL.lower.SetSpacing then TL.lower:SetSpacing(3) end
 if TL.lower.SetMaxLines then TL.lower:SetMaxLines(6) end
@@ -855,7 +854,7 @@ end
 -- Remembered from before, at the foot
 -- ---------------------------------------------------------
 TL.BEFORE_TOP = 40
-TL.before = Text(right, "body", 13.5, "CENTER")
+TL.before = Text(right, "body", 14.5, "CENTER")
 TL.before:SetPoint("TOP", right, "BOTTOM", 0, TL.BEFORE_TOP)
 TL.before:SetWidth(R.w - 30)
 TL.beforeRule = right:CreateTexture(nil, "ARTWORK")
@@ -920,6 +919,7 @@ function TL.LayLedger(tale, st)
     -- moves down by what it takes beyond the room kept for it)
     local head = math.ceil(2 + N(TL.title:GetStringHeight(), 30) + 3 + N(TL.fact:GetStringHeight(), 18) + 10)
     local y = math.max(G.top, math.min(head, G.top + 40))
+    local ribbonTop = y
     local ok = TL.LayRibbon(tale.ribbon, tale.runSecs)
     TL.rbHead:SetShown(ok)
     rbBox:SetShown(ok)
@@ -937,19 +937,44 @@ function TL.LayLedger(tale, st)
     -- see)
     local afterMiddle = y
     TL.LayFights(nil)
+    -- (1.4, package 2C: the column is 34 shorter than the old page. What
+    -- does not fit above "Remembered from before" folds: fewer company rows,
+    -- down to three; the longest fights only where there is room)
+    local limit = R.h - TL.BEFORE_TOP - 8
+    local blocks = {}
     local function Rest(top)
+        blocks = {}
         local yy = top
         local hh = LayCompany(tale, yy)
-        if hh > 0 then yy = yy + hh + G.gap end
+        if hh > 0 then blocks[#blocks + 1] = { name = "company", y = yy, h = hh } yy = yy + hh + G.gap end
         hh = TL.LaySpoils(tale, yy)
+        if hh > 0 then blocks[#blocks + 1] = { name = "spoils", y = yy, h = hh } end
         return yy + hh
     end
+    local keepRows = G.companyMax
+    TL.rightFolded = {}
     local bottom = Rest(afterMiddle)
-    local fh = TL.FightsH(tale)
-    if fh > 0 and bottom + fh + G.gap <= R.h - TL.BEFORE_TOP - 8 then
-        TL.LayFights(tale, afterMiddle)
-        Rest(afterMiddle + fh + G.gap)
+    while bottom > limit and G.companyMax > 3 and #(tale.party or {}) > G.companyMax - 1 do
+        G.companyMax = G.companyMax - 1
+        TL.rightFolded[#TL.rightFolded + 1] = "company to " .. G.companyMax .. " rows"
+        bottom = Rest(afterMiddle)
     end
+    local fh = TL.FightsH(tale)
+    if fh > 0 and bottom + fh + G.gap <= limit then
+        TL.LayFights(tale, afterMiddle)
+        bottom = Rest(afterMiddle + fh + G.gap)
+        table.insert(blocks, 1, { name = "fights", y = afterMiddle, h = fh })
+    end
+    G.companyMax = keepRows
     TL.before:SetText("")
     TL.beforeRule:Hide()
+    -- (what was laid, for the self-check: "tale right short")
+    TL.rightBlocks = {}
+    local function Add(name, yy, hh) TL.rightBlocks[#TL.rightBlocks + 1] = { name = name, y = math.floor(yy), h = math.ceil(hh) } end
+    Add("title", 0, math.min(head, ribbonTop))
+    if ok then Add("way of it", ribbonTop, 16 + G.ribbonH) end
+    if h > 0 then Add("middle", afterMiddle - h - G.gap, h) end
+    for _, b in ipairs(blocks) do Add(b.name, b.y, b.h) end
+    TL.ledgerUsed = math.ceil(bottom)
+    if TL.SeeRight then TL.SeeRight("short", { body = 15, name = 17, caption = 12, kicker = 12 }) end
 end

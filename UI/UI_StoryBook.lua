@@ -115,9 +115,9 @@ do
     f:Hide()
     UI.ApplyStoryTomeLook(f)
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "RetoldViewerPathFrame") end
-    local title = UI.Label(f, "|cffffd100Open StoryViewer.html in your browser|r", "GameFontNormal")
+    local title = UI.Label(f, "|cffffd100Open StoryViewer.html in your browser|r", "label")
     title:SetPoint("TOPLEFT", 14, -12)
-    local sub = UI.Label(f, "", "GameFontHighlightSmall")
+    local sub = UI.Label(f, "", "body")
     sub:SetPoint("TOPLEFT", 14, -30)
     sub:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     sub:SetJustifyH("LEFT")
@@ -134,10 +134,10 @@ do
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(260)
     UI.BoxFont(eb)
-    local hint = eb:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local hint = UI.BookText(eb, "OVERLAY", "body", 12)
     hint:SetPoint("LEFT", 2, 0)
     hint:SetText("Paste the address StoryViewer.html shows (Ctrl+V)")
-    local example = UI.Label(f, "", "GameFontHighlightSmall")
+    local example = UI.Label(f, "", "body")
     example:SetPoint("BOTTOMLEFT", eb, "TOPLEFT", -4, 4)
     example:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     example:SetWordWrap(false)
@@ -299,7 +299,7 @@ function B.CopyShareCode(st)
     local code, why = ns.BuildShareCode(st, { face = like })
     if not code then UI.SetStatus(ns.SHARE_WHY[why] or "Could not make the share code.", "error") return end
     UI.ShowCopyBox("|cffffd100Share code:|r |cfff5e6c8" .. ns.StripColors(ns.GetBookInfo(st).name or "") .. "|r",
-        "|cffb0bac5Press Ctrl+C and send it any way you like (Discord, a forum, a letter). Anyone with Retold 0.7.0 or newer pastes it into Import in their Library (the scroll in the study).|r", code)
+        "|cffb0bac5Press Ctrl+C and send it any way you like (Discord, a forum, a letter). Anyone with Retold 0.7.0 or newer pastes it into Bring in a story (the bookmark on their window).|r", code)
 end
 
 -- 0.6.2: a story imported this session isn't in the saved file yet, so
@@ -348,7 +348,7 @@ function B.DeleteStory(st)
     local name = ns.StripColors(ns.GetBookInfo(st).name or "this book")
     UI.ShowPrompt("|cffffd100Delete the book \"" .. name .. "\"?|r\n|cffd7c4a3" ..
         (ns.StoryRun(st) and "Its recording stays in your Journal, so the story can be made again." or "It can't be brought back.") .. "|r",
-        "|cffff6b6bDelete|r", function() B.DeleteStoryNow(st) end, "Keep", nil)
+        "|cffa0302aDelete|r", function() B.DeleteStoryNow(st) end, "Keep", nil)
 end
 
 -- 0.8.3: the built-in telling written again (it replaces the book, so it
@@ -358,7 +358,7 @@ function B.WriteAgain(st)
     if not run then return end
     local name = ns.StripColors(ns.GetBookInfo(st).name or "this book")
     UI.ShowPrompt("|cffffd100Write \"" .. name .. "\" again with the built-in writer?|r\n|cffd7c4a3" ..
-        "The built-in telling replaces the book as it is now" .. (st.quick and "." or ", also a telling from your AI.") .. "|r",
+        "The built-in telling replaces the book as it is now" .. (st.quick and "." or ", also a telling from your own storyteller.") .. "|r",
         "Write it again", function()
             local ok, id = ns.RetellBook(run.id)
             if not ok then UI.SetStatus("That run has too little in it for a book.", "error") return end
@@ -374,7 +374,8 @@ end
 function B.TellRicher(st)
     local run = st and ns.StoryRun(st)
     if run and UI.OpenTellRicher then UI.OpenTellRicher(run)
-    elseif st and st.seasonId and UI.OpenTellRicherSeason then UI.OpenTellRicherSeason(st) end
+    elseif st and st.seasonId and UI.OpenTellRicherSeason then UI.OpenTellRicherSeason(st)
+    elseif st and st.volumeId and UI.OpenTellRicherVolume then UI.OpenTellRicherVolume(st) end
 end
 
 -- =========================================================

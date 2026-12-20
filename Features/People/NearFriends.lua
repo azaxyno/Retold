@@ -200,6 +200,70 @@ end
 
 local RANK = { ready = 2, close = 1 }
 
+-- 1.4: people of the solo road worth a letter (ns.WorldMemory), as plain facts:
+-- { { name, reasons = { { how, place, foe, at } }, moments, evenings } }. Both
+-- switches apply inside the lookup; nothing here is saved.
+local function RoadPeople()
+    local WM = ns.WorldMemory
+    if not (WM and WM.NotableRoadStrangers) then return {} end
+    local ok, list = pcall(WM.NotableRoadStrangers)
+    return ok and type(list) == "table" and list or {}
+end
+-- =========================================================
+-- 1.4 Pass 1b (the author's rule, 19 Dec): New Faces is only for people
+-- you really played with. From the solo road that means grouped with you
+-- (a short party), a real talk back and forth in say or party (two lines
+-- each way, SoloStrangers' own judge), fought at your side (a save, a
+-- score settled together). A wave, an emote, a buff, a raise or a sighting
+-- alone keeps them in Everyone Met with no letter, no seal and no count.
+-- People from your runs and books are judged by Moments.lua as before.
+-- The test preview's seeded people pass by their mark.
+-- =========================================================
+ns.NEW_FACE_TOGETHER = { pug = true, talk = true, save = true, revenge = true }
+function ns.NewFaceWorthy(r)
+    if type(r) ~= "table" then return false end
+    if r.preview then return true end
+    for how, n in pairs(type(r.hows) == "table" and r.hows or {}) do
+        if ns.NEW_FACE_TOGETHER[how] and (tonumber(n) or 0) > 0 then return true end
+    end
+    -- (an older list with no counts: its top reasons)
+    if type(r.hows) ~= "table" then
+        for _, x in ipairs(type(r.reasons) == "table" and r.reasons or {}) do
+            if ns.NEW_FACE_TOGETHER[x.how] then return true end
+        end
+    end
+    return false
+end
+ns.newFacesSeen = { offered = 0, kept = 0 }
+function ns.NewFacesLine()
+    local s = ns.newFacesSeen
+    local line = string.format("new faces: offered %d, kept back %d as passers-by", s.offered or 0, s.kept or 0)
+    if ns.SelfCheckNote then ns.SelfCheckNote("new faces", line) end
+    return line
+end
+
+function ns.RoadStrangerOf(key)
+    if type(key) ~= "string" then return nil end
+    for _, r in ipairs(RoadPeople()) do
+        if r.name == key or (ns.SameCharacter and ns.SameCharacter(r.name, key)) then return r end
+    end
+    return nil
+end
+-- A met-record-shaped line for someone only the road knows
+local function RecFromRoad(r)
+    local rec = ns.UnpackMet("") or {}
+    local first, last
+    for _, x in ipairs(r.reasons or {}) do
+        if not first or (x.at or 0) < (first.at or 0) then first = x end
+        if not last or (x.at or 0) >= (last.at or 0) then last = x end
+    end
+    rec.first, rec.last = first and first.at or 0, last and last.at or 0
+    rec.firstZone, rec.lastZone = first and first.place or "", last and last.place or ""
+    rec.evenings = r.evenings or 0
+    return rec
+end
+ns.RecFromRoad = RecFromRoad
+
 -- The near-friends, letters first, then the ones you shared the most with:
 -- { { key, rec, bond, ready = true|false, letter = true|false, read = true|false, weight,
 --     knownTo = { first names of your other characters who keep them } or nil } }
@@ -207,12 +271,17 @@ function ns.NearFriends()
     local out, at = {}, {}
     local passed, letters = Passed(), Letters()
     local suggest = ns.Get("suggestFriends")
-    local function Take(key, rec, bond)
+    local function Take(key, rec, bond, road)
         if not key or Mine(key) or (ns.CompanionByName and ns.CompanionByName(key)) then return end
         if passed[key] and ns.PassedState(key, rec, bond) then return end
         local bar = ns.NearFriendBar(rec)
         local bb = ns.BondBar(bond)
         if bb and (not bar or RANK[bb] > RANK[bar]) then bar = bb end
+        if road then
+            -- (1.4 Pass 1b: a passer-by stays on the list, never a letter)
+            if ns.NewFaceWorthy(road) then bar = "ready"
+            elseif not bar then bar = "close" end
+        end
         if not bar then return end
         local ready = bar == "ready"
         local e = at[key:lower()]
@@ -223,10 +292,11 @@ function ns.NearFriends()
         end
         e.rec = e.rec or rec
         e.bond = e.bond or bond
+        e.road = e.road or road
         e.ready = e.ready or ready
         e.letter = e.ready and suggest and true or false
         e.read = letters.read[key] ~= nil
-        e.weight = (e.rec and MetWeight(e.rec) or 0) + ns.BondWeight(e.bond)
+        e.weight = (e.rec and MetWeight(e.rec) or 0) + ns.BondWeight(e.bond) + (e.road and (e.road.moments or 0) * 20 or 0)
         e.knownTo = e.knownTo or ns.KnownByOtherChars(key)
     end
     for _, m in ipairs(ns.MetList()) do Take(m.key, m.rec, ns.Bond and ns.Bond(m.key) or nil) end
@@ -234,6 +304,21 @@ function ns.NearFriends()
         local mk = ns.MetKey(key)
         if not (mk and at[mk:lower()]) and not at[key:lower()] then Take(key, RecFromBond(b), b) end
     end
+    -- (1.4) the solo road: one more source of the same letters
+    for _, r in ipairs(RoadPeople()) do
+        local key = type(r.name) == "string" and (ns.MetKey and ns.MetKey(r.name) or r.name) or nil
+        if key and key ~= "" then
+            local mk = at[key:lower()]
+            Take(key, mk and mk.rec or ns.MetRecord(key) or RecFromRoad(r), mk and mk.bond or nil, r)
+        end
+    end
+    -- (the proof's counts: letters offered, road passers-by kept back)
+    local offered, kept = 0, 0
+    for _, e in ipairs(out) do
+        if e.letter then offered = offered + 1
+        elseif e.road and not ns.NewFaceWorthy(e.road) then kept = kept + 1 end
+    end
+    ns.newFacesSeen.offered, ns.newFacesSeen.kept = offered, kept
     table.sort(out, function(a, b)
         if a.letter ~= b.letter then return a.letter end
         if a.weight ~= b.weight then return a.weight > b.weight end
@@ -284,6 +369,7 @@ function ns.RefreshLetters()
         if not ns.PassedState(key) then passed[key] = nil end
     end
     if #keys > 0 and not letters.introduced then ns.TellFirstLetter(letters) end
+    pcall(ns.NewFacesLine)
     ns.Notify("lettersChanged", #keys)
     return #keys
 end
@@ -431,14 +517,15 @@ end
 function ns.LetterFacts(key)
     local everyone = ns.testLetterKeys and true or nil
     local bond = ns.Bond and ns.Bond(key, everyone) or nil
-    local rec = ns.MetRecord(key) or (bond and ns.RecFromBond(bond))
+    local road = ns.RoadStrangerOf(key)
+    local rec = ns.MetRecord(key) or (bond and ns.RecFromBond(bond)) or (road and RecFromRoad(road))
     if not rec then return nil end
     local function Or(a, b) if a == nil or a == "" or a == 0 then return b end return a end
     local f = { key = key, name = key, level = Or(rec.level, bond and bond.level), race = Or(rec.race, bond and bond.race),
         classFile = Or(rec.classFile, bond and bond.classFile), role = Or(rec.role, bond and bond.role),
         sex = bond and bond.sex, raceId = bond and bond.raceId, bond = bond,
         firstAt = rec.first, firstZone = rec.firstZone, lastAt = rec.last, lastZone = rec.lastZone,
-        ready = ns.NearFriendBar(rec) == "ready" or ns.BondBar(bond) == "ready", talks = rec.talks, trades = rec.trades, gifts = rec.gifts,
+        ready = ns.NearFriendBar(rec) == "ready" or ns.BondBar(bond) == "ready" or (road ~= nil and ns.NewFaceWorthy(road)), road = road, talks = rec.talks, trades = rec.trades, gifts = rec.gifts,
         duels = rec.duels, crafts = rec.crafts, dungeons = rec.dungeons, moments = {},
         knownTo = ns.KnownByOtherChars(key) }
     for _, adv in ipairs(everyone and AllRuns() or (ns.MyRuns and ns.MyRuns()) or {}) do

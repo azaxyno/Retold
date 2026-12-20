@@ -19,7 +19,6 @@ local UI = ns.UI
 --   UI.fireLook.Float()        the sheet over the view (opens the example
 --                              view when none is up)
 -- =========================================================
-local R = UI.room
 local FK = { built = {} }
 UI.fireLook = FK
 
@@ -59,7 +58,7 @@ end
 -- needs no template the client may not have)
 local function Slider(box, key, y)
     local d, look = ns.SETTING[key], SLIDERS[key]
-    local name = UI.Label(box, look.label, "GameFontHighlight")
+    local name = UI.Label(box, look.label, "body")
     name:SetPoint("TOPLEFT", 0, y - 2)
     name:SetWidth(LABEL_W - 6)
     local s = CreateFrame("Button", nil, box)
@@ -75,11 +74,11 @@ local function Slider(box, key, y)
     s.knob = s:CreateTexture(nil, "OVERLAY")
     s.knob:SetTexture(UI.ROOM_THEME and UI.ROOM_THEME.seal or UI.SOLID_TEX)
     s.knob:SetSize(16, 16)
-    local low = UI.Label(box, R.Ink(look.low, "muted"), "GameFontHighlightSmall")
+    local low = UI.Label(box, UI.SheetInk(look.low, "muted"), "body")
     low:SetPoint("TOPLEFT", s, "BOTTOMLEFT", 0, -1)
-    local high = UI.Label(box, R.Ink(look.high, "muted"), "GameFontHighlightSmall")
+    local high = UI.Label(box, UI.SheetInk(look.high, "muted"), "body")
     high:SetPoint("TOPRIGHT", s, "BOTTOMRIGHT", 0, -1)
-    local now = UI.Label(box, "", "GameFontHighlightSmall")
+    local now = UI.Label(box, "", "body")
     now:SetPoint("LEFT", s, "RIGHT", 10, 0)
     s.findLabel, s.findTip = look.label, look.tip
     s:SetScript("OnEnter", function(self) UI.Tooltip(self, "|cffffd100" .. look.label .. "|r") end)
@@ -89,7 +88,7 @@ local function Slider(box, key, y)
         local u = (v - d.min) / math.max(1, d.max - d.min)
         s.knob:ClearAllPoints()
         s.knob:SetPoint("CENTER", s, "LEFT", u * RAIL_W, 0)
-        now:SetText(R.Ink(Said(key), "muted"))
+        now:SetText(UI.SheetInk(Said(key), "muted"))
     end
     local function FromCursor()
         if not GetCursorPosition then return end
@@ -122,7 +121,7 @@ end
 
 -- The letters: three small buttons, the chosen one in red ink
 local function Letters(box, y)
-    local name = UI.Label(box, "Letters", "GameFontHighlight")
+    local name = UI.Label(box, "Letters", "body")
     name:SetPoint("TOPLEFT", 0, y - 4)
     local btns = {}
     local x = LABEL_W
@@ -186,32 +185,68 @@ end)
 -- The sheet over the view
 -- =========================================================
 local sheet
+
+-- the sheet's first place: top left of the stage, clear of the story column
+function FK.PlaceSheet()
+    if not sheet then return end
+    local host = sheet:GetParent()
+    local at = (UI.AWAY_THEME and UI.AWAY_THEME.sheet and UI.AWAY_THEME.sheet.at) or { 24, -84 }
+    sheet:ClearAllPoints()
+    sheet:SetPoint("TOPLEFT", host, "TOPLEFT", at[1], at[2])
+end
+
+-- after a drag: back inside the stage if it was let go partly outside
+function FK.ClampSheet()
+    local AW = UI.away
+    local st = AW and AW.stage
+    if not (sheet and st) then return end
+    local sl, sr, stp, sb = st:GetLeft(), st:GetRight(), st:GetTop(), st:GetBottom()
+    local l, t, w, h = sheet:GetLeft(), sheet:GetTop(), sheet:GetWidth(), sheet:GetHeight()
+    if not (sl and sr and stp and sb and l and t) then return end
+    local nl = math.max(sl, math.min(sr - w, l))
+    local nt = math.max(sb + h, math.min(stp, t))
+    if nl ~= l or nt ~= t then
+        sheet:ClearAllPoints()
+        sheet:SetPoint("TOPLEFT", st, "TOPLEFT", nl - sl, nt - stp)
+    end
+end
+
 local function Sheet()
     if sheet then return sheet end
     local AW = UI.away
-    sheet = CreateFrame("Frame", nil, UI.frame, UI.BACKDROP)
-    sheet:SetFrameLevel(((AW and AW.scene and AW.scene:GetFrameLevel()) or ((UI.frame:GetFrameLevel() or 40) + 170)) + 20)
-    sheet:SetSize(LABEL_W + RAIL_W + 110, ROW_H * 4 + 110)
-    sheet:SetPoint("TOPRIGHT", UI.frame, "TOPRIGHT", -30, -40)
+    -- (1.4.0: over the away stage, its own layer, never the main window)
+    local host = (AW and AW.stage) or UI.frame
+    sheet = CreateFrame("Frame", nil, host, UI.BACKDROP)
+    sheet:SetFrameLevel((AW and AW.LEVELS and AW.LEVELS.sheet) or ((host:GetFrameLevel() or 40) + 20))
+    sheet:SetSize(LABEL_W + RAIL_W + 110, ROW_H * 4 + 92)
+    FK.PlaceSheet()
     sheet:EnableMouse(true)
-    R.Sheet(sheet)
+    -- drag it anywhere that is not a control; it stays on the stage, and its
+    -- place is not kept (each opening starts at the theme's place)
+    UI.Movable(sheet, function() FK.ClampSheet() end)
+    if sheet.SetClampedToScreen then sheet:SetClampedToScreen(true) end
+    UI.Sheet(sheet)
     ns.WatchFrame(sheet, "reading by the fire, your way")
-    sheet.title = R.OnSheet(sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"), nil, "LEFT")
-    sheet.title:SetPoint("TOPLEFT", 20, -14)
-    pcall(sheet.title.SetFont, sheet.title, UI.GOLD_FONT, 18, "")
-    sheet.title:SetText(R.Ink("Reading by the fire", "head"))
-    sheet.sub = R.OnSheet(sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "LEFT")
-    sheet.sub:SetPoint("TOPLEFT", 20, -38)
-    sheet.sub:SetText(R.Ink("Changes show at once behind this page.", "muted"))
+    sheet.title = UI.OnSheet(UI.BookText(sheet, "OVERLAY", "label", 18), nil, "LEFT")
+    sheet.title:SetPoint("TOPLEFT", 20, -10)
+    sheet.title:SetText(UI.SheetInk("Reading by the fire", "head"))
+    sheet.sub = UI.OnSheet(UI.BookText(sheet, "OVERLAY", "body", 12), nil, "LEFT")
+    sheet.sub:SetPoint("TOPLEFT", 20, -33)
+    sheet.sub:SetText(UI.SheetInk("Changes show at once behind this page.", "muted"))
     sheet.box = FK.Build(sheet)
-    sheet.box:SetPoint("TOPLEFT", 20, -62)
-    sheet.foot = R.OnSheet(sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "RIGHT")
-    sheet.foot:SetPoint("BOTTOMRIGHT", -18, 14)
-    sheet.foot:SetText(R.Ink("Escape closes, your changes stay", "muted"))
+    sheet.box:SetPoint("TOPLEFT", 20, -54)
+    sheet.foot = UI.OnSheet(UI.BookText(sheet, "OVERLAY", "body", 12), nil, "RIGHT")
+    sheet.foot:SetPoint("BOTTOMRIGHT", -18, 10)
+    sheet.foot:SetText(UI.SheetInk("Escape closes this page, your changes stay", "muted"))
+    -- the small brass x (the window's own close picture, no sentence on hover)
+    sheet.x = UI.CloseButton(sheet, 20)
+    sheet.x.tipTitle = nil
+    sheet.x:SetPoint("TOPRIGHT", sheet, "TOPRIGHT", -6, -6)
+    sheet.x:SetScript("OnClick", function() FK.HideSheet("x") end)
     sheet:Hide()
     FK.sheet = sheet
     -- (it goes with the view)
-    if AW and AW.scene then AW.scene:HookScript("OnHide", function() sheet:Hide() end) end
+    if AW and AW.scene then AW.scene:HookScript("OnHide", function() FK.HideSheet("view") end) end
     return sheet
 end
 
@@ -223,14 +258,35 @@ function FK.Float()
     end
     local f = Sheet()
     f.box:Refresh()
+    FK.PlaceSheet()
     f:Show()
+    FK.ProveSheet()
     ns.Debug("ui", "reading by the fire: the look sheet is open")
     if ns.SelfCheckSeen then ns.SelfCheckSeen("fire look", "the sheet over the view") end
     return true
 end
 
-function FK.HideSheet()
-    if sheet then sheet:Hide() end
+function FK.HideSheet(why)
+    if not (sheet and sheet:IsShown()) then return end
+    sheet:Hide()
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("fire look sheet", "closed by: " .. tostring(why or "view")) end
+end
+
+-- what the game shows: the sheet's rect on the stage and whether the story
+-- column is clear of it
+function FK.ProveSheet()
+    local AW = UI.away
+    local ok, line = pcall(function()
+        local st = AW.stage
+        local sl, stp = st:GetLeft() or 0, st:GetTop() or 0
+        local x, y, w, h = (sheet:GetLeft() or 0) - sl, stp - (sheet:GetTop() or 0), sheet:GetWidth() or 0, sheet:GetHeight() or 0
+        local r = UI.AWAY_THEME.words.rect
+        local sw = st:GetWidth() or 1
+        local clear = x + w <= r[1] * sw
+        return string.format("%d,%d %dx%d on the stage, clear of the words %s", math.floor(x + 0.5), math.floor(y + 0.5),
+            math.floor(w + 0.5), math.floor(h + 0.5), clear and "yes" or "NO")
+    end)
+    if ns.SelfCheckNote then ns.SelfCheckNote("fire look sheet", ok and line or ("could not read: " .. tostring(line))) end
 end
 
 -- =========================================================
@@ -240,12 +296,13 @@ end
 -- =========================================================
 do
     local O = UI.options
-    local sec = O.Section("BOOKS", 40, "FIRE", "Reading by the fire")
+    -- (1.4: hidden while reading by the fire is put away, ns.AWAY_PAUSED)
+    local sec = O.Section("BOOKS", 40, "FIRE", "Reading by the fire", { shown = function() return not ns.AWAY_PAUSED end })
     sec:Rows({
         { key = "awayReading", label = "Read by the fire when you're away",
-          tip = "Off (default). On: when you have been away for two minutes, the study opens by itself by the fire while your latest book's words drift across the room a few sentences at a time, chapter by chapter, and then go on to your older books. Any key or a click closes it; a click on the book opens that story. It never opens in combat, in a dungeon, raid or battleground, on a flight, in a queue or while dead, and it steps aside for ElvUI's away screen; another addon's away screen is put away while it shows. It only shows your own saved stories; nothing is recorded or sent." },
-        { key = "readerShown", label = "Your character in the armchair (Experimental)",
-          tip = "On by default for a Skyborne, off for every other race. Experimental: sits your character in the armchair with your book, in simple home clothes. This is a first version and may still look off for some races. Off: the armchair stays empty and the words drift across the room." },
+          tip = "Off (default). On: when you have been away for two minutes, the screen dims warm and your own character rests by the fire in your study while your latest book's words drift by a few sentences at a time, chapter by chapter, and then go on to your older books. Any key, moving or a click closes it; a click on the small open book opens that story. It never opens in combat, in a dungeon, raid or battleground, on a flight, in a queue or while dead, and it steps aside for ElvUI's away screen; another addon's away screen is put away while it shows. It only shows your own saved stories; nothing is recorded or sent." },
+        { key = "readerShown", label = "Your character by the fire (Experimental)",
+          tip = "Your own character rests by the fire in your study, turned a little toward the story, helm off and weapons put away. Off: the room stays empty and the words drift by." },
     })
     sec:Text("How it looks while you read by the fire. Untouched, it stays as it first was.")
     local box = FK.Build(sec.frame)

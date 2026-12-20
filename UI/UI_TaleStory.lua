@@ -16,19 +16,23 @@ local ART, f = TL.ART, TL.frame
 -- ---------------------------------------------------------
 -- The left page: the tale on a ribbon scroll
 -- ---------------------------------------------------------
+-- (1.4, wave 2: every piece of the page is a child of TL.pageL, the left
+-- page's body on the book, and takes its width from TL.LEFT and its top
+-- from the body's start; no number of this file places the page)
 local L = TL.LEFT
+local pageL = TL.pageL
 -- (PAD: room left of the text for the current scene's red edge, which
--- the scroll would cut off at its own edge)
+-- the scroll would cut off at its own edge; it hangs in the page's margin)
 local PAD = 10
 -- (Blackfathom review, 9 Dec: scrolling cut a line in half at the top
 -- edge.) The page's room is `view`; the scroll inside it stops on whole
 -- lines at the top and is cut short at the bottom to the last line that
 -- shows whole, so no line is ever cut in half at either edge.
-local VIEW_H = TL.H - L.y - L.bottom - L.card - 8
-local view = TL.Part("folio", CreateFrame("Frame", nil, f))
-view:SetPoint("TOPLEFT", L.x - PAD, -L.y)
+local VIEW_H = pageL.rect.h - L.card - 8
+local view = TL.Part("folio", CreateFrame("Frame", nil, pageL))
+view:SetPoint("TOPLEFT", pageL, "TOPLEFT", -PAD, 0)
 view:SetSize(L.w + PAD, VIEW_H)
-local scroll = TL.Part("folio", CreateFrame("ScrollFrame", nil, f))
+local scroll = TL.Part("folio", CreateFrame("ScrollFrame", nil, pageL))
 scroll:SetPoint("TOPLEFT", view, "TOPLEFT", 0, 0)
 scroll:SetSize(L.w + PAD, VIEW_H)
 local body = CreateFrame("Frame", nil, scroll)
@@ -38,7 +42,7 @@ TL.scroll, TL.body, TL.view = scroll, body, view
 TL.VIEW_H = VIEW_H
 
 -- the ribbon: a red ribbon track, brass caps, a brass bead to drag
-local rib = TL.Part("folio", CreateFrame("Frame", nil, f))
+local rib = TL.Part("folio", CreateFrame("Frame", nil, pageL))
 rib:SetPoint("TOPLEFT", view, "TOPRIGHT", 10, -8)
 rib:SetPoint("BOTTOMLEFT", view, "BOTTOMRIGHT", 10, 8)
 rib:SetWidth(14)
@@ -66,6 +70,9 @@ local LINE_AIR = 3
 TL.cardGrow = 0
 -- (10 Dec, the approved spread: a dungeon's Page 1 has no card at its foot;
 -- the page takes that room, TL.SetSpread)
+-- (1.4) the foot of the page keeps TL.footRoom px for the Tell it anew pill
+-- while it shows (UI_TaleRetell.lua, TL.SetFootRoom)
+TL.footRoom = 0
 local viewH = VIEW_H
 local function ViewH() return viewH - (TL.cardGrow or 0) end
 TL.ViewH = ViewH
@@ -272,10 +279,15 @@ end
 -- the left side only") Options > Short tales: the left page's words a
 -- size larger or smaller, in the book's type or the game's own
 TL.TEXT_STEP = { SMALL = -2, NORMAL = 0, LARGE = 2, LARGER = 4 }
+-- (1.4, wave 2) the page is drawn smaller on the main window's book than on
+-- the old tale window: every word of the left page goes up LIFT units, so it
+-- reads on screen as it did; no caption under FLOOR units
+TL.LEFT_TYPE = { lift = 1, floor = 12 }
 function TL.LeftType(kind, size)
     local k = kind
     if ns.Get("taleFont") == "GAME" and (kind == "body" or kind == "italic") then k = "journal" end
-    return k, size + (TL.TEXT_STEP[ns.Get("taleText")] or 0)
+    local T = TL.LEFT_TYPE
+    return k, math.max(T.floor, size + T.lift + (TL.TEXT_STEP[ns.Get("taleText")] or 0))
 end
 
 
@@ -287,7 +299,9 @@ TL.INTER = { gap = 13, indent = 14, star = 18 }
 -- (1.3) a level-up block's air: above, below with its rule, below without
 TL.LV = { before = 4, after = 12, afterBare = 4 }
 TL.BEAT = { indent = 21, rule = 12 }
-TL.CAP = { size = 50, w = 34, lines = 3 }
+-- (19 Dec: the gap between the capital and its lines is measured from the
+-- capital's own width, at least w, plus gap)
+TL.CAP = { size = 50, w = 34, lines = 3, gap = 10 }
 TL.hair = body:CreateTexture(nil, "ARTWORK")
 TL.hair:SetTexture(UI.SOLID_TEX)
 TL.hair:SetVertexColor(0.18, 0.12, 0.08, 0.55)
@@ -301,7 +315,8 @@ end
 -- The words of a paragraph cut for a drop capital: the first letter, the
 -- first TL.CAP.lines lines set in beside it, and the rest. A link, a colour
 -- or a picture is never cut. nil: no plain letter to open on.
-local probe = body:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+local probe = body:CreateFontString(nil, "OVERLAY")
+UI.BookFont(probe, "body", 12)
 probe:Hide()
 local function Whole(tok)
     local opens = select(2, tok:gsub("|c%x%x%x%x%x%x%x%x", ""))
@@ -320,9 +335,12 @@ function TL.DropCap(text)
     end
     if buf then tokens[#tokens + 1] = buf end
     if #tokens < 4 then return nil end
+    Font(probe, "title", TL.CAP.size)
+    probe:SetText(cap)
+    local capW = math.max(TL.CAP.w, math.min(TL.CAP.w + 14, math.ceil(N(TL.Unbounded(probe), 0))))
     local kind, size = TL.LeftType("body", 17.5)
     Font(probe, kind, size)
-    local room = L.w - TL.CAP.w - 6
+    local room = L.w - capW - TL.CAP.gap
     local lines, cur, k = {}, nil, 1
     while k <= #tokens and #lines < TL.CAP.lines do
         local try = cur and (cur .. " " .. tokens[k]) or tokens[k]
@@ -340,7 +358,7 @@ function TL.DropCap(text)
     for j = k, #tokens do rest[#rest + 1] = tokens[j] end
     if #lines == 0 then return nil end
     -- (the opening word keeps its letter: "F" + "ive stepped" reads as "Five")
-    return { cap = cap, lines = lines, rest = table.concat(rest, " ") }
+    return { cap = cap, lines = lines, rest = table.concat(rest, " "), capW = capW }
 end
 function TL.LayLeft(tale)
     for _, x in ipairs(TL.fs) do x:Hide() end
@@ -362,6 +380,8 @@ function TL.LayLeft(tale)
         local fs = PoolFS(nfs, kind, size)
         fs:SetWidth(L.w - (indent or 0))
         fs:SetPoint("TOPLEFT", body, "TOPLEFT", PAD + (indent or 0), -y)
+        -- (19 Dec: nothing the faces cannot draw reaches the page)
+        text = ns.narratorTale.InkSafe(text)
         fs:SetText(text)
         local h = N(fs:GetStringHeight(), size)
         -- (each line of it, for the scroll's whole-line stops)
@@ -506,14 +526,18 @@ function TL.LayLeft(tale)
                 if split then
                     nfs = nfs + 1
                     local cap = PoolFS(nfs, "title", TL.CAP.size)
-                    cap:SetWidth(TL.CAP.w + 4)
+                    -- (a width AND a height: a text with no height is not painted)
+                    cap:SetWidth(split.capW + 4)
+                    cap:SetHeight(TL.CAP.size + 8)
                     cap:SetPoint("TOPLEFT", body, "TOPLEFT", PAD, -(y - 2))
                     cap:SetText("|cff" .. TL.RED .. split.cap .. "|r")
                     local capTop = y
                     for k, ln in ipairs(split.lines) do
-                        Line("body", 17.5, ln, (k == #split.lines and split.rest == "") and 6 or 0, TL.CAP.w + 6)
+                        Line("body", 17.5, ln, (k == #split.lines and split.rest == "") and 6 or 0, split.capW + TL.CAP.gap)
                     end
-                    Reach(capTop + TL.CAP.size)
+                    -- (the line after the capital starts clear of its foot)
+                    Reach(capTop + TL.CAP.size + 4)
+                    if y < capTop + TL.CAP.size + 4 then y = capTop + TL.CAP.size + 4 end
                     if split.rest ~= "" then Line("body", 17.5, split.rest, 6) end
                     TL.capSeen = split.cap .. " over " .. #split.lines .. " lines"
                 else
@@ -614,6 +638,14 @@ function TL.LayLeft(tale)
     TL.ScrollTo(0)
     TL.SeePage1(tale, y + 12)
     if TL.SeeFold then TL.SeeFold(0, ViewH()) end
+    if TL.SeeLeft then TL.SeeLeft() end
+    -- (and once more after the game has laid the page out: its real rect)
+    if C_Timer and C_Timer.After then
+        local id = TL.id
+        C_Timer.After(0.5, function()
+            if TL.id == id and TL.frame:IsShown() and TL.layout == "folio" then TL.SeeLeft("drawn") end
+        end)
+    end
 end
 -- what Page 1 laid, for the next logout
 function TL.SeePage1(tale, used)
@@ -675,29 +707,31 @@ TL.LayStory = TL.LayLeft
 -- The card at the foot of the left page (mockup v5): what a coloured
 -- word stands for, one line said, the whole exchange, a road walked
 -- ---------------------------------------------------------
-local cardBox = TL.Part("folio", CreateFrame("Frame", nil, f))
+local cardBox = TL.Part("folio", CreateFrame("Frame", nil, pageL))
 cardBox:SetPoint("TOPLEFT", view, "BOTTOMLEFT", PAD, -8)
 cardBox:SetSize(L.w, L.card)
 -- (Blackfathom review A5, 9 Dec: a long exchange was cut off mid-joke.
 -- The card shows every line it is given, up to CARD_ROWS rows, and grows
 -- up into the page's room when it must; the page's scroll ends higher.)
 TL.CARD_ROWS = 12
-TL.CARD_SIZES = { 14, 13 }
+-- (1.4: one unit up with the rest of the page; the card is the page's whole
+-- width, so its words take longer lines rather than more of them)
+TL.CARD_SIZES = { 15, 14 }
 TL.cardBox = cardBox
 local cardRule = Tex(cardBox, "ink-orn-flourish-long.png")
 cardRule:SetSize(L.w * 0.8, 12)
 cardRule:SetPoint("TOP", 0, 2)
-TL.cardTitle = Text(cardBox, "italic", 17)
+TL.cardTitle = Text(cardBox, "italic", 18)
 TL.cardTitle:SetPoint("TOPLEFT", 4, -14)
 TL.cardTitle:SetWidth(L.w - 8)
-TL.cardText = Text(cardBox, "body", 14)
+TL.cardText = Text(cardBox, "body", TL.CARD_SIZES[1])
 TL.cardText:SetPoint("TOPLEFT", TL.cardTitle, "BOTTOMLEFT", 0, -3)
 TL.cardText:SetWidth(L.w - 8)
 if TL.cardText.SetMaxLines then TL.cardText:SetMaxLines(TL.CARD_ROWS) end
 -- (the author 5 Dec, last look: a "the whole exchange" link sat under the card
 -- and did nothing; the card now shows the whole exchange itself when
 -- there is one, so there is no link to follow)
-TL.cardHint = Text(cardBox, "italic", 14, "CENTER")
+TL.cardHint = Text(cardBox, "italic", 15, "CENTER")
 TL.cardHint:SetPoint("CENTER", 0, 0)
 TL.cardHint:SetWidth(L.w - 40)
 TL.cardHint:SetText("|cff" .. TL.MUTED .. "Coloured words open more: what happened, and what was said.|r")
@@ -828,7 +862,7 @@ end
 -- as tall as its rows need, never more than CARD_ROWS rows
 TL.CARD_MAX_GROW = 120
 function TL.FitCard()
-    local room = L.card - 14 - N(TL.cardTitle:GetStringHeight(), 17) - 3 - 8
+    local room = L.card - 14 - N(TL.cardTitle:GetStringHeight(), 18) - 3 - 8
     local need
     for _, size in ipairs(TL.CARD_SIZES) do
         Font(TL.cardText, "body", size)
@@ -839,14 +873,34 @@ function TL.FitCard()
 end
 -- The spread (a dungeon, 10 Dec) gives the card's room to the page; the
 -- words' cards then show as slips beside them
+-- (19 Dec) air kept at the page's foot, so the last line never sits on the
+-- paper's edge
+TL.FOOT_AIR = 14
+local function ApplyHeights()
+    viewH = (TL.spread and (VIEW_H + L.card + 8) or VIEW_H) - (TL.footRoom or 0) - TL.FOOT_AIR
+    view:SetHeight(viewH)
+    scroll:SetHeight(viewH)
+end
 function TL.SetSpread(on)
     on = on and true or false
     TL.spread = on
     if on then TL.SizeCard(0) end
-    viewH = on and (VIEW_H + L.card + 8) or VIEW_H
-    view:SetHeight(viewH)
-    scroll:SetHeight(viewH)
+    ApplyHeights()
     cardBox:SetShown(not on)
+end
+-- (1.4) h px kept free at the page's foot (0: none); the page and its card
+-- end higher, the scroll keeps its place and the fold is measured again
+function TL.SetFootRoom(h)
+    h = math.max(0, math.floor((h or 0) + 0.5))
+    if h == TL.footRoom then return end
+    TL.footRoom = h
+    ApplyHeights()
+    local at = N(scroll:GetVerticalScroll())
+    TL.ScrollTo(at)
+    if TL.tale and TL.layout == "folio" then
+        if TL.SeeFold then TL.SeeFold(N(scroll:GetVerticalScroll()), ViewH()) end
+        if TL.SeeLeft then TL.SeeLeft() end
+    end
 end
 cardBox:EnableMouse(true)
 cardBox:SetScript("OnLeave", function() UI.HideItemTip() end)

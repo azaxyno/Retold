@@ -217,7 +217,17 @@ local function Place()
 end
 
 -- the left page's lines: heads and rows from the top
-local function WriteList(st, onePage)
+-- the run's way: beside the old book, or (Pass 1e) in the reader's
+-- drawer while the book is seated on the spread (K.seatWay)
+function K.SeeWay(run, st)
+    if K.seat and K.seatWay then
+        K.CloseSpread()
+        return K.seatWay(st)
+    end
+    UI.OpenWay(run, { lit = K.SpreadText(), story = st, beside = true })
+end
+local WriteList
+function WriteList(st, onePage)
     for _, b in ipairs(M.rows) do b:Hide() end
     for _, h in ipairs(M.heads) do h:Hide() end
     local pad = BT.pad
@@ -268,7 +278,7 @@ local function WriteList(st, onePage)
         if onePage and M.CanEdit(st) then R("Edit details", function() M.ShowDetails(st, true) end) end
         -- 1.0.1: a friend's book shows the map it came with
         if st.shared and ns.StoryMapRun(st) then
-            R("See the way", function() UI.OpenWay(ns.StoryMapRun(st), { lit = K.SpreadText(), story = st, beside = true }) end)
+            R("See the way", function() K.SeeWay(ns.StoryMapRun(st), st) end)
         end
         if not st.shared then
             R("Re-import", function() B.ReImport(st) end)
@@ -276,14 +286,21 @@ local function WriteList(st, onePage)
             if ns.StoryRun(st) then
                 R("Open the run", function() B.OpenRun(st) end)
                 -- 0.8.1 part 8: the run's map, with the places of the open pages lit
-                R("See the way", function() UI.OpenWay(ns.StoryRun(st), { lit = K.SpreadText(), story = st, beside = true }) end)
+                R("See the way", function() K.SeeWay(ns.StoryRun(st), st) end)
                 -- 0.8.3: one book, two writers
                 R("Write it again with the built-in writer", function() B.WriteAgain(st) end)
-                R("Tell it richer with your own AI", function() B.TellRicher(st) end)
-            elseif st.seasonId then
-                -- (1.1.0: a season's book has no run, only its visits)
-                R("Tell it richer with your own AI", function() B.TellRicher(st) end)
+                R("Tell it richer with your own storyteller", function() B.TellRicher(st) end)
+            elseif st.seasonId or st.volumeId then
+                -- (1.1.0: a season's book has no run, only its visits; 1.4: a solo volume the same)
+                R("Tell it richer with your own storyteller", function() B.TellRicher(st) end)
             end
+        end
+        -- (Pass 1e: on the spread the old top bar is gone; its music switch is here)
+        if K.seat and K.musicBtn then
+            R("Music: " .. (ns.Get("bookMusic") and "on" or "off"), function()
+                K.musicBtn:GetScript("OnClick")(K.musicBtn)
+                WriteList(st, onePage)
+            end)
         end
         R("Delete story", function() B.DeleteStory(st) end, "danger")
     end
@@ -308,7 +325,7 @@ local function WriteList(st, onePage)
             R("Move right on the shelf", function() ns.MoveChronicle(c.id, 1) end, nil, nil, list[#list] == c)
             R("Delete chronicle...", function()
                 UI.ShowPrompt("|cffffd100Delete the chronicle \"" .. c.title .. "\"?|r\n|cffd7c4a3Its stories stay on the shelf as loose stories.|r",
-                    "|cffff6b6bDelete chronicle|r", function()
+                    "|cffa0302aDelete chronicle|r", function()
                         K.CloseSpread()
                         ns.DeleteChronicle(c.id)
                         ns.state.bookView = "SHELF"

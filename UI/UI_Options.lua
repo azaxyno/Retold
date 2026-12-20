@@ -13,7 +13,7 @@ local UI = ns.UI
 -- grids, framed buttons and short notes. The controls are made in
 -- UI_OptionsKit.lua; the pages declare their sections in their own files
 -- (General, Recording, Map, Notifications, Chronicles & Recalls,
--- Companions & People, Clipboard & Export, Privacy & About).
+-- Companions & People, Story templates, Privacy & About).
 --
 --   O.Section(tab, order, key, head, opts)   a section of a tab; returns sec
 --   sec:Rows(defs, opts) / sec:Number(...) / sec:Grid(...) / sec:Buttons(list)
@@ -24,16 +24,17 @@ local UI = ns.UI
 -- Every row reads and writes through ns.Get / ns.Set; the page code never
 -- edits saved data.
 -- =========================================================
-local view = UI.NewSection("OPTIONS", "Options", "Settings are saved for your whole account.")
--- the brass key beside the window
-UI.room.AddSpot("key", { label = "Options", tip = "Settings, privacy and what's new",
-    onClick = function() UI.ShowSection("OPTIONS") end })
-local O = { pages = {}, sections = {}, navButtons = {}, refresh = {}, tabs = {} }
+-- (1.4: the foot line is read by the Options place on the open book too)
+local FOOT = "Settings are saved for your whole account."
+local view = UI.NewSection("OPTIONS", "Options", FOOT)
+local O = { pages = {}, sections = {}, navButtons = {}, refresh = {}, tabs = {}, shownHooks = {} }
 UI.options = O
+O.FOOT, O.view = FOOT, view
 
 -- the spread's numbers, and the look of the settings column
 local SPREAD = { share = 0.24, min = 150, max = 210, gap = 26, rowH = 26, top = 58,
     quill = "Interface\\AddOns\\Retold\\Media\\Book\\icon-quill.png" }
+O.QUILL = SPREAD.quill
 O.LOOK = {
     titleH = 30,        -- the tab's name over its column
     headH = 22,         -- a section's heading and its rule
@@ -51,7 +52,7 @@ O.nav:SetWidth(SPREAD.min)
 O.nav:SetPoint("TOPLEFT", 0, 0)
 O.nav:SetPoint("BOTTOMLEFT", 0, 0)
 -- (0.8.3: written like the Journal: the game's type, headings in red ink)
-O.navHead = UI.Label(O.nav, UI.HeadText("Contents"), "GameFontNormalLarge")
+O.navHead = UI.Label(O.nav, UI.HeadText("Contents"), "head")
 O.navHead:SetPoint("TOPLEFT", 6, -2)
 O.marker = O.nav:CreateTexture(nil, "OVERLAY")
 O.marker:SetTexture(SPREAD.quill)
@@ -71,8 +72,9 @@ for _, t in ipairs({ O.shadeL, O.shadeR }) do
 end
 O.shadeL:SetTexCoord(1, 0, 0, 1)
 
--- The eight tabs (1.1.1). No tab is ever hidden: a part that serves only
--- RP Copy hides inside its tab while RP Copy is off.
+-- The eight tabs (1.1.1). No tab is ever hidden. (1.4: Clipboard & Export
+-- is Story templates now that Copy for RP is gone; its inside key stays
+-- COPY, so a saved last page and the search still land on it.)
 local PAGE_ORDER = {
     { key = "GENERAL", label = "General" },
     { key = "RECORDING", label = "Recording" },
@@ -80,13 +82,13 @@ local PAGE_ORDER = {
     { key = "NOTES", label = "Notifications" },
     { key = "BOOKS", label = "Chronicles & Recalls" },
     { key = "PEOPLE", label = "Companions & People" },
-    { key = "COPY", label = "Clipboard & Export" },
+    { key = "COPY", label = "Story templates" },
     { key = "PRIVACY", label = "Privacy & About" },
 }
 -- Keys of earlier versions (saved as the last page you opened, or asked for
 -- by other windows) land on their tab, at their section where it has one
 local OLD_PAGES = { KEYS = "GENERAL", ADVENTURES = "RECORDING", FULLLOG = "RECORDING", SUMMARY = "RECORDING",
-    STORIES = "BOOKS", DEBUG = "PRIVACY", ARCHIE = "NOTES" }
+    STORIES = "BOOKS", DEBUG = "PRIVACY", ARCHIE = "NOTES", AICOPY = "COPY", SLICES = "COPY" }
 
 local function TabOf(key)
     key = OLD_PAGES[key] or key
@@ -108,7 +110,7 @@ local function NewTab(item)
     p:SetAllPoints(O.area)
     p:Hide()
     p.pageKey = item.key
-    p.heading = UI.Label(p, UI.HeadText(item.label), "GameFontNormalLarge")
+    p.heading = UI.Label(p, UI.HeadText(item.label), "head")
     p.heading:SetPoint("TOPLEFT", 0, 0)
     local scroll = CreateFrame("ScrollFrame", "RetoldOptScroll_" .. item.key, p, "UIPanelScrollFrameTemplate")
     scroll.scrollBarHideable = true
@@ -118,6 +120,14 @@ local function NewTab(item)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(300, 100)
     scroll:SetScrollChild(child)
+    -- (Build 5) the warm ribbon bar in place of the game's grey one
+    scroll.warm = UI.WarmScroll and UI.WarmScroll(scroll, { gap = 4, step = 40 }) or nil
+    p:HookScript("OnShow", function()
+        if not ns.SelfCheckNote then return end
+        local bar = scroll.ScrollBar or _G["RetoldOptScroll_" .. item.key .. "ScrollBar"]
+        ns.SelfCheckNote("options warm scroll", string.format("%s: ribbon %s, game bar shown %s", tostring(item.key),
+            scroll.warm and "yes" or "NO", tostring(bar and bar.IsShown and bar:IsShown() or false)))
+    end)
     p.scroll, p.child = scroll, child
     O.pages[item.key] = p
     O.tabs[item.key] = { key = item.key, label = item.label, frame = p, sections = {} }
@@ -181,7 +191,7 @@ function O.Section(tab, order, key, head, opts)
     local sec = setmetatable({ tab = tab, order = order, key = key, head = head, frame = holder,
         blocks = {}, opts = opts or {} }, Sec)
     if head then
-        sec.headFs = UI.Label(T.frame.child, UI.HeadText(head), "GameFontNormal")
+        sec.headFs = UI.Label(T.frame.child, UI.HeadText(head), "label")
         sec.rule = T.frame.child:CreateTexture(nil, "ARTWORK")
         sec.rule:SetTexture(UI.SOLID_TEX or "Interface\\Buttons\\WHITE8X8")
         local c = O.LOOK.rule
@@ -269,6 +279,7 @@ function O.LayTab(tabKey)
     p.child:SetHeight(math.max(10, y + 12))
     T.height, T.width = y, w
     if p.scroll.UpdateScrollChildRect then p.scroll:UpdateScrollChildRect() end
+    if p.scroll.warm then p.scroll.warm:Sync() end
     return y
 end
 
@@ -340,6 +351,8 @@ function UI.ShowOptionsPage(key)
     if sec and C_Timer and C_Timer.After then
         C_Timer.After(0.05, function() if O.pages[tab]:IsVisible() then O.ScrollTo(tab, sec.top) end end)
     end
+    -- (1.4: the Options place on the open book marks its own contents)
+    for _, fn in ipairs(O.shownHooks) do pcall(fn, tab, sec) end
     if O.lastShown ~= tab then
         O.lastShown = tab
         ns.Debug("ui", "options spread: " .. tab .. " open (" .. tostring(O.spreadNote) .. ")")
@@ -352,6 +365,10 @@ end
 
 function UI.OpenOptionsPage(key)
     UI.EnsureOptions()
+    -- (1.4: with the new study, Options is a place on the open book)
+    if UI.WayIn then
+        if UI.WayIn("options page " .. tostring(key or "last"), "options", key) then return true end
+    end
     local tab, sec = TabOf(key)
     RetoldDB.optionsPage = tab
     O.pendingSection = sec and sec.key or nil
@@ -370,7 +387,7 @@ for _, item in ipairs(PAGE_ORDER) do
     b.label:SetPoint("LEFT", 22, 0)
     b.label:SetPoint("RIGHT", -4, 0)
     b.label:SetJustifyH("LEFT")
-    if b.label.SetFontObject then b.label:SetFontObject("GameFontNormal") end
+    UI.BookFont(b.label, "strong", 12)
     b:SetScript("OnClick", function() UI.ShowOptionsPage(item.key) end)
     O.navButtons[item.key] = b
 end
@@ -379,8 +396,36 @@ UI.AddReflow(function() if view:IsVisible() then LayoutNav() end end)
 
 O.LayoutNav, O.PAGE_ORDER, O.PageShown, O.TabOf = LayoutNav, PAGE_ORDER, PageShown, TabOf
 
+-- ---------------------------------------------------------
+-- 1.4 (package 3E): the same tabs, hosted on another page. O.Dock(frame)
+-- lays the settings column (every tab, the search's list) over frame;
+-- O.Home() gives it back to this section. Nothing is built twice: the
+-- rows stay the rows of the tabs' own files.
+-- ---------------------------------------------------------
+function O.Dock(frame)
+    if not frame then return end
+    O.area:SetParent(frame)
+    O.area:ClearAllPoints()
+    O.area:SetAllPoints(frame)
+    pcall(O.area.SetFrameLevel, O.area, (frame.GetFrameLevel and frame:GetFrameLevel() or 0) + 1)
+    O.dockedTo = frame
+    if O.find and O.find.Dock then O.find.Dock(frame.searchHost) end
+end
+
+function O.Home()
+    if not O.dockedTo then return end
+    O.dockedTo = nil
+    O.area:SetParent(view)
+    O.area:ClearAllPoints()
+    O.area:SetPoint("TOPLEFT", O.nav, "TOPRIGHT", SPREAD.gap, -4)
+    O.area:SetPoint("BOTTOMRIGHT", 0, 0)
+    pcall(O.area.SetFrameLevel, O.area, (view.GetFrameLevel and view:GetFrameLevel() or 0) + 1)
+    if O.find and O.find.Home then O.find.Home() end
+end
+
 UI.SetSectionOnShow("OPTIONS", function()
     UI.EnsureOptions()
+    O.Home()
     local sec = O.pendingSection
     O.pendingSection = nil
     UI.ShowOptionsPage(sec or RetoldDB.optionsPage)
@@ -450,7 +495,6 @@ function O.LogLooks(tab)
         (#out.cutList > 0) and (" (" .. table.concat(out.cutList, "; ") .. ")") or "")
     ns.Debug("ui", "options tab " .. tab .. ": " .. line)
     if ns.SelfCheckSeen then ns.SelfCheckSeen("options tab " .. tab, line) end
-    if tab == "COPY" and O.CopyFoldNote then pcall(O.CopyFoldNote, "tab opened") end
     -- the window's foot line ("Settings are saved for your whole account.")
     local fs, leaf = UI.statusText, UI.leaf
     if fs and leaf and not O.looked.foot then

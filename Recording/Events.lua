@@ -270,12 +270,10 @@ ns.On("ZONE_CHANGED_NEW_AREA", function()
     ns.RequestScreenshot("newzone", ns.GetCurrentWhere())
 end)
 
--- The copy's Status line reads level ups from the combat buffer
+-- A level up takes its picture
 ns.On("PLAYER_LEVEL_UP", function(_, level)
     local newLevel = ns.SafeNum(level)
     if newLevel then
-        local e = ns.PushLog(ns.logs.combat, ns.ColorText("reached level " .. newLevel, ns.COLORS.gold))
-        if e then e.at = time() end
         ns.RequestScreenshot("levelup", "Reached Level " .. newLevel)
     end
 end)

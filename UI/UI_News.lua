@@ -21,13 +21,14 @@ news:SetPoint("CENTER", UI.frame, "CENTER", 0, 0)
 news:SetSize(480, 320)
 news:EnableMouse(true)
 news:Hide()
-R.Sheet(news)
+UI.Sheet(news)
 ns.WatchFrame(news, "what's new")
 UI.news = news
 
-news.title = R.OnSheet(news:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"), nil, "CENTER")
+news.title = UI.OnSheet(UI.BookText(news, "OVERLAY", "label", 16), nil, "CENTER")
 news.title:SetPoint("TOP", 0, -16)
-pcall(news.title.SetFont, news.title, UI.GOLD_FONT, 20, "")
+UI.BookFont(news.title, "label", 20)
+news.title:SetTextColor(1, 0.82, 0)
 news.rule = news:CreateTexture(nil, "ARTWORK")
 news.rule:SetTexture(UI.SOLID_TEX)
 news.rule:SetVertexColor(0.37, 0.07, 0.03, 0.45)
@@ -62,10 +63,10 @@ news.thumb = news:CreateTexture(nil, "OVERLAY")
 news.thumb:SetTexture(UI.SOLID_TEX)
 news.thumb:SetVertexColor(0.37, 0.07, 0.03, 0.55)
 news.thumb:SetWidth(3)
-news.more = R.OnSheet(news:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "CENTER")
+news.more = UI.OnSheet(UI.BookText(news, "OVERLAY", "body", 12), nil, "CENTER")
 news.more:SetPoint("BOTTOM", 0, 40)  -- (above the Dev note button)
 -- 1.0 (O3): a letter's line under its title, and its ink stamp
-news.sub = R.OnSheet(news:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "CENTER")
+news.sub = UI.OnSheet(UI.BookText(news, "OVERLAY", "body", 12), nil, "CENTER")
 news.sub:SetPoint("TOP", news.title, "BOTTOM", 0, -4)
 news.sub:Hide()
 -- (1.1.0: no wax; the welcome card's own ink stamp, a little turned)
@@ -77,7 +78,7 @@ do
     news.seal.art = news.seal:CreateTexture(nil, "ARTWORK")
     news.seal.art:SetAllPoints(news.seal)
     news.seal.art:SetTexture(wel.stamp)
-    if news.seal.art.SetRotation then pcall(news.seal.art.SetRotation, news.seal.art, math.rad(wel.turn or 0)) end
+    -- (1.4: straight on, never turned)
     news.seal:Hide()
 end
 
@@ -95,11 +96,11 @@ function news.MakeSignPad()
     local pad = UI.NewSignPad(box, SIGN.w, SIGN.h)
     pad:SetPoint("TOPLEFT", 0, 0)
     box.pad = pad
-    box.keep = UI.CreateSleekButton(box, 150, 22, "Keep this signature", "gold")
+    box.keep = UI.PaperButtonLook(UI.CreateSleekButton(box, 150, 22, "Keep this signature", "gold"))
     box.keep:SetPoint("TOPLEFT", pad, "BOTTOMLEFT", 0, -6)
-    box.clear = UI.CreateSleekButton(box, 70, 22, "Clear")
+    box.clear = UI.PaperButtonLook(UI.CreateSleekButton(box, 70, 22, "Clear"))
     box.clear:SetPoint("LEFT", box.keep, "RIGHT", 6, 0)
-    box.said = R.OnSheet(box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), nil, "LEFT")
+    box.said = UI.OnSheet(UI.BookText(box, "OVERLAY", "body", 12), nil, "LEFT")
     box.said:SetPoint("LEFT", box.clear, "RIGHT", 10, 0)
     box.clear:SetScript("OnClick", function() pad:Clear() box.said:SetText("") end)
     pad.onInk = function() box.said:SetText("") end
@@ -108,7 +109,7 @@ function news.MakeSignPad()
         ns.CharSet("signDrawn", code)
         ns.CharSet("signAsked", true)
         ns.Notify("shelfChanged")
-        box.said:SetText(R.Ink(code and "Kept. Your books end with it." or "Your written name signs your books.", "muted"))
+        box.said:SetText(UI.SheetInk(code and "Kept. Your books end with it." or "Your written name signs your books.", "muted"))
     end)
     return pad
 end
@@ -121,12 +122,12 @@ local function SignShow()
     return true
 end
 
-news.close = UI.CreateSleekButton(news, 90, 24, "Close", "gold")
+news.close = UI.PaperButtonLook(UI.CreateSleekButton(news, 90, 24, "Close", "gold"))
 news.close:SetPoint("BOTTOMRIGHT", -16, 14)
 news.close:SetScript("OnClick", function() news:Hide() end)
 -- 1.0 (the author): the author's note, for anyone who wants to read it, at the
 -- foot of the update letter
-news.dev = UI.CreateSleekButton(news, 110, 24, "|cffa86400Dev note|r", "gold")
+news.dev = UI.PaperButtonLook(UI.CreateSleekButton(news, 110, 24, "Dev note", "gold"))
 news.dev:SetPoint("BOTTOM", 0, 14)
 news.dev.tipTitle = "|cffffd100Dev note & future updates|r"
 news.dev.tipText = "A note from the author, and ideas for future updates."
@@ -147,7 +148,7 @@ news.dev:HookScript("OnLeave", function() DevWash(false) end)
 news.devWash:Hide()  -- shown only with the button (switch: ns.DEV_NOTE_ON)
 news.dev:HookScript("OnShow", function() news.devWash:Show() end)
 news.dev:HookScript("OnHide", function() news.devWash:Hide() end)
-news.tour = UI.CreateSleekButton(news, 130, 24, "Show me around")
+news.tour = UI.PaperButtonLook(UI.CreateSleekButton(news, 130, 24, "Show me around"))
 news.tour:SetPoint("BOTTOMLEFT", 16, 14)
 news.tour.tipTitle = "|cffffd100Show me around|r"
 news.tour.tipText = AROUND_TIP
@@ -161,179 +162,38 @@ news.tour:SetScript("OnClick", function()
     end
 end)
 
--- =========================================================
--- 1.1.0: "Try the new intro". A returning player is not walked through the
--- welcome by itself: the 1.1.0 letter holds this one button, and only a
--- click starts it. Brass plate (the button art), the welcome's ink stamp,
--- a warm breathing wash, a slow band of light, a few embers. All motion
--- follows Room motion (UI.onbAnim); with it off the plate is just still.
--- =========================================================
-local INTRO = { w = 210, h = 46, wash = { 1.00, 0.70, 0.42 }, low = 0.22, high = 0.5, breath = 3.2,
-    sweepEvery = 6, sweepSecs = 1.1, embers = 5 }
-news.INTRO = INTRO
-local intro = CreateFrame("Button", nil, news)
-intro:SetSize(INTRO.w, INTRO.h)
-intro:SetPoint("BOTTOM", 0, 10)
-intro:SetFrameLevel(news:GetFrameLevel() + 6)
-intro:Hide()
-ns.WatchFrame(intro, "news intro button")
-news.intro = intro
--- the warm wash behind the plate (its own frame, so it can breathe)
-intro.washF = CreateFrame("Frame", nil, news)
-intro.washF:SetFrameLevel(news:GetFrameLevel() + 5)
-intro.washF:SetPoint("CENTER", intro, "CENTER", 0, 0)
-intro.washF:SetSize(INTRO.w + 90, INTRO.h + 54)
-intro.washF:EnableMouse(false)
-intro.wash = intro.washF:CreateTexture(nil, "BACKGROUND")
-intro.wash:SetAllPoints(intro.washF)
-intro.wash:SetTexture("Interface\\AddOns\\Retold\\Media\\Scene\\glow.png")
-intro.wash:SetBlendMode("ADD")
-intro.wash:SetVertexColor(INTRO.wash[1], INTRO.wash[2], INTRO.wash[3], 1)
-intro.washF:SetAlpha(INTRO.low + 0.1)
-intro.washF:Hide()
--- the brass plate (no box behind it: a flat shade showed as a dark rectangle in game)
-intro.plate = intro:CreateTexture(nil, "ARTWORK")
-intro.plate:SetTexture("Interface\\AddOns\\Retold\\Media\\Paper\\button.png")
-intro.plate:SetAllPoints(intro)
--- the stamp at the plate's left end
-do
-    local wel = UI.ROOM_THEME.sheet.welcome
-    intro.stamp = intro:CreateTexture(nil, "OVERLAY")
-    intro.stamp:SetTexture(wel.stamp)
-    intro.stamp:SetSize(INTRO.h - 6, INTRO.h - 6)
-    intro.stamp:SetPoint("LEFT", 8, 0)
-    if intro.stamp.SetRotation then pcall(intro.stamp.SetRotation, intro.stamp, math.rad(wel.turn or 0)) end
-end
-intro.label = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-intro.label:SetPoint("LEFT", intro.stamp, "RIGHT", 6, 0)
-intro.label:SetPoint("RIGHT", -16, 0)
-intro.label:SetJustifyH("CENTER")
-intro.label:SetWordWrap(false)
-pcall(intro.label.SetFont, intro.label, UI.GOLD_FONT, 15, "")
-intro.label:SetTextColor(0.24, 0.10, 0.04)
-intro.label:SetShadowColor(1, 0.9, 0.65, 0.35)
-intro.label:SetShadowOffset(0, -1)
-intro.label:SetText("Try the new intro")
--- the band of light crosses inside the plate only
-intro.clip = CreateFrame("Frame", nil, intro)
-intro.clip:SetPoint("TOPLEFT", 6, -5)
-intro.clip:SetPoint("BOTTOMRIGHT", -6, 5)
-if intro.clip.SetClipsChildren then intro.clip:SetClipsChildren(true) end
-intro.clip:SetFrameLevel(intro:GetFrameLevel() + 2)
-intro.clip:EnableMouse(false)
-intro.band = CreateFrame("Frame", nil, intro.clip)
-intro.band:SetSize(90, INTRO.h - 10)
-intro.band:SetPoint("LEFT", intro.clip, "LEFT", -90, 0)
-intro.band:SetAlpha(0)
-intro.band:EnableMouse(false)
-intro.band:Hide()
-intro.band.tex = intro.band:CreateTexture(nil, "OVERLAY")
-intro.band.tex:SetAllPoints(intro.band)
-intro.band.tex:SetTexture("Interface\\AddOns\\Retold\\Media\\Paper\\retold-ink-sweep.png")
-intro.band.tex:SetBlendMode("ADD")
-intro.tipTitle = "|cffffd100Try the new intro|r"
-intro.tipText = "A short walk through your study, the quill, an example book and the fire. Only if you want it: nothing else changes."
-intro.tipAnchor = "ANCHOR_TOP"
-intro:SetScript("OnEnter", function(self)
-    self.washF:SetAlpha(INTRO.high + 0.2)
-    if GameTooltip and GameTooltip.SetOwner then
-        GameTooltip:SetOwner(self, self.tipAnchor or "ANCHOR_TOP")
-        GameTooltip:SetText(self.tipTitle, 1, 1, 1)
-        GameTooltip:AddLine(self.tipText, 1, 1, 1, true)
-        GameTooltip:Show()
-    end
-    local A = UI.onbAnim
-    if A and not intro.sweeping then A.Sweep(intro.band, INTRO.w - 12 + 90, INTRO.sweepSecs, 0.55) end
-end)
-intro:SetScript("OnLeave", function(self)
-    self.washF:SetAlpha(INTRO.low + 0.1)
-    if GameTooltip then GameTooltip:Hide() end
-end)
-intro:SetScript("OnClick", function()
-    local A = UI.onbAnim
-    local function Go()
-        news:Hide()
-        ns.Debug("news", "intro button clicked: the welcome starts")
-        if UI.ShowWelcome then UI.ShowWelcome() end
-    end
-    if A and A.Press then A.Press(intro.plate, Go) else Go() end
-end)
-
--- The loop: the wash breathes, a band crosses every few seconds, embers rise
-local function IntroLoop(on)
-    local A = UI.onbAnim
-    if not A then return end
-    intro.breath = intro.breath or A.Breath(intro.washF, "news intro wash", INTRO.low, INTRO.high, INTRO.breath) or false
-    A.Play(intro.breath or nil, on)
-    if not intro.embers and A.NewEmbers then
-        intro.embers = A.NewEmbers(intro, INTRO.embers, intro:GetFrameLevel() + 4)
-    end
-    if intro.embers then
-        if on and A.Moving() then
-            intro.embers:Drift(intro, "TOP", A.Spots(INTRO.embers, INTRO.w - 70, { y = -6, size = { 8, 13 },
-                rise = { 36, 70 }, secs = { 3.2, 5 }, sway = 7, peak = 0.85, gap = 0.9 }))
-        else
-            intro.embers:Stop()
-        end
-    end
-    -- (a band every few seconds, only while the letter shows)
-    intro.sweepRun = (intro.sweepRun or 0) + 1
-    local run = intro.sweepRun
-    if on and A.Moving() and C_Timer and C_Timer.After then
-        local function Tick()
-            if run ~= intro.sweepRun or not intro:IsShown() then return end
-            A.Sweep(intro.band, INTRO.w - 12 + 90, INTRO.sweepSecs, 0.5)
-            C_Timer.After(INTRO.sweepEvery, Tick)
-        end
-        C_Timer.After(1.2, Tick)
-    end
-end
-
--- Shown or hidden with the letter: the button of a begun account only
-function news.ShowIntro(on)
-    on = on and true or false
-    intro:SetShown(on)
-    intro.washF:SetShown(on)
-    IntroLoop(on)
-    if on then
-        local A = UI.onbAnim
-        ns.SelfCheckSeen("news intro button", string.format("shown %dx%d, motion %s", INTRO.w, INTRO.h,
-            (A and A.Moving()) and "on" or "off"))
-        -- (what is really drawn, for the next logout: every layer of the button)
-        local layers = {}
-        for _, t in ipairs({ { "plate", intro.plate }, { "stamp", intro.stamp }, { "wash", intro.wash }, { "band", intro.band.tex } }) do
-            local tex = t[2]
-            layers[#layers + 1] = t[1] .. "=" .. ((tex.IsShown and tex:IsShown()) and "shown" or "hidden")
-                .. "/" .. tostring(tex.GetBlendMode and tex:GetBlendMode() or "?")
-        end
-        ns.SelfCheckSeen("news intro layers", table.concat(layers, " "))
-        ns.Debug("news", "intro button layers: " .. table.concat(layers, " ") .. " (no dark box behind the plate)")
-        ns.Debug("news", string.format("intro button shown (%dx%d, wash %s, embers %s, motion %s)", INTRO.w, INTRO.h,
-            tostring(intro.breath and "breathing" or "still"), tostring(intro.embers and "yes" or "no"),
-            (A and A.Moving()) and "on" or "off"))
-    end
-end
-news:HookScript("OnHide", function() news.ShowIntro(false) end)
+-- (Build 6A: the "Try the new intro" button left with the guided welcome)
 
 -- =========================================================
 -- 1.0: "Show me" on the 1.0 letter, one step for each new thing it names
 -- (the guide's note and arrow, UI_Guide.lua: G.Tour)
 -- =========================================================
-local function RoadLink() return UI.adventures and UI.adventures.roadLink end
-local function Bookcase() return UI.shelf and UI.shelf.caseBtn end
+-- 1.4 (wave 4): the step "Your road" is gone (it pointed at a link of the
+-- old Journal that no longer exists: the road lives in My Journey). With
+-- the new study each step points through the anchors (newAnchor; the old
+-- room keeps its own page and target).
 UI.NEWS_TOURS = {
     ["1.0.0"] = {
-        { section = "ADVENTURES", where = "BELOW", target = RoadLink, title = "Your road",
-          text = "Every step your character grows is kept here, with who was there and what it came right after, and every tenth with its emblem. In a book it is told as a small moment of its own." },
-        { section = "PLAYERS", title = "Letters from your travels",
+        { section = "PLAYERS", newAnchor = "register", title = "Letters from your travels",
           text = "People you were close to, a whole dungeon together, two evenings or two of your books, leave letters on the Companions book in the study. Each says why they wrote: accept them as companions, or pass them over." },
-        { section = "ADVENTURES", title = "The map",
+        { section = "ADVENTURES", newAnchor = "adventures", title = "The map",
           text = "A run's map (See the way, on its page) keeps to the road you really walked, from place to place. A star marks wherever someone grew: point at it for the moment, click it for its page." },
-        { section = "BOOK", where = "RIGHT", target = Bookcase, title = "Your books",
+        { section = "BOOK", newAnchor = "bookcase", title = "Your books",
           text = "A book opens thicker now and ends on a quiet last page. Unfinished recordings lie on the bottom board, as scrolls and bundles that grow with them." },
-        { section = "OPTIONS", title = "Your way",
+        { section = "OPTIONS", newAnchor = "options", title = "Your way",
           text = "Reading by the fire (word size, letters, glow and shade) has its own page here, and the window's time of day and weather are in Effects.",
           open = function() if UI.ShowOptionsPage then UI.ShowOptionsPage("FIRE") end end },
+    },
+    -- 1.4: four stops in the new study (the letter names it with tour = "1.4.0")
+    ["1.4.0"] = {
+        { anchor = "rail", title = "The bookmarks",
+          text = "Everything lives on these bookmarks along the top edge: the Study first, then My Journey, the Library and Companions, and Bring in a story and Options at the far end. Escape always brings you back." },
+        { anchor = "journey", title = "My Journey",
+          text = "When you play alone, your road is kept here as a growing book: one for each zone, and one for each month at level 60." },
+        { anchor = "stand", title = "A new book on the stand",
+          text = "Your newest unread book waits on the stand on your desk, with a ribbon on it. Click it to read." },
+        { anchor = "register", title = "Companions and their letters",
+          text = "Letters from people you travelled with lie on the register. Click it, or the Companions bookmark, to read them and to keep your notes on the people you play with." },
     },
 }
 
@@ -343,8 +203,11 @@ local function Scrolled()
     local range = tonumber(sc:GetVerticalScrollRange()) or 0
     local h = tonumber(sc:GetHeight()) or 1
     local show = range > 1
-    news.track:SetShown(show)
-    news.thumb:SetShown(show)
+    -- (Build 5) the warm ribbon bar stands for the thin ink line
+    local warm = news.warmBar ~= nil
+    if warm then news.warmBar:Sync() end
+    news.track:SetShown(show and not warm)
+    news.thumb:SetShown(show and not warm)
     news.more:SetShown(show)
     if not show then return end
     local at = math.max(0, math.min(range, tonumber(sc:GetVerticalScroll()) or 0))
@@ -355,13 +218,27 @@ local function Scrolled()
     news.thumb:SetHeight(thumbH)
     news.thumb:ClearAllPoints()
     news.thumb:SetPoint("TOPRIGHT", sc, "TOPRIGHT", 14, -math.floor((h - thumbH) * at / range))
-    news.more:SetText(at < range - 2 and R.Ink("scroll for more", "muted") or "")
+    news.more:SetText(at < range - 2 and UI.SheetInk("scroll for more", "muted") or "")
 end
 news.scroll:SetScript("OnMouseWheel", function(sc, delta)
     local range = tonumber(sc:GetVerticalScrollRange()) or 0
     sc:SetVerticalScroll(math.max(0, math.min(range, (tonumber(sc:GetVerticalScroll()) or 0) - delta * 48)))
     Scrolled()
 end)
+-- (Build 5) the warm scroll bar (UI.WarmScroll): the ribbon with its bead,
+-- the wheel through it; "scroll for more" follows every scroll
+news.warmBar = UI.WarmScroll and UI.WarmScroll(news.scroll, { gap = 8, step = 48 }) or nil
+if news.warmBar then
+    news.scroll:HookScript("OnVerticalScroll", function() Scrolled() end)
+    news:HookScript("OnShow", function()
+        if ns.SelfCheckNote then
+            ns.SelfCheckNote("news warm scroll", string.format("ribbon shown %s, ink line shown %s", tostring(news.warmBar:IsShown()),
+                tostring(news.track:IsShown())))
+        end
+    end)
+else
+    ns.Debug("ui", "news: no warm scroll bar, the ink line stays")
+end
 
 -- One section of the letter: its heading in the title's letters, a short
 -- rule, and its lines, each with its word up front in the heading's ink
@@ -369,13 +246,14 @@ local function Part(i)
     local pt = news.parts[i]
     if pt then return pt end
     pt = {}
-    pt.head = R.OnSheet(news.inner:CreateFontString(nil, "OVERLAY", "GameFontNormal"), nil, "LEFT")
-    pcall(pt.head.SetFont, pt.head, UI.GOLD_FONT, 16, "")
+    pt.head = UI.OnSheet(UI.BookText(news.inner, "OVERLAY", "body", 12), nil, "LEFT")
+    UI.BookFont(pt.head, "label", 16)
+    pt.head:SetTextColor(1, 0.82, 0)
     pt.rule = news.inner:CreateTexture(nil, "ARTWORK")
     pt.rule:SetTexture(UI.SOLID_TEX)
     pt.rule:SetVertexColor(0.37, 0.07, 0.03, 0.30)
     pt.rule:SetSize(120, 1)
-    pt.body = R.OnSheet(news.inner:CreateFontString(nil, "OVERLAY", "GameFontHighlight"), nil, "LEFT")
+    pt.body = UI.OnSheet(UI.BookText(news.inner, "OVERLAY", "body", 12), nil, "LEFT")
     if pt.body.SetSpacing then pt.body:SetSpacing(3) end
     news.parts[i] = pt
     return pt
@@ -387,7 +265,7 @@ end
 -- ink, the next on the right in the heading's warm ink), the excerpt in
 -- the books' serif letters. Older letters never set it and read as before.
 local CMP = { gap = 14, pad = 10, label = 13, body = 14, minWidth = 680,
-    bodyFont = "Interface\\AddOns\\Retold\\Media\\Fonts\\EBGaramond-Regular.ttf",
+    bodyFont = "Interface\\AddOns\\Retold\\Media\\Fonts\\CrimsonPro-Medium.ttf",
     fallback = "Fonts\\FRIZQT__.TTF",
     tint = { 0.62, 0.44, 0.20, 0.10 }, edge = { 0.42, 0.30, 0.14, 0.45 } }
 news.CMP = CMP
@@ -411,10 +289,11 @@ local function ComparePanel(pt, k)
         if e[1] == "TOPLEFT" and e[2] == "BOTTOMLEFT" or e[1] == "TOPRIGHT" then t:SetWidth(1) else t:SetHeight(1) end
         c.edges[#c.edges + 1] = t
     end
-    c.label = R.OnSheet(c:CreateFontString(nil, "OVERLAY", "GameFontNormal"), nil, "LEFT")
-    pcall(c.label.SetFont, c.label, UI.GOLD_FONT, CMP.label, "")
+    c.label = UI.OnSheet(UI.BookText(c, "OVERLAY", "body", 12), nil, "LEFT")
+    UI.BookFont(c.label, "label", CMP.label)
+    c.label:SetTextColor(1, 0.82, 0)
     c.label:SetPoint("TOPLEFT", CMP.pad, -CMP.pad)
-    c.body = R.OnSheet(c:CreateFontString(nil, "OVERLAY", "GameFontHighlight"), nil, "LEFT")
+    c.body = UI.OnSheet(UI.BookText(c, "OVERLAY", "body", 12), nil, "LEFT")
     local ok, set = pcall(c.body.SetFont, c.body, CMP.bodyFont, CMP.body, "")
     if not ok or set == false then pcall(c.body.SetFont, c.body, CMP.fallback, CMP.body - 1, "") end
     if c.body.SetSpacing then c.body:SetSpacing(3) end
@@ -429,8 +308,8 @@ local function CompareFill(pt, sec)
     for k, l in ipairs(sec) do
         local c = ComparePanel(pt, k)
         local label, rest = tostring(l):match("^([^:]+):%s+(.+)$")
-        c.label:SetText(R.Ink(label or "", k == 1 and "muted" or "head"))
-        c.body:SetText(R.Ink(rest or l))
+        c.label:SetText(UI.SheetInk(label or "", k == 1 and "muted" or "head"))
+        c.body:SetText(UI.SheetInk(rest or l))
         c:Show()
         shown[#shown + 1] = c
     end
@@ -505,9 +384,9 @@ end
 local function Line(l)
     local lead, rest = tostring(l):match("^([^:]+):%s+(.+)$")
     if lead and #lead <= 32 then
-        return R.Ink("-  ", "head") .. R.Ink(lead, "head") .. R.Ink(": " .. rest)
+        return UI.SheetInk("-  ", "head") .. UI.SheetInk(lead, "head") .. UI.SheetInk(": " .. rest)
     end
-    return R.Ink("-  ", "head") .. R.Ink(l)
+    return UI.SheetInk("-  ", "head") .. UI.SheetInk(l)
 end
 
 -- the letter's sections: { head = ..., lines... } or, for an older
@@ -570,14 +449,14 @@ local function Fit()
     end
     local need
     for _ = 1, 4 do
-        need = top + Layout(width - 68) + 64 + (news.intro:IsShown() and 22 or 0)
+        need = top + Layout(width - 68) + 64
         if need <= h - 40 or width >= math.min(720, w - 60) then break end
         width = math.min(w - 60, width + 100)
     end
     news:SetSize(width, math.min(need, h - 20))
     news.scroll:ClearAllPoints()
     news.scroll:SetPoint("TOPLEFT", 28, -top)
-    news.scroll:SetPoint("BOTTOMRIGHT", -40, 56 + (news.intro:IsShown() and 22 or 0))
+    news.scroll:SetPoint("BOTTOMRIGHT", -40, 56)
     if news.scroll.UpdateScrollChildRect then news.scroll:UpdateScrollChildRect() end
     news.scroll:SetVerticalScroll(0)
     Scrolled()
@@ -621,12 +500,12 @@ local function ShowLetter(v, lines)
             panels = CompareFill(pt, sec)
         else
             local out = {}
-            for _, l in ipairs(sec) do out[#out + 1] = sec.plain and R.Ink(l) or Line(l) end
+            for _, l in ipairs(sec) do out[#out + 1] = sec.plain and UI.SheetInk(l) or Line(l) end
             pt.body:SetText(table.concat(out, sec.plain and "\n\n" or "\n"))
             pt.body:Show()
         end
         local has = type(sec.head) == "string" and sec.head ~= ""
-        pt.head:SetText(has and R.Ink(sec.head, "head") or "")
+        pt.head:SetText(has and UI.SheetInk(sec.head, "head") or "")
         pt.head:SetShown(has)
         pt.rule:SetShown(has)
         if sec.sign and SignShow() then pt.sign = true end
@@ -639,8 +518,8 @@ local function ShowLetter(v, lines)
     end
     -- a letter (1.0): its own title, a line under it and the stamp; its
     -- Show me walks through what it names (else the guide, as before)
-    news.title:SetText(R.Ink(lines.title or ("What's new in " .. v), "head"))
-    news.sub:SetText(lines.sub and R.Ink(lines.sub, "muted") or "")
+    news.title:SetText(UI.SheetInk(lines.title or ("What's new in " .. v), "head"))
+    news.sub:SetText(lines.sub and UI.SheetInk(lines.sub, "muted") or "")
     news.sub:SetShown(lines.sub ~= nil)
     news.seal:SetShown(lines.title ~= nil)
     news.steps = lines.tour and UI.NEWS_TOURS[lines.tour] or nil
@@ -658,11 +537,7 @@ local function ShowLetter(v, lines)
     news.tour:SetShown(not lines.noTour and not lines.noGuide)
     news.dev:SetShown(ns.DEV_NOTE_ON == true and not lines.noTour)
     news:Show()
-    -- (1.1.0: a begun account is offered the new intro here; it starts only on a click)
-    news.intro:SetShown(lines.intro == true and not ns.Dormant())
-    news.intro.washF:SetShown(news.intro:IsShown())
     Fit()
-    news.ShowIntro(news.intro:IsShown())
     -- (what the letter really shows, for the next logout: its title, line and first heading)
     do
         local pt = news.parts[1]
@@ -772,10 +647,18 @@ ns.On("PLAYER_ENTERING_WORLD", function()
     end
 end)
 
--- Escape closes the page first
-UI.OnEscape(function()
+-- Escape closes the page first (1.4: put first again each time it shows,
+-- over the tale or a place that hooked Escape after it)
+local function NewsEscape()
     if news:IsShown() then
         news:Hide()
         return true
     end
+end
+UI.OnEscape(NewsEscape)
+news:HookScript("OnShow", function()
+    local steps = UI.escapeSteps
+    if type(steps) ~= "table" then return end
+    for i = #steps, 1, -1 do if steps[i] == NewsEscape then table.remove(steps, i) end end
+    table.insert(steps, 1, NewsEscape)
 end)

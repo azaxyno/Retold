@@ -67,6 +67,36 @@ function S.Keep(w, u)
     return m and m.mode == "spotlight" or false
 end
 
+-- the run's events with a time, in order, and where to start for a line said
+-- at t: the last event more than the longest look-back before it. An index
+-- is kept per event list; a list that is not in time order is walked whole.
+local function BeatIndex(w, t)
+    local events = w.events or {}
+    local ix = w.beatIndex
+    if not (ix and ix.src == events and ix.n == #events) then
+        ix = { src = events, n = #events, list = {}, ts = {}, sorted = true }
+        local prev
+        for _, e in ipairs(events) do
+            local et = tonumber(e.t)
+            if et then
+                ix.list[#ix.list + 1] = e
+                ix.ts[#ix.ts + 1] = et
+                if prev and et < prev then ix.sorted = false end
+                prev = et
+            end
+        end
+        w.beatIndex = ix
+    end
+    if not ix.sorted then return ix.list, 1 end
+    local back = math.max(S.TIE, S.TIE_FOUGHT)
+    local lo, hi = 1, #ix.ts + 1
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2)
+        if ix.ts[mid] < t - back then lo = mid + 1 else hi = mid end
+    end
+    return ix.list, lo
+end
+
 -- the beat a line was said at, within the tie window: { kind, who, foe, d }
 function S.Beat(w, u)
     local t = tonumber(u.t)
@@ -79,7 +109,11 @@ function S.Beat(w, u)
         x.kind, x.d = kind, d
         if not best or d < best.d or (d == best.d and S.RANK[kind] < S.RANK[best.kind]) then best = x end
     end
-    for _, e in ipairs(w.events or {}) do
+    -- (the events are walked from the first one that can still tie to the
+    -- line, found in a kept index; the book is word for word the same)
+    local list, from = BeatIndex(w, t)
+    for i = from, #list do
+        local e = list[i]
         local et = tonumber(e.t)
         if et then
             if et > t + S.TIE then break end

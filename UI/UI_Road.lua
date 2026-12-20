@@ -2,8 +2,8 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- The Road (1.0): the keepsake page of how your character grew, on the
--- Journal's right page ("Your road", over the list), and a small road on
+-- The Road (1.0): the keepsake page of how your character grew, on My
+-- Journey's "Your Road" pill (1.4, package 2F), and a small road on
 -- a kept companion's page in the Companions book. The facts are the
 -- Road's (Features/Road/Road.lua); this file only words them: one row per
 -- step, the place, who was there and what it came right after. Every
@@ -12,7 +12,7 @@ local UI = ns.UI
 -- A level is shown through ns.Say (a number in the game telling; in a
 -- Full RP telling it reads as a rank and a step, with no number).
 -- =========================================================
-local A, P = UI.adventures, UI.companions
+local P = UI.companions
 local RO = { rows = {} }
 UI.road = RO
 local ROW_H, MILE_H = 22, 30
@@ -83,40 +83,48 @@ function RO.Rows(name)
 end
 
 -- =========================================================
--- The Journal's Road page
+-- Your Road (1.4, package 2F): the pill "Your Road" of My Journey shows it
+-- on the open book's left page (UI.journey.roadHost, under the pills). It
+-- left the Journal's right page, where it stood beside Select until 1.4.
+-- Dark ink on the cream paper, book faces; a row of a recorded run opens
+-- its book.
 -- =========================================================
-RO.frame = CreateFrame("Frame", nil, A.recView)
-RO.frame:SetPoint("TOPLEFT", A.right, "TOPLEFT", 0, 0)
-RO.frame:SetPoint("BOTTOMRIGHT", A.right, "BOTTOMRIGHT", 0, 0)
-RO.frame:Hide()
+local J, TL = UI.journey, UI.tale
+local INK = TL.INK
+RO.frame = J.roadHost
 ns.WatchFrame(RO.frame, "road page")
 local f = RO.frame
+local PAGE_W = TL.pageL.rect.w
+RO.ROW = { num = 40, emblem = 22, size = 15, mile = 16 }
 
-RO.head = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-RO.head:SetPoint("TOPLEFT", 0, -2)
-RO.head:SetPoint("RIGHT", f, "RIGHT", -60, 0)
-RO.head:SetJustifyH("LEFT")
+RO.head = TL.Text(f, "title", 20)
+RO.head:SetPoint("TOPLEFT", 0, -4)
+RO.head:SetWidth(PAGE_W)
 RO.head:SetWordWrap(false)
-if UI.BookFont then UI.BookFont(RO.head, "title", 17) end
-RO.back = A.Link(f, "< The runs", function() RO.Close() end)
-RO.back:SetPoint("TOPRIGHT", 0, -4)
-RO.back.tipTitle = "|cffffd100The runs|r"
-RO.back.tipText = "Back to the run picked on the left."
 
 -- your other characters' roads, as words under the heading
 RO.who = {}
 RO.rule = f:CreateTexture(nil, "ARTWORK")
 RO.rule:SetTexture(UI.SOLID_TEX)
-RO.rule:SetVertexColor(0.36, 0.23, 0.10, 0.45)
+RO.rule:SetVertexColor(INK[1], INK[2], INK[3], 0.3)
 RO.rule:SetHeight(1)
 
-RO.scroll = CreateFrame("ScrollFrame", "RetoldRoadScroll", f, "UIPanelScrollFrameTemplate")
-RO.scroll:SetPoint("BOTTOMRIGHT", -24, 4)
+-- (the game's own scroll frame, through the native door: its bar is looked
+-- at again after the play probe)
+local tpl = UI.Native and UI.Native.Template and UI.Native.Template("UIPanelScrollFrameTemplate", nil, "ScrollFrame")
+RO.scroll = CreateFrame("ScrollFrame", "RetoldRoadScroll", f, tpl)
+RO.scroll:SetPoint("BOTTOMRIGHT", tpl and -24 or 0, 18)
 RO.child = CreateFrame("Frame", nil, RO.scroll)
 RO.child:SetSize(200, 10)
 RO.scroll:SetScrollChild(RO.child)
+RO.scroll:EnableMouseWheel(true)
+RO.scroll:SetScript("OnMouseWheel", function(self, d)
+    local range = math.max(0, (RO.child:GetHeight() or 0) - (self:GetHeight() or 0))
+    self:SetVerticalScroll(math.max(0, math.min(range, (self:GetVerticalScroll() or 0) - d * 40)))
+end)
+RO.barW = tpl and 24 or 0
 
-RO.empty = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+RO.empty = TL.Text(f, "italic", 15)
 RO.empty:SetJustifyH("LEFT")
 RO.empty:SetJustifyV("TOP")
 RO.empty:SetSpacing(3)
@@ -125,21 +133,21 @@ local function Row(i)
     local r = RO.rows[i]
     if r then return r end
     r = CreateFrame("Button", nil, RO.child)
-    r.num = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.num = TL.Text(r, "title", RO.ROW.size, "RIGHT")
     r.num:SetPoint("LEFT", 24, 0)
-    r.num:SetWidth(34)
-    r.num:SetJustifyH("RIGHT")
+    r.num:SetWidth(RO.ROW.num)
+    r.num:SetJustifyV("MIDDLE")
     r.num:SetWordWrap(false)
     r.emblem = r:CreateTexture(nil, "ARTWORK")
-    r.emblem:SetSize(22, 22)
-    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.emblem:SetSize(RO.ROW.emblem, RO.ROW.emblem)
+    r.text = TL.Text(r, "body", RO.ROW.size)
     r.text:SetPoint("LEFT", r.num, "RIGHT", 8, 0)
     r.text:SetPoint("RIGHT", r, "RIGHT", 0, 0)
-    r.text:SetJustifyH("LEFT")
+    r.text:SetJustifyV("MIDDLE")
     r.text:SetWordWrap(false)
     r.rule = r:CreateTexture(nil, "ARTWORK")
     r.rule:SetTexture(UI.SOLID_TEX)
-    r.rule:SetVertexColor(0.36, 0.23, 0.10, 0.22)
+    r.rule:SetVertexColor(INK[1], INK[2], INK[3], 0.18)
     r.rule:SetHeight(1)
     r.rule:SetPoint("BOTTOMLEFT", 0, 0)
     r.rule:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -187,11 +195,25 @@ function RO.Mine()
     return out
 end
 
+local MUTED_INK = "6b5236"
+-- (Round B2) the warm ribbon bar in place of the game's grey one, laid on the
+-- first fill: UI_WarmScroll.lua loads after this file
+function RO.DressBar()
+    if RO.scroll.warmBar or not UI.WarmScroll then return RO.scroll.warmBar end
+    local ok, bar = pcall(UI.WarmScroll, RO.scroll, { gap = 4 })
+    RO.barKind = ok and bar and "warm ribbon" or "game"
+    ns.Debug("ui", "your road scroll bar: " .. RO.barKind)
+    if ns.SelfCheckNote then ns.SelfCheckNote("your road scroll bar", RO.barKind) end
+    if not (ok and bar) and UI.Loud then UI.Loud("your road", "the warm scroll bar was not laid; the game's bar stays") end
+    return ok and bar or nil
+end
 function RO.Fill()
     local name = RO.name or (ns.Me and ns.Me())
     if not name then return end
-    local W = math.floor((f:GetWidth() or 0) > 60 and f:GetWidth() or 320)
-    RO.head:SetText(UI.HeadText(First(name) .. "'s Road"))
+    RO.DressBar()
+    local W = PAGE_W
+    TL.Font(RO.head, "title", 20)
+    RO.head:SetText("|cff" .. TL.RED .. First(name) .. "'s Road|r")
     -- the other characters, as words
     for _, b in ipairs(RO.who) do b:Hide() end
     local mine = RO.Mine()
@@ -199,8 +221,15 @@ function RO.Fill()
     if #mine > 1 then
         for i, key in ipairs(mine) do
             local b = RO.who[i]
-            if not b then b = A.Link(f, "", nil) RO.who[i] = b end
-            A.Relabel(b, ns.SameCharacter(key, name) and ("|cff" .. UI.PAPER.headHex .. First(key) .. "|r") or First(key))
+            if not b then
+                b = TL.WordLink(f, 80, 18, "", nil)
+                b.text:ClearAllPoints()
+                b.text:SetPoint("LEFT", 2, 0)
+                b.text:SetJustifyH("LEFT")
+                RO.who[i] = b
+            end
+            b.SetLabel(First(key), ns.SameCharacter(key, name))
+            b:SetWidth(math.ceil(TL.Unbounded(b.text) + 8))
             b:SetScript("OnClick", function() RO.name = key RO.Fill() end)
             b:ClearAllPoints()
             if prev then b:SetPoint("LEFT", prev, "RIGHT", 12, 0) else b:SetPoint("TOPLEFT", RO.head, "BOTTOMLEFT", 0, -6) end
@@ -213,11 +242,12 @@ function RO.Fill()
     RO.rule:SetPoint("RIGHT", f, "RIGHT", 0, 0)
     RO.scroll:ClearAllPoints()
     RO.scroll:SetPoint("TOPLEFT", RO.rule, "BOTTOMLEFT", 0, -8)
-    RO.scroll:SetPoint("BOTTOMRIGHT", -24, 4)
-    local rowsW = W - 24
+    RO.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -RO.barW, 18)
+    local rowsW = W - RO.barW
     RO.child:SetWidth(rowsW)
     local list = RO.Rows(name)
     local y = 0
+    local full = ns.FullRp and ns.FullRp()
     for i, s in ipairs(list) do
         local r = Row(i)
         local mile = ns.IsMilestone(s.level)
@@ -226,9 +256,9 @@ function RO.Fill()
         r:SetSize(rowsW, h)
         r:SetPoint("TOPLEFT", 0, -y)
         y = y + h
-        pcall(r.num.SetFontObject, r.num, mile and GameFontNormalLarge or GameFontNormal)
-        r.num:SetText(UI.HeadText(Step(s.level)))
-        r.num:SetWidth(ns.FullRp and ns.FullRp() and 110 or 34)
+        TL.Font(r.num, "title", mile and RO.ROW.mile or RO.ROW.size)
+        r.num:SetText("|cff" .. TL.RED .. Step(s.level) .. "|r")
+        r.num:SetWidth(full and 110 or RO.ROW.num)
         local key = mile and ns.MilestoneEmblem(s.level)
         if key and ns.EmblemPath then
             r.emblem:SetTexture(ns.EmblemPath(key))
@@ -241,75 +271,59 @@ function RO.Fill()
         end
         local e = s.entry
         r.storyId, r.tipTitle, r.tipLines = nil, nil, nil
+        TL.Font(r.text, mile and "title" or "body", RO.ROW.size)
         if s.ahead then
-            r.text:SetText("|cff" .. MUTED .. "... still ahead|r")
+            r.text:SetText("|cff" .. MUTED_INK .. "... still ahead|r")
         elseif not e then
-            r.text:SetText("|cff" .. MUTED .. "reached before the road was kept|r")
+            r.text:SetText("|cff" .. MUTED_INK .. "reached before the road was kept|r")
         else
             local where = e.sub or e.zone or "somewhere on the road"
             local detail = RO.Detail(e, true, name)
-            r.text:SetText(where .. (detail ~= "" and (" |cff" .. MUTED .. "- " .. detail .. "|r") or ""))
+            r.text:SetText(where .. (detail ~= "" and (" |cff" .. MUTED_INK .. "- " .. detail .. "|r") or ""))
             local st = e.run and ns.StoryForRun and ns.StoryForRun(e.run)
             r.storyId = st and st.id or nil
             r.tipTitle = "|cffffd100" .. ns.Say("level", s.level) .. "|r"
             r.tipLines = TipLines(name, s.level, e)
             if r.storyId then r.tipLines[#r.tipLines + 1] = "|cff8f9ba8Click to open its book.|r" end
         end
-        pcall(r.text.SetFontObject, r.text, mile and GameFontNormal or GameFontHighlight)
         r:Show()
     end
     for i = #list + 1, #RO.rows do RO.rows[i]:Hide() end
     RO.child:SetHeight(math.max(10, y))
     RO.empty:ClearAllPoints()
     RO.empty:SetPoint("TOPLEFT", RO.rule, "BOTTOMLEFT", 0, -12)
-    RO.empty:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+    RO.empty:SetPoint("RIGHT", f, "RIGHT", -20, 0)
     if #list == 0 then
+        TL.Font(RO.empty, "italic", 15)
         RO.empty:SetText(ns.Get("keepRoad") and "Your road starts with the next step you take. Every time you grow, it is written here: where you were, who was with you and what came just before."
             or "Keep my road is off in Options, so no steps are written down.")
         RO.empty:Show()
     else
         RO.empty:Hide()
     end
-    local note = tostring(#list)
+    local note = tostring(#list) .. tostring(name)
     if note ~= RO.note then
         RO.note = note
-        ns.Debug("ui", "journal road page: " .. #list .. " rows for " .. tostring(name))
-        if ns.SelfCheckSeen then ns.SelfCheckSeen("journal road page", #list > 0 and "rows" or "empty") end
+        ns.Debug("ui", string.format("journey road page: %d rows for %s, %d wide, shown %s", #list, tostring(name), rowsW,
+            tostring(f:IsVisible() and true or false)))
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("journey road page", #list > 0 and "rows" or "empty") end
     end
 end
 
+-- Opens Your Road in My Journey (another character's when named)
 function RO.Open(name)
     RO.name = name
-    RO.open = true
-    RO.selAt = ns.state.selectedAdventureId
-    A.right:Hide()
-    f:Show()
-    RO.Fill()
-end
-
-function RO.Close()
-    RO.open = nil
-    f:Hide()
-    A.right:Show()
-    UI.RefreshAdventuresTab()
-end
-
--- "Your road" on the left page, beside Select
-A.roadLink = A.Link(A.list, "Your road", function()
-    if RO.open then RO.Close() else RO.Open(nil) end
-end)
-A.roadLink:SetPoint("RIGHT", A.pickBtn, "LEFT", -12, 0)
-A.roadLink.tipTitle = "|cffffd100Your road|r"
-A.roadLink.tipText = "Every step your character grew: where, with whom, and what came just before."
-
--- picking a run on the left brings its page back
-function A.AfterRefresh()
-    if RO.open and ns.state.selectedAdventureId ~= RO.selAt then
-        RO.open = nil
-        f:Hide()
+    if not (TL.frame:IsShown() and TL.layout == "volume") then
+        if J.Open then J.Open() end
     end
-    if RO.open then A.right:Hide() RO.Fill() else f:Hide() A.right:Show() end
+    J.SetPill("road")
+    RO.Fill()
+    return true
 end
+function RO.Close()
+    if J.pill == "road" then J.SetPill("all") end
+end
+function RO.IsOpen() return J.pill == "road" and f:IsShown() end
 ns.Listen("roadChanged", function() if f:IsVisible() then RO.Fill() end end)
 
 -- =========================================================

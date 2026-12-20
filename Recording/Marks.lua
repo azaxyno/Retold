@@ -153,7 +153,19 @@ end
 
 -- Your own mark (the quill on screen, the key, /retold mark [words]).
 -- Returns ok and a short line for whoever asked.
+-- 1.4: a mark made while nothing records. A feature plugs in with
+-- ns.RegisterBareMark(fn): fn(note) says nothing (nil) when it is not
+-- interested, else true or false and one short line for whoever asked.
+local bare = {}
+function ns.RegisterBareMark(fn) bare[#bare + 1] = fn end
+
 function ns.MarkOwnMoment(note)
+    if not ns.GetActiveAdventure() then
+        for _, fn in ipairs(bare) do
+            local ok, kept, say = pcall(fn, note)
+            if ok and kept ~= nil then return kept and true or false, say end
+        end
+    end
     local mark, why = ns.MarkMoment({ own = true, note = note })
     if not mark then return false, why end
     -- a picture only when you asked for one (markShot, off by default)

@@ -4,8 +4,9 @@ local TL = UI.tale
 
 -- =========================================================
 -- The run ledger's spoils (1.1.0, Ledger v2; split from UI_TalePace.lua by
--- job): the best find on its pinned slip (askew by TL.SLIP_TILT, its icon
--- and words level), its two facts (who and from where; Tale.HeroFact's
+-- job): the best find on its pinned slip (1.4: it lies level, as every
+-- overlay does; the slip is as wide as the column and keeps its picture's
+-- shape: TL.SlipArt), its two facts (who and from where; Tale.HeroFact's
 -- third, a small inked stamp at the corner), up to three more finds with a
 -- dotted leader, "and N more finds"; with no find, the failover block
 -- (words kept, moments remembered) under its own head. Every kind of
@@ -19,7 +20,7 @@ local right = TL.right
 local T = ns.tale
 local V = TL.V2
 local v2 = TL.v2
-local W = R.w - 8
+local W = R.w - 8 - (TL.WAY_LANE or 0)  -- (Pass 1e: short of the Way Map tab's lane)
 local Kicker, Solid, Leader, Width, HOT = TL.V2Kicker, TL.V2Solid, TL.V2Leader, TL.V2Width, TL.V2HOT
 -- ---------------------------------------------------------
 -- Zone 5: the spoils
@@ -27,12 +28,39 @@ local Kicker, Solid, Leader, Width, HOT = TL.V2Kicker, TL.V2Solid, TL.V2Leader, 
 local hero = CreateFrame("Button", nil, v2)
 hero:SetSize(W, V.hero)
 TL.heroSlip = hero
-hero.bg = hero:CreateTexture(nil, "BACKGROUND")
-hero.bg:SetPoint("TOPLEFT", 2, -2)
-hero.bg:SetPoint("BOTTOMRIGHT", -2, 2)
--- the slip picture sits slightly askew, as if pinned by hand; icon and text stay level
-TL.SLIP_TILT = -1.5
-if hero.bg.SetRotation then pcall(hero.bg.SetRotation, hero.bg, math.rad(TL.SLIP_TILT)) end
+-- (1.4, package 2C) The slip lies level (the straight-on rule: no tilt
+-- for looks). Its picture (512 x 128, a pin at the middle of its top) is
+-- drawn in five pieces so it can be as wide as the column without
+-- stretching: the two torn ends and the pin keep their own shape at the
+-- slip's height, the plain paper between them takes up the rest.
+TL.SLIP_TILT = 0
+TL.SLIP_ART = { w = 512, h = 128, cut = { 0, 0.06, 0.44, 0.56, 0.94, 1 } }
+hero.bg = {}
+for i = 1, 5 do
+    local t = hero:CreateTexture(nil, "BACKGROUND")
+    t:SetTexCoord(TL.SLIP_ART.cut[i], TL.SLIP_ART.cut[i + 1], 0, 1)
+    hero.bg[i] = t
+end
+-- lays the five pieces over the slip's box (inset 2); the ends and the pin
+-- are as wide as their share of the picture at this height
+function TL.SlipArt(file, w, h)
+    local A = TL.SLIP_ART
+    local k = h / A.h
+    local endW = math.floor((A.cut[2] - A.cut[1]) * A.w * k + 0.5)
+    local pinW = math.floor((A.cut[4] - A.cut[3]) * A.w * k + 0.5)
+    local midW = math.max(0, (w - 2 * endW - pinW) / 2)
+    local x = 0
+    for i, wd in ipairs({ endW, midW, pinW, midW, endW }) do
+        local t = hero.bg[i]
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", hero, "TOPLEFT", 2 + x, -2)
+        t:SetSize(math.max(1, wd), h)
+        if file then t:SetTexture(file) end
+        t:SetShown(file ~= nil and wd > 0)
+        x = x + wd
+    end
+    return { ends = endW, pin = pinW, paper = midW * 2, k = k }
+end
 hero.icon = hero:CreateTexture(nil, "ARTWORK")
 hero.icon:SetSize(28, 28)
 hero.icon:SetPoint("LEFT", 24, -2)
@@ -55,18 +83,18 @@ if not hero.round then hero.icon:SetSize(17, 17) end
 hero.rim = Tex(hero, "rim-small.png", "OVERLAY")
 hero.rim:SetSize(38, 38)
 hero.rim:SetPoint("CENTER", hero.icon, "CENTER")
-hero.letter = Text(hero, "title", 16, "CENTER")
+hero.letter = Text(hero, "title", 17, "CENTER")
 hero.letter:SetPoint("CENTER", hero.icon, "CENTER")
-hero.name = Text(hero, "title", 16)
+hero.name = Text(hero, "title", 17)
 hero.name:SetPoint("TOPLEFT", 70, -14)
 hero.name:SetWidth(W - 70 - 22)
 hero.name:SetWordWrap(false)
-hero.from = Text(hero, "body", 14)
-hero.from:SetPoint("TOPLEFT", hero, "TOPLEFT", 70, -34)
-hero.from:SetHeight(18)
+hero.from = Text(hero, "body", 15)
+hero.from:SetPoint("TOPLEFT", hero, "TOPLEFT", 70, -35)
+hero.from:SetHeight(19)
 hero.from:SetWordWrap(false)
 -- (the one fact, as a small inked stamp at the slip's corner)
-hero.fact = Text(hero, "italic", 12.5, "CENTER")
+hero.fact = Text(hero, "italic", 13.5, "CENTER")
 hero.fact:SetPoint("BOTTOMRIGHT", hero, "BOTTOMRIGHT", -24, 10)
 hero.fact:SetWordWrap(false)
 hero.fact:SetTextColor(0.557, 0.227, 0.078)
@@ -113,10 +141,10 @@ for i = 1, V.smallMax do
     sp.hl = Solid(sp, "BACKGROUND", HOT)
     sp.hl:SetAllPoints()
     sp.hl:Hide()
-    sp.name = Text(sp, "title", 13.5)
+    sp.name = Text(sp, "title", 14.5)
     sp.name:SetPoint("LEFT", 0, 0)
     sp.name:SetWordWrap(false)
-    sp.from = Text(sp, "italic", 13, "RIGHT")
+    sp.from = Text(sp, "italic", 14, "RIGHT")
     sp.from:SetPoint("RIGHT", 0, 0)
     sp.from:SetWordWrap(false)
     sp.leader = Leader(sp)
@@ -128,7 +156,7 @@ for i = 1, V.smallMax do
     sp:Hide()
     TL.smallSpoils[i] = sp
 end
-TL.v2Lower = Text(v2, "body", 13.5)
+TL.v2Lower = Text(v2, "body", 15)
 TL.v2Lower:SetWidth(R.w - 20)
 if TL.v2Lower.SetSpacing then TL.v2Lower:SetSpacing(3) end
 if TL.v2Lower.SetMaxLines then TL.v2Lower:SetMaxLines(6) end
@@ -165,8 +193,8 @@ function TL.LayHero(tale, y)
     k.Place(y)
     local it = spoils[1]
     local art = TL.V2Art("slip")
-    hero.bg:SetTexture(art)
-    hero.bg:SetShown(art ~= nil)
+    hero:SetSize(W, V.hero)
+    local cut = TL.SlipArt(art, W - 4, V.hero - 4)
     hero.item = it
     hero.icon:SetTexture(it.icon or (ART .. "ink-wash.png"))
     local hex = (tonumber(it.q) or 1) >= 2 and ns.QUALITY_HEX[it.q] or nil
@@ -197,16 +225,24 @@ function TL.LayHero(tale, y)
         s.name:SetText("|cff" .. (INK[o.q] or INK[1]) .. ItemName(o) .. "|r")
         local f = T.HeroFrom(o)
         s.from:SetText(f and ("|cff" .. TL.MUTED .. f .. "|r") or "")
-        local fw = math.min(Width(s.from) + 2, math.floor((W - 4) * 0.62))
-        s.from:SetWidth(fw)
-        s.name:SetWidth(math.min(Width(s.name) + 2, W - 4 - fw - 24))
+        -- (Pass 1e: never dots. The find's name whole first; where it
+        -- comes from takes what is left, or stands down whole)
+        local nw = Width(s.name) + 2
+        s.name:SetWidth(nw)
+        local fw = Width(s.from) + 2
+        local fits = f and (W - 4 - nw - 16) >= fw
+        if not fits then s.from:SetText("") fw = 0 end
+        s.from:SetWidth(math.max(fw, 1))
+        s.leader:SetShown(fits and (W - 4 - nw - fw) > 16 or false)
         s:ClearAllPoints()
         s:SetPoint("TOPLEFT", v2, "TOPLEFT", 4, -yy)
         s:Show()
         yy = yy + V.small
         smalls = smalls + 1
     end
-    local more = N(tale.moreSpoils, 0)
+    -- (1.4: finds the page folded away are counted in "and N more finds")
+    local folded = math.max(0, math.min(#spoils - 1, #TL.smallSpoils) - smalls)
+    local more = N(tale.moreSpoils, 0) + folded
     local m = TL.moreSpoils
     m:SetParent(more > 0 and v2 or right)
     m:ClearAllPoints()
@@ -214,7 +250,8 @@ function TL.LayHero(tale, y)
     m.text:SetText(more > 0 and ("|cff" .. TL.MUTED .. "and " .. more .. " more " .. (more == 1 and "find" or "finds") .. "|r") or "")
     m:SetShown(more > 0)
     if more > 0 then yy = yy + 15 end
-    TL.heroSeen = string.format("hero %s tilt %s, from '%s' %s w%d, %d more, %d linked, fact %s", tostring(it.q), tostring(TL.SLIP_TILT), tostring(from or "none"),
+    TL.heroSeen = string.format("hero %s tilt %s, slip %dx%d (ends %d, pin %d at x%.2f), from '%s' %s w%d, %d more, %d linked, fact %s", tostring(it.q), (N(TL.SLIP_TILT, 0) == 0 and "level" or tostring(TL.SLIP_TILT)),
+        math.floor(N(hero:GetWidth(), 0)), math.floor(N(hero:GetHeight(), 0)), cut.ends, cut.pin, cut.k, tostring(from or "none"),
         hero.from:IsShown() and "shown" or "hidden", math.floor(N(hero.from:GetWidth(), 0)), smalls, more, tostring(fact or "none"))
     TL.heroSeen = TL.heroSeen .. string.format(", icon %dpx %s in ring %dpx", math.floor(N(hero.icon:GetWidth(), 0)),
         hero.round and "cut round" or "square", math.floor(N(hero.rim:GetWidth(), 0)))

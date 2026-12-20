@@ -209,6 +209,65 @@ local enUS = {
         "The lair opened out wide and black, and the water in it lay very still." } },
 }
 
+-- (1.4) fixed physical features of the mid and high lands and of the dungeons that had no line
+-- of their own: what is always there, never weather, never a feeling. A place with two keys
+-- (the game names it either way) shares its lines.
+local function Place(inside, keys, lines)
+    for _, key in ipairs(keys) do
+        enUS["place." .. key] = { need = { "place:" .. key, inside and "inside" or "outdoors" }, lines = lines }
+    end
+end
+Place(false, { "thousand needles" }, { "Pale salt flats and tall stone spires rising sheer from the canyon floor.",
+    "Wide canyon floors lay far below the flat-topped mesas." })
+Place(false, { "desolace" }, { "Grey dust, dry scrub, and bleached kodo ribs laid across wide stone.",
+    "Dry riverbeds wound between low grey hills and old stone ruins." })
+Place(false, { "dustwallow marsh" }, { "Black bog water, tangled mangrove roots, and sunken timber boardwalks.",
+    "Reeds and shallow channels spread around a few raised patches of dry ground." })
+Place(false, { "azshara" }, { "Red-leafed trees, shattered white pillars, and high cliffs over the sea.",
+    "Broken stone stairways ran down the cliffs toward the shore." })
+Place(false, { "felwood" }, { "Twisted black trunks, green-stained pools, and roots split across the track.",
+    "Dark soil and bare roots ran under a thick canopy of black branches." })
+Place(false, { "moonglade" }, { "Still lake water ringed by ancient pines and quiet stone arches.",
+    "Quiet water lay beside a ring of old stone, under tall pines." })
+Place(false, { "silithus" }, { "Cracked red sand, hollow insect mounds, and broken granite towers.",
+    "Wide dunes of red sand ran up against hard ridges of broken rock." })
+Place(false, { "alterac mountains" }, { "Steep slate ridges, broken stone walls, and high narrow passes.",
+    "Narrow ledges ran between steep ridges and the ruined walls above." })
+Place(false, { "badlands" }, { "Red-brown mesas, dry gulleys, and parched gravel flats.",
+    "Red stone canyons cut deep between flat, dry plateaus." })
+Place(false, { "searing gorge" }, { "Black basalt shelves, iron chains, and ash-choked pits cut into the rock.",
+    "Black walls of rock closed in over a deep, ash-covered gorge." })
+Place(false, { "blasted lands" }, { "Cracked crimson earth, jagged black stone, and dead scrub.",
+    "Rust-red ground ran out to a wall of jagged black rock." })
+Place(false, { "deadwind pass" }, { "Narrow grey gorges, leafless trunks, and bare rock beneath a high tower.",
+    "Bare stone cliffs closed in over a narrow road and a lone tower." })
+Place(false, { "hinterlands" }, { "Steep pine ridges, terraced stone ruins, and moss-hung ledges.",
+    "Mossy terraces and old stone steps climbed the wooded ridges." })
+Place(true, { "stormwind stockade" }, { "Iron-barred cells, damp stone corridors, and low vaulted ceilings.",
+    "Rows of narrow cells opened off long, low corridors of grey stone." })
+Place(true, { "razorfen downs" }, { "Tangled black briars coiled around sunken bone-strewn chambers.",
+    "Bone-white tunnels wound under mounds of packed earth and thorn." })
+Place(true, { "uldaman" }, { "Rough earthen tunnels giving way to carved stone halls and towering pillars.",
+    "Carved stone halls opened off rough tunnels dug deep into the earth." })
+Place(true, { "zul'farrak" }, { "Pale sand, stepped sandstone pyramids, and dry stone plazas.",
+    "Sandstone steps climbed to the tops of the old pyramids." })
+Place(true, { "maraudon" }, { "Cavernous purple rock, glowing crystal shelves, and subterranean waterfalls.",
+    "Glowing crystals lit the rock walls above deep, still pools." })
+Place(true, { "sunken temple", "temple of atal'hakkar" }, { "Half-drowned green stonework, mossy stairs, and ringed serpent carvings.",
+    "Wide stone stairs led down through green, flooded halls." })
+Place(true, { "blackrock depths" }, { "Iron bridges, basalt halls, and heavy forge stonework deep under the mountain.",
+    "Great iron chains and stone bridges crossed the deep forge halls." })
+Place(true, { "blackrock spire", "lower blackrock spire", "upper blackrock spire" }, { "High carved parapets, narrow stone ledges, and soot-darkened halls.",
+    "Narrow stairs and stone parapets climbed through the soot-black halls." })
+Place(true, { "dire maul" }, { "Cracked marble plazas, overgrown columns, and tall vaulted galleries.",
+    "Tall pillars and cracked marble stood among vines in the open courts." })
+Place(true, { "ruins of lordaeron" }, { "Collapsed grey masonry, broken flagstones, and sunken crypt stairs.",
+    "Fallen stone and sunken stairs led down into old crypts." })
+Place(true, { "scholomance" }, { "Cold flagstones, iron-bound shelves, and cramped cellar rooms beneath the keep.",
+    "Iron-bound shelves and cold stone cellars lay under the old keep." })
+Place(true, { "stratholme" }, { "Cobblestone streets choked with rubble, shuttered timber fronts, and scorched stone.",
+    "Rubble filled the cobbled streets between burned timber fronts." })
+
 local Atmosphere = { enUS = enUS }
 ns.NARRATOR_BANKS.atmosphere = Atmosphere
 

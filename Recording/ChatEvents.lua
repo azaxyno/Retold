@@ -2,20 +2,22 @@ local ADDON_NAME, ns = ...
 
 -- =========================================================
 -- Chat events (0.8.0: split out of Events.lua): player and NPC chat go
--- into the copy buffers, companions' conversations and the live run.
+-- into companions' conversations and the live run.
+-- 1.4: Copy for RP is gone, so is every whisper listener: no
+-- CHAT_MSG_WHISPER, its _INFORM or a Battle.net whisper is registered
+-- anywhere (Dev/run_tests.py fails if one is), and guild and world
+-- channels, which only the live copy kept, are no longer read.
 -- =========================================================
 
--- 0.5.0: chat capture per type (first-run setup, Options > Privacy)
+-- 0.5.0: chat capture per type (Options > Privacy)
 local CAPTURE_OF = {
-    Say = "say", Yell = "say", Emote = "say", Whisper = "whisper", ["To"] = "whisper",
+    Say = "say", Yell = "say", Emote = "say",
     Party = "group", Raid = "group", Instance = "group", ["Raid Warning"] = "group",
-    Guild = "guild", Officer = "guild", Channel = "world",
 }
 
 -- 1.1.0: a kind of run may keep some talk out of the Full Log (a raid
 -- keeps its crowd's chat out): ns.RegisterChatGate(fn), fn(channelLabel,
 -- author, cleanMsg, event) returns true to leave the line out of the run.
--- The live copy's buffers are not touched.
 local chatGates = {}
 function ns.RegisterChatGate(fn)
     if type(fn) == "function" then chatGates[#chatGates + 1] = fn end
@@ -28,7 +30,7 @@ local function ChatGated(channelLabel, author, msg, event)
     return false
 end
 
-local function HandlePlayerChat(channelLabel, colorHex, rawMsg, rawAuthor, rawChannelName, event)
+local function HandlePlayerChat(channelLabel, rawMsg, rawAuthor, event)
     local capKey = CAPTURE_OF[channelLabel]
     if capKey and not ns.CaptureOn(capKey) then return end
     local cleanMsg = ns.CleanText(rawMsg)
@@ -38,49 +40,17 @@ local function HandlePlayerChat(channelLabel, colorHex, rawMsg, rawAuthor, rawCh
     end
 
     local author = ns.StripRealm(rawAuthor) or "Unknown"
-    local speakerTag = ns.FormatSpeakerTag(author)
-    local chanPrefix = channelLabel
-    if rawChannelName then
-        local cName = ns.SafeStr(rawChannelName)
-        if cName and cName ~= "" then
-            chanPrefix = cName
-        end
-    end
-
-    local line = string.format("%s %s: %s",
-        ns.ColorText("[" .. chanPrefix .. "]", colorHex),
-        speakerTag,
-        ns.ColorText(cleanMsg, ns.COLORS.text))
-
-    -- World channels and guild get their own buffer, so busy trade or
-    -- guild chat never pushes nearby RP out of the say/emote buffer.
-    local entry
-    if channelLabel == "Party" or channelLabel == "Raid" or channelLabel == "Instance" then
-        entry = ns.PushLog(ns.logs.party, line, author, channelLabel)
-    elseif channelLabel == "Guild" or channelLabel == "Officer" then
-        entry = ns.PushLog(ns.logs.guild, line, author, channelLabel)
-    elseif channelLabel == "Channel" then
-        entry = ns.PushLog(ns.logs.world, line, author, channelLabel)
-    else
-        entry = ns.PushLog(ns.logs.social, line, author, channelLabel)
-    end
-
+    -- the last person who spoke to you in /say (Companions: Capture Target
+    -- falls back on them when nobody is targeted)
     local selfFirst = ns.StripRealm(UnitName("player")) or ""
-    if author ~= "Unknown" and author ~= selfFirst then
-        if channelLabel == "Whisper" or channelLabel == "Say" then
-            ns.state.lastDirectAuthor = ns.ResolveCanonicalPlayerName(author)
-            -- 0.8.0: the line itself only serves the live copy
-            ns.state.lastDirectMsg = ns.RpCopyOn() and line or nil
-            ns.state.lastDirectEntry = entry
-        end
+    if channelLabel == "Say" and author ~= "Unknown" and author ~= selfFirst then
+        ns.state.lastDirectAuthor = ns.ResolveCanonicalPlayerName(author)
     end
 
     ns.HandleConversationCapture(channelLabel, author, cleanMsg, false, nil)
-    -- Only scene chat goes into a run: say, yell, emote, whisper and group
-    -- chat. Guild and world channels (General, Trade, LFG, OOC) stay out.
-    if channelLabel ~= "Channel" and channelLabel ~= "Guild" and channelLabel ~= "Officer"
-        and not ChatGated(channelLabel, author, cleanMsg, event) then
-        ns.RecordAdventureChat(chanPrefix, author, cleanMsg)
+    -- Only scene chat goes into a run: say, yell, emote and group chat
+    if not ChatGated(channelLabel, author, cleanMsg, event) then
+        ns.RecordAdventureChat(channelLabel, author, cleanMsg)
     end
 end
 
@@ -98,17 +68,6 @@ local function HandleNpcChat(kindLabel, rawMsg, rawAuthor, isEmote, event)
         cleanMsg = npcName .. ": " .. cleanMsg
     end
 
-    local line
-    if isEmote then
-        line = ns.ColorText("[NPC Emote]", ns.COLORS.npc) .. " " .. ns.ColorText(cleanMsg, ns.COLORS.npcText)
-    else
-        line = string.format("%s %s: %s",
-            ns.ColorText("[" .. kindLabel .. "]", ns.COLORS.npc),
-            ns.ColorText(npcName, ns.COLORS.npcName),
-            ns.ColorText(cleanMsg, ns.COLORS.npcText))
-    end
-
-    ns.PushLog(ns.logs.npc, line, npcName, "NPC")
     -- Runs keep boss and named NPC lines only (throttled, de-duplicated);
     -- flee emotes become part of the [FIGHT] line
     if not ns.ChronicleNpc(npcName, cleanMsg, event) then return end
@@ -119,39 +78,18 @@ local function HandleNpcChat(kindLabel, rawMsg, rawAuthor, isEmote, event)
     end
 end
 
--- Your own whispers to others
-ns.On("CHAT_MSG_WHISPER_INFORM", function(_, msg, recipient)
-    local cleanMsg = ns.CleanText(msg)
-    if not ns.CaptureOn("whisper") then cleanMsg = nil end
-    if cleanMsg and cleanMsg ~= "" then
-        local selfName = ns.StripRealm(UnitName("player")) or "Me"
-        local recipClean = ns.StripRealm(recipient) or "Unknown"
-        local line = string.format("%s To [%s]: %s",
-            ns.ColorText("[Whisper]", ns.COLORS.whisper),
-            ns.ColorText(recipClean, ns.COLORS.speaker),
-            ns.ColorText(cleanMsg, ns.COLORS.text))
-        local wEntry = ns.PushLog(ns.logs.social, line, selfName, "Whisper")
-        if type(wEntry) == "table" then wEntry.to = recipClean end
-        ns.HandleConversationCapture("Whisper", selfName, cleanMsg, true, recipClean)
-        ns.RecordAdventureChat("Whisper -> " .. recipClean, selfName, cleanMsg)
-    end
-end)
-
--- Chat events (0.6.1: one list each instead of an if-chain): the channel
--- label and the color it is shown in
+-- Chat events (0.6.1: one list instead of an if-chain): the channel label.
+-- Scene chat only: no whisper, guild or world channel is listened to.
 local PLAYER_CHAT = {
-    CHAT_MSG_SAY = { "Say", "say" }, CHAT_MSG_YELL = { "Yell", "yell" },
-    CHAT_MSG_EMOTE = { "Emote", "emote" }, CHAT_MSG_TEXT_EMOTE = { "Emote", "emote" },
-    CHAT_MSG_WHISPER = { "Whisper", "whisper" },
-    CHAT_MSG_PARTY = { "Party", "party" }, CHAT_MSG_PARTY_LEADER = { "Party", "party" },
-    CHAT_MSG_RAID = { "Raid", "raid" }, CHAT_MSG_RAID_LEADER = { "Raid", "raid" }, CHAT_MSG_RAID_WARNING = { "Raid", "raid" },
-    CHAT_MSG_INSTANCE_CHAT = { "Instance", "instanceChat" }, CHAT_MSG_INSTANCE_CHAT_LEADER = { "Instance", "instanceChat" },
-    CHAT_MSG_GUILD = { "Guild", "guild" }, CHAT_MSG_OFFICER = { "Officer", "guild" },
-    CHAT_MSG_CHANNEL = { "Channel", "channel" },
+    CHAT_MSG_SAY = "Say", CHAT_MSG_YELL = "Yell",
+    CHAT_MSG_EMOTE = "Emote", CHAT_MSG_TEXT_EMOTE = "Emote",
+    CHAT_MSG_PARTY = "Party", CHAT_MSG_PARTY_LEADER = "Party",
+    CHAT_MSG_RAID = "Raid", CHAT_MSG_RAID_LEADER = "Raid", CHAT_MSG_RAID_WARNING = "Raid",
+    CHAT_MSG_INSTANCE_CHAT = "Instance", CHAT_MSG_INSTANCE_CHAT_LEADER = "Instance",
 }
-for ev, def in pairs(PLAYER_CHAT) do
-    ns.On(ev, function(event, msg, author, _, channelName)
-        HandlePlayerChat(def[1], ns.COLORS[def[2]], msg, author, event == "CHAT_MSG_CHANNEL" and channelName or nil, event)
+for ev, label in pairs(PLAYER_CHAT) do
+    ns.On(ev, function(event, msg, author)
+        HandlePlayerChat(label, msg, author, event)
     end)
 end
 

@@ -193,7 +193,7 @@ do
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
             local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HARMFUL")
             if not ok or not d then return nil end
-            return ns.SafeStr(d.name) or false
+            return ns.SafeStr(ns.SafeField(d, "name")) or false
         end
         return nil
     end

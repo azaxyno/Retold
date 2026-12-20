@@ -38,112 +38,6 @@ local SPACING = BT.type.spacing  -- between lines of a paragraph
 local PARA_GAP = BT.type.paraGap -- between paragraphs
 -- shared with the other UI_Book*.lua files
 K.GOLD, K.SPACING, K.PARA_GAP, K.PAD_TOP = GOLD, SPACING, PARA_GAP, PAD_TOP
--- (part 4) the ways to turn a page, under the arrows
-K.TURN_TIP = "Or click the page, turn the mouse wheel over the book, or take the page by its outer edge and pull it over."
--- (0.8.1 fix: the long slip only the first few times; after that the
--- arrow just says "Next page")
-K.TURN_TIP_SHOWS = 3
-function K.TurnTip()
-    return ns.HintWanted("bookTurn") and K.TURN_TIP or nil
-end
-
--- =========================================================
--- Ink: story colors darkened until they read on parchment
--- =========================================================
-do
-    local cache = {}
-    local function Lin(c) return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
-    -- the luminance every colored word is inked to (0.8.1 fix part 4:
-    -- darker, 0.03 before; the hue stays)
-    local INK_LUM = 0.02
-    -- 0.8.3: people, bosses and what the world's people say read a little
-    -- brighter than the rest, so a page shows at a glance who is in it
-    -- (the author's pick "A, quiet"); everything else stays dark ink
-    local BRIGHT_LUM, bright = 0.09, nil
-    local function Bright(hex)
-        if not bright then
-            bright = {}
-            for _, c in pairs(ns.CLASS_COLORS or {}) do bright[c:lower()] = true end
-            if ns.COLORS then
-                if ns.COLORS.boss then bright[ns.COLORS.boss:lower()] = true end
-                if ns.COLORS.npcSaid then bright[ns.COLORS.npcSaid:lower()] = true end
-            end
-        end
-        return bright[hex]
-    end
-    -- 1.0: inks set by hand in the theme are used as they are (the level
-    -- beat's ember; what the world's people say)
-    local exact
-    local function Exact(hex)
-        if not exact then
-            exact = {}
-            local lv = BT.level and BT.level.ember
-            if lv then exact[lv:lower()] = lv:lower() end
-            if ns.COLORS and ns.COLORS.npcSaid and BT.inks and BT.inks.npcSaid then
-                exact[ns.COLORS.npcSaid:lower()] = BT.inks.npcSaid
-            end
-        end
-        return exact[hex]
-    end
-    function K.Ink(hex)
-        hex = hex:lower()
-        if cache[hex] then return cache[hex] end
-        if Exact(hex) then
-            cache[hex] = Exact(hex)
-            return cache[hex]
-        end
-        local lum = Bright(hex) and BRIGHT_LUM or INK_LUM
-        local R = tonumber(hex:sub(1, 2), 16) / 255
-        local G = tonumber(hex:sub(3, 4), 16) / 255
-        local Bl = tonumber(hex:sub(5, 6), 16) / 255
-        local hi, lo = math.max(R, G, Bl), math.min(R, G, Bl)
-        local sat = hi > 0 and (hi - lo) / hi or 0
-        -- 0.6.7, third pass (still hard to see): grays keep their
-        -- meaning. Near-whites (prose, spoken words) are the body ink, the
-        -- Priest's gray a slate that still stands apart, darker grays a
-        -- faded brown.
-        if sat < 0.2 then
-            local out = (Lin(hi) > 0.7 and "140d05") or (Lin(hi) > 0.42 and "2f3846") or "47372a"
-            cache[hex] = out
-            return out
-        end
-        -- every other color keeps its hue at full strength, as dark ink
-        -- (yellows turn amber: a dark yellow reads as mud)
-        local hue
-        if hi == R then hue = ((G - Bl) / (hi - lo)) % 6
-        elseif hi == G then hue = (Bl - R) / (hi - lo) + 2
-        else hue = (R - G) / (hi - lo) + 4 end
-        hue = hue * 60
-        if hue >= 40 and hue <= 75 then hue = 32 + (hue - 40) * 0.3 end
-        -- (the brighter inks keep some of their own softness)
-        sat = lum == INK_LUM and math.max(sat, 0.9) or math.min(math.max(sat, 0.65), 0.92)
-        local function Rgb(v)
-            local c = v * sat
-            local x = c * (1 - math.abs((hue / 60) % 2 - 1))
-            local m = v - c
-            local r, g, b
-            if hue < 60 then r, g, b = c, x, 0
-            elseif hue < 120 then r, g, b = x, c, 0
-            elseif hue < 180 then r, g, b = 0, c, x
-            elseif hue < 240 then r, g, b = 0, x, c
-            elseif hue < 300 then r, g, b = x, 0, c
-            else r, g, b = c, 0, x end
-            return r + m, g + m, b + m
-        end
-        local v0, v1 = 0, 1
-        for _ = 1, 24 do
-            local mid = (v0 + v1) / 2
-            local r, g, b = Rgb(mid)
-            if 0.2126 * Lin(r) + 0.7152 * Lin(g) + 0.0722 * Lin(b) < lum then v0 = mid else v1 = mid end
-        end
-        local r, g, b = Rgb(v0)
-        local out = string.format("%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
-        cache[hex] = out
-        return out
-    end
-end
-
-    function K.Night() return K.Style().night and true or false end
 
 -- Text in this page style: inked on parchment, as written at night
 function K.Inked(text)
@@ -293,67 +187,14 @@ do
 
     -- 0.8.1 part 3: the top bar is painted icons
     local IS = BT.iconSize
-    -- 1.0.2: the top-right x closes Retold at once; a quiet
-    -- arrow + "Study" on the left steps back to the study (Escape
-    -- still steps back one place at a time)
+    -- 1.0.2: the top-right x closes Retold at once. (1.4: the quiet
+    -- arrow + "Study" on the left is gone: the rail's Study tab and
+    -- Escape lead back to the study, UI_BookmarkRail.lua)
     K.closeBtn = UI.BookIconButton(f, "close", BT.closeSize or IS)
     K.closeBtn:SetPoint("TOPRIGHT", -6, 0)
     K.closeBtn.tipTitle = GOLD .. "Close|r"
-    K.closeBtn.tipText = "Closes Retold. The book button opens it again."
+    K.closeBtn.tipText = nil   -- (the name only: "Close")
     K.closeBtn:SetScript("OnClick", function() UI.frame:Hide() end)
-
-    do
-        local sb = CreateFrame("Button", nil, f)
-        sb:SetHeight(32)
-        sb:SetPoint("TOPLEFT", f, "TOPLEFT", 36, -5)
-        sb.art = sb:CreateTexture(nil, "ARTWORK")
-        sb.art:SetTexture(UI.BookArt(BT.icons.prev))
-        sb.art:SetSize(22, 22)
-        sb.art:SetPoint("LEFT", 4, 0)
-        sb.glow = sb:CreateTexture(nil, "OVERLAY")
-        sb.glow:SetTexture(UI.BookArt(BT.icons.prev))
-        sb.glow:SetAllPoints(sb.art)
-        if sb.glow.SetBlendMode then sb.glow:SetBlendMode("ADD") end
-        sb.glow:SetAlpha(0)
-        sb.text = sb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        UI.BookFont(sb.text, "italic", 17)
-        sb.text:SetPoint("LEFT", sb.art, "RIGHT", 6, 0)
-        sb.text:SetText("Study")
-        sb.text:SetTextColor(0.84, 0.74, 0.54)
-        if sb.text.SetShadowOffset then sb.text:SetShadowOffset(1, -1) end
-        if sb.text.SetShadowColor then sb.text:SetShadowColor(0, 0, 0, 0.9) end
-        local tw = sb.text.GetStringWidth and sb.text:GetStringWidth() or 48
-        sb:SetWidth(math.max(92, math.ceil(4 + 22 + 6 + tw + 10)))
-        sb.tipTitle = GOLD .. "Back to the study|r"
-        sb.tipText = "Puts the book away and goes back to the study. Escape, or a click in the room beside the book, puts it on its shelf."
-        local function Rest(self)
-            self.art:ClearAllPoints()
-            self.art:SetPoint("LEFT", 4, 0)
-            self.art:SetVertexColor(1, 1, 1)
-            self.text:ClearAllPoints()
-            self.text:SetPoint("LEFT", self.art, "RIGHT", 6, 0)
-            self.text:SetTextColor(0.84, 0.74, 0.54)
-        end
-        sb:SetScript("OnEnter", function(self)
-            self.glow:SetAlpha(0.35)
-            self.text:SetTextColor(1, 0.88, 0.62)
-            if self.tipTitle then UI.Tooltip(self, self.tipTitle, self.tipText) end
-        end)
-        sb:SetScript("OnLeave", function(self)
-            self.glow:SetAlpha(0)
-            Rest(self)
-            UI.HideTooltip()
-        end)
-        sb:SetScript("OnMouseDown", function(self)
-            self.art:ClearAllPoints()
-            self.art:SetPoint("LEFT", 5, -1)
-            self.art:SetVertexColor(0.82, 0.82, 0.82)
-            self.text:SetTextColor(0.72, 0.62, 0.44)
-        end)
-        sb:SetScript("OnMouseUp", Rest)
-        sb:SetScript("OnClick", function() K.PutAway("back to the study", true) end)
-        K.studyBtn = sb
-    end
 
     K.menuBtn = UI.BookIconButton(f, "menu", IS)
     K.menuBtn:SetPoint("RIGHT", K.closeBtn, "LEFT", -10, 0)
@@ -390,7 +231,7 @@ do
     ns.Listen("setting", function(key)
         if key == "bookText" and UI.Reflow then pcall(UI.Reflow) end
     end)
-    K.pageText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    K.pageText = UI.BookText(f, "OVERLAY", "body", 12)
     K.pageText:SetPoint("RIGHT", K.musicBtn, "LEFT", -10, 0)
     K.pageText:SetJustifyH("RIGHT")
 
@@ -406,14 +247,14 @@ do
         local taleOn = UI.tale and UI.tale.frame and UI.tale.frame:IsShown() and true or false
         local mapBtn = UI.wayMap and UI.wayMap.book and UI.wayMap.book.tab
         if mapBtn and taleOn then mapBtn:Hide() end
-        for _, btn in ipairs({ K.studyBtn, K.closeBtn, K.menuBtn, K.tocBtn, K.musicBtn, K.pageText }) do
+        for _, btn in ipairs({ K.closeBtn, K.menuBtn, K.tocBtn, K.musicBtn, K.pageText }) do
             if btn then btn:SetShown(not taleOn) end
         end
         K.PlacePageText()
     end
 
-    K.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    K.title:SetPoint("LEFT", K.studyBtn, "RIGHT", 12, 0)
+    K.title = f:CreateFontString(nil, "OVERLAY")
+    K.title:SetPoint("LEFT", f, "TOPLEFT", 36, -21)
     K.title:SetPoint("RIGHT", K.pageText, "LEFT", -12, 0)
     K.title:SetJustifyH("CENTER")
     K.title:SetWordWrap(false)
@@ -470,7 +311,7 @@ do
         p.light = p:CreateTexture(nil, "BORDER")
         p.light:SetAllPoints(p)
         p.light:SetTexture(UI.BookArt(BT.pageShade))
-        p.num = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        p.num = p:CreateFontString(nil, "OVERLAY")
         p.num:SetPoint("BOTTOM", 0, 9)
         UI.BookFont(p.num, "title", BT.type.pageNumber)
         p.fs, p.tex, p.links = {}, {}, {}
@@ -481,29 +322,17 @@ do
     -- corners of the first build went unnoticed); the wheel still turns
     local function Arrow(d)
         local b = UI.BookIconButton(tome, d < 0 and "prev" or "next", BT.arrowSize)
-        -- over the pages and the plain page of a turn (38), under the
-        -- turning sheets (40 and up), which pass over them (a sheet
-        -- takes no clicks, so a click during a turn still lands)
+        -- over the pages
         b:SetFrameLevel((tome:GetFrameLevel() or 1) + 39)
         b.tipTitle = GOLD .. (d < 0 and "Previous page" or "Next page") .. "|r"
-        b.tipText = K.TurnTip()
-        b:HookScript("OnEnter", function(self)
-            if self.tipText ~= K.TURN_TIP then return end
-            K.turnTipShows = (K.turnTipShows or 0) + 1
-            if K.turnTipShows >= K.TURN_TIP_SHOWS then
-                ns.HintDone("bookTurn")
-                for _, a in ipairs({ K.prevBtn, K.nextBtn }) do
-                    if a and a.tipText == K.TURN_TIP then a.tipText = nil end
-                end
-            end
-        end)
         b:SetScript("OnClick", function() K.Turn(d) end)
         return b
     end
     K.prevBtn, K.nextBtn = Arrow(-1), Arrow(1)
 
     -- a hidden FontString that measures text for the page layout
-    K.measure = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    K.measure = f:CreateFontString(nil, "OVERLAY")
+    UI.BookFont(K.measure, "body", 12)
     K.measure:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     K.measure:SetAlpha(0)
     K.measure:SetJustifyH("LEFT")
@@ -513,9 +342,9 @@ end
 -- the book to its front or back cover (0.6.7)
 function K.Arrows(first, last)
     K.prevBtn.tipTitle = GOLD .. (first and "Front cover" or "Previous page") .. "|r"
-    K.prevBtn.tipText = first and "Closes the book on its front cover." or K.TurnTip()
+    K.prevBtn.tipText = first and "Closes the book on its front cover." or nil
     K.nextBtn.tipTitle = GOLD .. (last and "Back cover" or "Next page") .. "|r"
-    K.nextBtn.tipText = last and "Closes the book on its back cover." or K.TurnTip()
+    K.nextBtn.tipText = last and "Closes the book on its back cover." or nil
     K.prevBtn:Enable()
     K.nextBtn:Enable()
     -- 0.8.1 last test: the arrows were missing in game; they show with
@@ -704,16 +533,14 @@ function K.Layout()
             return x0, x1 - x0
         end
         if K.single then
-            local x0, pw = Page(l, x[2], x[3])
+            local _, pw = Page(l, x[2], x[3])
             r:Hide()
             K.pageW = pw
-            K.turnSpot = { x0, BORDER, pw, h }
         else
             local _, pw = Page(l, x[1], x[2])
-            local x0 = Page(r, x[2], x[3])
+            Page(r, x[2], x[3])
             r:Show()
             K.pageW = pw
-            K.turnSpot = { x0, BORDER, pw, h }
         end
         K.padX = PAD_X + math.floor((LG.padOuter or 0) * lw + 0.5)
         if not K.ledgerTold then
@@ -727,7 +554,6 @@ function K.Layout()
         l:SetPoint("BOTTOMRIGHT", -BORDER, BORDER)
         r:Hide()
         K.pageW = w
-        K.turnSpot = nil
     else
         l:SetPoint("TOPLEFT", BORDER, -BORDER)
         l:SetPoint("BOTTOMRIGHT", K.tome, "BOTTOM", 0, BORDER)
@@ -735,7 +561,6 @@ function K.Layout()
         r:SetPoint("BOTTOMRIGHT", -BORDER, BORDER)
         r:Show()
         K.pageW = math.floor(w / 2)
-        K.turnSpot = nil
     end
     K.pageH = h
     K.prevBtn:ClearAllPoints()
@@ -759,7 +584,6 @@ function K.Layout()
     l.light:SetAlpha((K.single and 0.6 or 1) * lightA)
     r.light:SetAlpha(lightA)
     K.Edges()
-    if K.PlaceTurnZones then K.PlaceTurnZones() end
     -- page numbers in a faded ink
     local m = style.muted
     for _, p in ipairs(K.pages) do
@@ -955,9 +779,6 @@ function B.ShowBook()
         K.Render()
     elseif (changed or jumped) and not K.busy then
         K.Render()
-    end
-    if K.state == "FRONT" and UI.taleStand and UI.taleStand.SyncChoice then
-        UI.taleStand.SyncChoice()
     end
 end
 

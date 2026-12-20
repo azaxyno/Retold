@@ -299,13 +299,14 @@ local function Flag()
     if away == A.away then return end
     A.away = away
     A.token = A.token + 1
-    ns.Debug("info", "away flag: " .. (away and "away" or "back") .. (away and ns.Get("awayReading") and (", opens in " .. WAIT .. " s") or ""))
+    ns.Debug("info", "away flag: " .. (away and "away" or "back") .. (away and ns.AwayOn() and (", opens in " .. WAIT .. " s") or ""))
     if not away then
         if A.open and not A.example then ns.AwayClose("back") end
         return
     end
-    if not ns.Get("awayReading") then
-        ns.Debug("info", "away reading: you went away but the switch is off (awayReading=" .. tostring(ns.Get("awayReading")) .. ")")
+    if not ns.AwayOn() then
+        ns.Debug("info", "away reading: you went away but it is off (awayReading=" .. tostring(ns.Get("awayReading"))
+            .. (ns.AWAY_PAUSED and ", put away in this version" or "") .. ")")
         return
     end
     local token = A.token
@@ -314,7 +315,7 @@ local function Flag()
     -- long as you stay away, and the debug log names the reason.
     local function Try()
         if not (A.away and A.token == token) or A.open then return end
-        if not ns.Get("awayReading") then
+        if not ns.AwayOn() then
             ns.Debug("info", "away reading: switch turned off while away")
             return
         end

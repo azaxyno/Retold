@@ -240,7 +240,38 @@ function WALK.fall(w, grp)
     end
     -- (1.3, W-2) a road fall told by its kind of foe, the chronicler's switch on
     -- (plan.roadKinds); nil: told as it always was
+    -- (1.4) a road fall the solo writer's fall sources know: the world's own cause, another
+    -- player, or no word of the cause at all (never "died"). Lines that say "alone" are left
+    -- out: a party was there. nil: the kind's line or the old wording tells it.
+    local function RoadFact(who)
+        if v2 or not (w.world and w.plan and w.plan.roadKinds) then return nil end
+        local d = deaths[1]
+        if not d then return nil end
+        local fact
+        if d.cause then fact = { cause = d.cause }
+        elseif d.isPlayer and d.foe and d.foe ~= "" then fact = { foe = ns.StripRealm(d.foe) or d.foe, isPlayer = true }
+        elseif not foes and not d.foe then fact = {} end
+        if not fact then return nil end
+        local _, _, lines, said = Falls.SoloSource(fact)
+        local keep = {}
+        for _, t in ipairs(type(lines) == "table" and lines or {}) do
+            if not t:find(" alone", 1, true) then keep[#keep + 1] = t end
+        end
+        if #keep == 0 then return nil end
+        local at = (ns.BankHash(who .. "|" .. tostring(grp.from)) % #keep) + 1
+        if w.roadFallLast == keep[at] then at = (at % #keep) + 1 end
+        w.roadFallLast = keep[at]
+        local pr = P.Pron(d.who)
+        local s = W.Fill(keep[at], { who = who, foe = said or "", them = pr and pr.obj or "them", their = pr and pr.pos or "their",
+            they = pr and pr.sub or "they", were = pr and "was" or "were" })
+        s = ns.PossessiveS(s):gsub("(%a)s's(%A)", "%1s'%2")
+        s = W.Cap(s)
+        if lead ~= "" then s = lead .. W.Small(s) end
+        return s
+    end
     local function RoadKind(who)
+        local fact = RoadFact(who)
+        if fact then return fact end
         if v2 or not (w.world and w.plan and w.plan.roadKinds and foes) then return nil end
         local s = Falls.One(w, grp, who, { road = true, foes = foes, won = won })
         if s and lead ~= "" then s = lead .. W.Small(s) end

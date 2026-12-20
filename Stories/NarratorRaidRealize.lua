@@ -126,6 +126,9 @@ local function Look(q, para, b, mark)
     if look then
         q.looked[b.name:lower()] = true
         Put(para, q.Anywhere("lord.look", { lord = true, look = true }, q.LordSlots(b, { look = look })), mark)
+    elseif not (type(b.name) == "string" and b.name ~= "") then
+        -- (1.4) no saved name: a line with no lord in it
+        Put(para, q.Anywhere("lord.nameless", { lord = true, nameless = true }, q.LordSlots(b)), mark)
     else Put(para, q.Anywhere("lord.plain", { lord = true }, q.LordSlots(b)), mark) end
 end
 -- (1.3, R-5) a lord whose look BossWords.lua knows is given it once in a
@@ -303,8 +306,12 @@ local function Outcome(q, para, b, key, isSpot, state, act)
     elseif b.killed and q.endTold and q.endTold[b] then
         told = nil                      -- (#500) the friend's fall has told the lord's end
     elseif b.killed then
+        -- (1.4) a lord with no saved name is not told as "a lord of the place"
+        if not (type(b.name) == "string" and b.name ~= "") then
+            told = q.Say("spot.nameless", { nameless = true, killed = true }, slots)
+        end
         -- (1.3, switch on: the kills bank, where it has a line)
-        if q.v2 then told, killGroup = KillV2(q, b, act, total) end
+        if not told and q.v2 then told, killGroup = KillV2(q, b, act, total) end
         if told then
             -- (told from the kills bank)
         elseif b.final or (Num(b.order, 0) > 0 and b.order == total and total > 1) then

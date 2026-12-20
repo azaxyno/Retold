@@ -39,7 +39,7 @@ local function AuraRole(unit)
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
             local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
             if not ok or type(data) ~= "table" then break end
-            name = ns.SafeStr(data.name)
+            name = ns.SafeStr(ns.SafeField(data, "name"))
         else
             break
         end

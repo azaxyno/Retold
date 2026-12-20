@@ -276,6 +276,10 @@ function ns.GetBookInfo(adv)
     if info.zone ~= "" and info.zone:lower() == (info.instance or ""):lower() then info.zone = "" end
     -- a shared copy saved by an earlier build kept "Party: ..." in its date
     if type(info.date) == "string" then info.date = Trim((info.date:gsub("%s+[Pp]arty:.*$", ""))) end
+    -- (1.4 Pass 1b: no long dash on a title page or a cover card)
+    if ns.NoLongDash then
+        for _, k in ipairs({ "title", "date", "instance", "zone", "duration" }) do info[k] = ns.NoLongDash(info[k]) end
+    end
     info.name = info.title
     return info
 end

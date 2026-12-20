@@ -225,7 +225,7 @@ local spots = {}
 local function Badge(p, n)
     if not p.badge then
         if n <= 0 then return end
-        p.badge = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        p.badge = p:CreateFontString(nil, "OVERLAY")
         UI.BookFont(p.badge, "title", 10)
         p.badge:SetTextColor(0.21, 0.13, 0.06)
         p.badge:SetPoint("BOTTOMLEFT", p, "RIGHT", -4, 2)

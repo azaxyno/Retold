@@ -22,14 +22,14 @@ T["act.lastStand"] = { "As Far as They Got", "Where It Ended" }
 -- A montage: routine bosses in a row, in one sentence. {list} the
 -- bosses, {foe} one alone, {foes} the fights on the way to them.
 -- ---------------------------------------------------------
-T["boss.montage"] = { "{list} fell one after the other.", "{list} went down in turn.", "One after the other, {list} fell." }
-T["boss.montageWay"] = { "Past {foes}, {list} fell one after the other.", "The way led through {foes}; {list} went down in turn.",
+T["boss.montage"] = { "{list} fell one after the other.", "{list} fell in turn.", "One after the other, {list} fell." }
+T["boss.montageWay"] = { "Past {foes}, {list} fell one after the other.", "The way led through {foes}; {list} fell in turn.",
     "Through {foes} they went, and {list} fell one after the other." }
-T["boss.montageOne"] = { "On the way, {foe} fell.", "{foe} went down on the way.", "Along the way they brought down {foe}." }
-T["boss.montageOneWay"] = { "Past {foes}, {foe} went down.", "The way led through {foes}, and {foe} fell on it.",
+T["boss.montageOne"] = { "On the way, {foe} fell.", "{foe} fell on the way.", "Along the way they brought down {foe}." }
+T["boss.montageOneWay"] = { "Past {foes}, {foe} was brought down.", "The way led through {foes}, and {foe} fell on it.",
     "Through {foes} they went, and brought down {foe}." }
 -- (the last boss of the run, when it fell after the last lord)
-T["boss.coda"] = { "Last of all, {foe} went down.", "{foe} was the last to fall." }
+T["boss.coda"] = { "Last of all, {foe} was brought down.", "{foe} was the last to fall." }
 
 -- ---------------------------------------------------------
 -- A boss in the spotlight: what the recording itself saw of the fight
@@ -43,7 +43,7 @@ T["boss.coda"] = { "Last of all, {foe} went down.", "{foe} was the last to fall.
 -- ---------------------------------------------------------
 -- (the last lord's own fall, when nothing else is known of the fight:
 -- never "next to fall")
-T["boss.killLord"] = { "{foe} fell.", "{foe} went down.", "They brought down {foe}." }
+T["boss.killLord"] = { "{foe} fell.", "{foe} was brought down.", "They brought down {foe}." }
 T["boss.spotCounsel"] = { "Before the fight they stopped and talked it through.", "They talked it through before they went in." }
 T["boss.spotMoves"] = { "{who} fought with {moves}.", "{who} threw {moves} into the fight.", "{who}'s part in it was {moves}." }
 T["boss.spotCc"] = { "{who} was caught in {what} in the middle of the fight.", "In the middle of the fight {who} was caught in {what}." }
@@ -149,8 +149,8 @@ T["meanwhile.far2"] = { "Away from the others, {S} went to {place} and on to {la
 T["meanwhile.off2"] = { "{S} too was away from the party for a while.", "For a while {S} was away from the others too." }
 T["meanwhile.step"] = { "{he} grew stronger out there.", "Out there {he} came into new strength." }
 T["meanwhile.steps"] = { "{he} grew stronger out there, more than once.", "More than once out there {he} came into new strength." }
-T["meanwhile.fell"] = { "{he} fell out there, away from the party.", "Away from the party, {he} went down." }
-T["meanwhile.fellUp"] = { "{he} fell out there, and got up again.", "Away from the party {he} went down, and rose again." }
+T["meanwhile.fell"] = { "{he} fell out there, away from the party.", "Away from the party, {he} fell." }
+T["meanwhile.fellUp"] = { "{he} fell out there, and got up again.", "Away from the party {he} fell, and rose again." }
 T["meanwhile.fellMore"] = { "More than once {he} fell out there.", "{he} fell out there, more than once." }
 T["meanwhile.back"] = { "Then {he} came back.", "After that {he} rejoined the party.", "In the end {he} found the way back to the party." }
 
@@ -170,7 +170,7 @@ T["end.unfinished"] = { "They did not see the end of {place} that day.", "The en
 -- on a third fall inside the same stretch. {whom} / {whose} are "her"
 -- or the name. No count as a figure, no reason, no blame.
 -- ---------------------------------------------------------
-T["fall.againTo"] = { "{who} fell again, this time to {foes}.", "Then {who} went down once more, to {foes}." }
+T["fall.againTo"] = { "{who} fell again, this time to {foes}.", "Then {who} fell once more, to {foes}." }
 T["fall.stretch"] = { "Both falls came within a short while of each other.", "That made it twice in a short while, a rough stretch of the day for {whom}.",
     "Twice down, and close together: it was a hard stretch for {whom}." }
 T["fall.stretchSame"] = { "The same foes had brought {whom} down only a short while before.", "Both falls came close together, and to the same foes.",

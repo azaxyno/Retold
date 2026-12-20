@@ -2,96 +2,21 @@ local ADDON_NAME, ns = ...
 
 local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata
 
-ns.VERSION = (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version")) or "1.3.0"
+ns.VERSION = (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version")) or "1.4.0"
 
 BINDING_HEADER_RETOLD = "Retold"
 BINDING_NAME_RETOLD_OPEN = "Toggle Retold Window"
-BINDING_NAME_RETOLD_QUICK = "Quick Copy (Last Used Slice)"
-BINDING_NAME_RETOLD_CAPTURE = "Capture / Update Target Companion"
 BINDING_NAME_RETOLD_MARK = "Mark this moment"
 BINDING_NAME_RETOLD_RUN_START = "Start Recording an Adventure"
 BINDING_NAME_RETOLD_RUN_PAUSE = "Pause / Resume Recording"
 BINDING_NAME_RETOLD_RUN_END = "End & Save Recording"
 
-ns.MAX_LINES = 25
 ns.MAX_PLAYER_CHAT = 5
-
-ns.DEFAULT_TRIGGER = "use my-character"
-
--- 0.6.5: a tab whose Skill Call was never changed calls the skill
--- after the character you play: "use maren" (first name, lowercase).
--- Tabs are account-wide, so this is worked out per character and the
--- saved value stays the placeholder; a Skill Call you typed is kept.
-function ns.SkillCall(prefix)
-    if prefix ~= ns.DEFAULT_TRIGGER then return prefix end
-    local name = ns.PlayerName and ns.PlayerName() or nil
-    local first = type(name) == "string" and name:match("^([^%s%-]+)") or nil
-    if not first or first == "" or first == "You" then return prefix end
-    return "use " .. first:lower()
-end
 
 -- 0.6.0: the story skills' names (the "name:" line of the two story
 -- templates in UI_Options.lua). The Full Log's first line is "use <name>".
-ns.STORY_SKILLS = { dungeon = "wow-dungeon-raid-story", world = "wow-open-world-story", raid = "wow-raid-story", season = "wow-season-story" }
-
--- What a slice tab can hold (0.6.1: one list for the snapshot and the
--- Slice Tabs page). Every tab can turn each one on or off in
--- Options > Slice Tabs.
--- Sections: lines of their own at the top of the snapshot.
-ns.TAB_SECTIONS = {
-    { key = "incDirect", short = "Line to you", label = "Last whisper / say to you" },
-    { key = "incTarget", short = "Target", label = "Target info" },
-    { key = "incParty",  short = "Party roster", label = "Party roster" },
-    { key = "incStatus", short = "Status", label = "Status, pet, deaths",
-      tip = "Your level, HP, mana, combat state, pet, and deaths or level ups from the last 15 minutes." },
-    { key = "incQuest",  short = "Quest", label = "Active quest" },
-    -- 0.8.2: the newest entries of your character's journal
-    -- (Features/People/Journal.lua), at the end before [Known Player]
-    { key = "incJournal", short = "My character", label = "My character's journal",
-      tip = "The newest entries you wrote on the My character page (Companions), about 600 letters, so your AI speaks in your character's voice." },
-}
--- Chat sources: merged into one time-ordered timeline. buffer: the ns.logs
--- buffer it reads; filter: an optional filter in Snapshot.lua; unless: a
--- flag that already includes this source.
-ns.CHAT_SOURCES = {
-    { key = "incSocial",    buffer = "social", short = "Say / whisper", label = "Say / yell / whispers",
-      tip = "Say, yell, emotes and whispers from everyone nearby." },
-    { key = "incPartySay",  buffer = "social", short = "Party's say", label = "Party members' say", filter = "partySay", unless = "incSocial",
-      tip = "Say, yell and emotes, but only from you and your party members." },
-    { key = "incPartyChat", buffer = "party",  short = "Party chat", label = "Party / raid chat" },
-    { key = "incNpc",       buffer = "npc",    short = "NPC lines", label = "NPC dialogue" },
-    { key = "incLoot",      buffer = "loot",   short = "Loot", label = "Loot (green and up)",
-      tip = "Green and better items, your own coin summed into one line. No gray items or roll spam." },
-    { key = "incOoc",       buffer = "ooc",    short = "OOC channel", label = "OOC channel" },
-    { key = "incWorld",     buffer = "world",  short = "World chat", label = "World channels",
-      tip = "General, Trade, LFG and other numbered channels. The OOC channel has its own switch." },
-    { key = "incGuild",     buffer = "guild",  short = "Guild chat", label = "Guild & officer chat", tip = "Guild chat and officer chat." },
-}
-ns.TAB_FLAGS = {}
-for _, d in ipairs(ns.TAB_SECTIONS) do table.insert(ns.TAB_FLAGS, d.key) end
-for _, d in ipairs(ns.CHAT_SOURCES) do table.insert(ns.TAB_FLAGS, d.key) end
-
-local function Tab(id, label, on)
-    local t = { id = id, label = label, prefix = ns.DEFAULT_TRIGGER }
-    for _, k in ipairs(ns.TAB_FLAGS) do t[k] = on[k] and true or false end
-    -- 0.8.2: every tab carries your character's journal unless told not to
-    t.incJournal = on.incJournal ~= false
-    return t
-end
-
-ns.DEFAULT_TABS = {
-    -- Chat: local RP (say, emotes, whispers); the direct line is marked inside the timeline
-    Tab("CHAT", "Chat", { incDirect = true, incTarget = true, incStatus = true, incSocial = true }),
-    -- World: General, Trade, LFG and other numbered channels (the OOC channel is kept apart)
-    Tab("WORLD", "World", { incStatus = true, incWorld = true }),
-    -- Party: your group only (party chat plus say/emotes from party members)
-    -- (0.6.5: no Target or Status lines by default; Slice Tabs can add them)
-    Tab("PARTY", "Party", { incParty = true, incPartySay = true, incPartyChat = true }),
-    -- Guild: guild and officer chat
-    Tab("GUILD", "Guild", { incGuild = true }),
-    Tab("QUEST", "Quest", { incTarget = true, incStatus = true, incQuest = true, incNpc = true }),
-    Tab("LOOT", "Loot", { incParty = true, incStatus = true, incLoot = true }),
-}
+ns.STORY_SKILLS = { dungeon = "wow-dungeon-raid-story", world = "wow-open-world-story", raid = "wow-raid-story", season = "wow-season-story",
+    volume = "wow-volume-story" }
 
 -- =========================================================
 -- Full Log groups and tags (0.8.0: a registry). Each line kind
@@ -132,16 +57,6 @@ function ns.RegisterLogHeader(order, fn)
     table.insert(ns.LOG_HEADERS, { order = order, fn = fn })
     table.sort(ns.LOG_HEADERS, ByOrder)
 end
--- 0.8.3: blocks a feature adds to the live copy (RP Copy), after the
--- chat and before the [Known Player] blocks. fn(people, tabCfg) gets the
--- people of the scene, most relevant first, and the copy tab; it returns a
--- list of lines or nil. Snapshot.lua writes them in `order`.
-ns.COPY_BLOCKS = {}
-function ns.RegisterCopyBlock(order, fn)
-    table.insert(ns.COPY_BLOCKS, { order = order, fn = fn })
-    table.sort(ns.COPY_BLOCKS, ByOrder)
-end
-
 -- Log detail (0.6.1): one picker sets every Full Log limit
 ns.LOG_DETAIL = {
     SHORT  = { minFightSec = 8, fightJoinSec = 15, spellCap = 40,  npcCap = 20,  timelineMax = 250,  shotCap = 20, raidInner = 8 },
@@ -149,8 +64,7 @@ ns.LOG_DETAIL = {
     RICH   = { minFightSec = 2, fightJoinSec = 15, spellCap = 250, npcCap = 150, timelineMax = 1000, shotCap = 80, raidInner = 8 },
 }
 
--- [Known Player] blocks: at most this many per copy, notes cut to this length
-ns.KNOWN_PLAYER_MAX = 3
+-- a companion's note is cut to this length where a Full Log names them
 ns.KNOWN_NOTE_MAX = 300
 
 -- =========================================================
@@ -162,14 +76,8 @@ ns.KNOWN_NOTE_MAX = 300
 --   bool: default true/false; num: min, max; choice: choices
 -- =========================================================
 ns.SETTINGS = {
-    { key = "rpCopy",            default = true,       label = "RP Copy (live scene copy)" },
     -- 0.6.4: the RP button on the minimap (default) or floating
     { key = "iconMode",          default = "MINIMAP",  choices = { "MINIMAP", "FLOAT" } },
-    -- 0.8.1: off by default, so Ctrl+C stays the game's until a player
-    -- turns it on (only new installs: a saved choice is kept)
-    { key = "quickCtrlC",        default = false,      label = "Ctrl+C copies the scene" },
-    { key = "copyMode",          default = "BOX",      choices = { "INSTANT", "BOX" } },
-    { key = "messages",          default = 3,          min = 1, max = 10 },
     -- 0.6.4: entering a dungeon or raid asks first (was autoRecord and
     -- promptOnGroup). 1.1: records by itself by default (silent capture;
     -- Never stays a choice; an old saved "Ask" reads as the default)
@@ -197,7 +105,6 @@ ns.SETTINGS = {
     { key = "combatLog",         default = false,      label = "Detailed combat log" },
     { key = "autoShots",         default = "INSTANCE", choices = { "OFF", "INSTANCE", "ALL" } },
     { key = "logDetail",         default = "NORMAL",   choices = { "SHORT", "NORMAL", "RICH" } },
-    { key = "knownPlayerBlocks", default = true,       label = "[Known Player] blocks" },
     { key = "autoUpdateKnown",   default = true,       label = "Update companions from chat" },
     { key = "companionMenu",     default = true,       label = "Add as companion (right-click)" },
     { key = "shareMenu",         default = true,       label = "Send a book (right-click)" },
@@ -239,7 +146,6 @@ ns.SETTINGS = {
     -- or Full RP (ranks and steps, no numbers). Not in Options yet: the
     -- setup will offer it
     { key = "telling",           default = "GAME",     choices = { "GAME", "FULLRP" } },
-    { key = "rpReplyLength",     default = "SHORT",    choices = { "SHORT", "MEDIUM", "LONG" } },
     -- 0.8.0: the story templates ask for first names after a person's
     -- first mention (players want different things)
     { key = "storyFirstNames",   default = true,       label = "Natural name mix in stories" },
@@ -263,11 +169,9 @@ ns.SETTINGS = {
     { key = "autoMarks",         default = true,       label = "Mark moments by themselves" },
     -- 1.0: a book tells the strangers who mattered on the road (someone
     -- with your family name, a real conversation, a big fuss), by first
-    -- name, never a word of a whisper (Stories/NarratorRoad.lua). A
+    -- name (Stories/NarratorRoad.lua; never a whisper). A
     -- privacy choice: a shared book names them
     { key = "bookStrangers",     default = true,       label = "Strangers in my books" },
-    -- 0.6.3: Ctrl+C first asks for a one-line instruction for the AI
-    { key = "quickNote",         default = false,      label = "Ask for an instruction on Ctrl+C" },
     -- 0.6.3: the 3D character on a story's cover (some clients draw no models)
     { key = "storyCover",        default = true,       label = "Story scenes" },
     -- 0.7.0: people not near you as a likeness (race and outfit) instead of a shadow
@@ -304,9 +208,6 @@ ns.SETTINGS = {
     { key = "bookPages",         default = "PARCHMENT", choices = { "PARCHMENT", "LIGHT" } },
     -- 0.6.7: the book opens, turns its pages and closes with short animations
     { key = "bookMotion",        default = true,       label = "Book animations" },
-    -- 0.8.1 part 4: how a turning page is drawn (BEND: bent live; FRAMES:
-    -- drawn pictures, also what a client that can't bend plays)
-    { key = "bookTurn",          default = "BEND",     choices = { "BEND", "FRAMES" } },
     -- 0.6.8: a dungeon story's own music plays softly while its book is open
     -- 0.8.0: off by default (players want different things)
     { key = "bookMusic",         default = false,      label = "Music in the book" },
@@ -342,6 +243,10 @@ ns.SETTINGS = {
     -- 1.1.0: how the wall is ordered, remembered. TOGETHER = who you last
     -- shared a book or an evening with (pinned people always first).
     { key = "companionSort",     default = "TOGETHER", choices = { "TOGETHER", "NEW", "SEEN", "BOOKS", "NAME", "CLASS" } },
+    -- 1.4 (Build 3): how Adventures shows the books, the walnut bookcase
+    -- or rows, remembered. No label: the foot rail's Shelf | List is its
+    -- one control. Nothing about anyone is recorded.
+    { key = "adventuresView",    default = "SHELF",    choices = { "SHELF", "LIST" } },
     -- 0.8.0, the room: its fire, candles, dust and weather move (also needs
     -- Animations on), and a darker room for tired eyes
     { key = "roomMotion",        default = true,       label = "Room motion and sounds" },
@@ -351,10 +256,8 @@ ns.SETTINGS = {
     -- (CLEAR is the old "off": data step 26). Players want different things.
     { key = "roomTime",          default = "AUTO",     choices = { "AUTO", "DAY", "DUSK", "NIGHT" } },
     { key = "roomWeather",       default = "AUTO",     choices = { "AUTO", "CLEAR", "RAIN", "FOG", "SNOW" } },
-    { key = "roomDim",           default = false,      label = "A dimmer room" },
     -- 1.1.1: the names by the room's things show on hover once each was
     -- used (UI_RoomHints); some players want them out all the time
-    { key = "roomLabels",        default = false,      label = "Always show room labels" },
     -- 0.8.4: when you have been away a while, the study opens by the fire
     -- (Features/Away). Off unless you turn it on: the first-run letter offers it.
     { key = "awayReading",       default = false,      label = "Read by the fire when you're away" },
@@ -366,14 +269,14 @@ ns.SETTINGS = {
     { key = "recallPace",        default = "SOMETIMES", choices = { "RARELY", "SOMETIMES", "OFTEN" } },
     { key = "recallFlight",      default = true,       label = "Also on flights" },
     { key = "recallReunion",     default = true,       label = "Also on reunions" },
-    -- 1.0 (the author 4 Dec; 1.1: experimental, off by default): your character in
-    -- the armchair is a first version and may look off for some races; off
-    -- leaves the chair empty (no figure, blanket, pillow or held book) and
-    -- the words still drift.
+    -- 1.0 (the author 4 Dec; 1.1: experimental, off by default): your character
+    -- by the fire (since 1.4.0 a fireside portrait in the live study, the
+    -- author 20 Dec) may look off for some races; off leaves the room without
+    -- a figure and the words still drift.
     -- (1.1.0, the author 10 Dec: only a Skyborne sits by default; for any
     -- other race the tick stays off until they choose it. `unset` is read
     -- while nothing is saved yet.)
-    { key = "readerShown",       default = false,      label = "Your character in the armchair (Experimental)",
+    { key = "readerShown",       default = false,      label = "Your character by the fire (Experimental)",
       unset = function()
           local race = UnitRace and select(3, UnitRace("player"))
           return race == 95 or race == 96
@@ -389,6 +292,16 @@ ns.SETTINGS = {
     -- The study's fire and rain sounds (0.8.3.1, the author): the speaker in the
     -- corner of reading by the fire turns them off and on
     { key = "roomSound",         default = true },
+    -- 1.4 (Solo Living Volumes): rows in Options > Recording, Notifications
+    -- and General. volumeStrangers is the one switch for other
+    -- players' names and public words in volumes; volumePvP for enemy
+    -- players in grudges.
+    { key = "soloVolumes",       default = true,       label = "Keep living volumes while solo" },
+    { key = "volumeNotes",       default = true,       label = "Tell me when a new volume opens" },
+    { key = "volumeFX",          default = true,       label = "Book animations, seals and sounds" },
+    { key = "openTo",            default = "STUDY",    choices = { "STUDY", "JOURNEY", "ADVENTURES" }, label = "The book button opens" },
+    { key = "volumeStrangers",   default = true,       label = "Name other players in volumes" },
+    { key = "volumePvP",         default = true,       label = "Keep grudges against enemy players" },
     -- The viewer tip (0.6.7: one line on the shelf), hidden once you close it
     { key = "exportTip",         default = true },
     -- Not a switch (0.6.3): StoryViewer.html's address, pasted once by you
@@ -444,6 +357,19 @@ function ns.Get(key)
     return v
 end
 
+-- 1.4 (the author 20 Dec): reading by the fire is put away for now, it
+-- does not look right yet. This is its one switch: while it is true the
+-- view never opens by itself, whatever awayReading says, and its Options
+-- section and its choice on the welcome card are hidden. The code, the
+-- saved choice and the test build's commands stay, for a later version.
+ns.AWAY_PAUSED = true
+
+-- Whether reading by the fire may open by itself (the switch above, then
+-- the player's own choice)
+function ns.AwayOn()
+    return not ns.AWAY_PAUSED and ns.Get("awayReading") == true
+end
+
 -- Listeners (0.6.1): data code says "something changed", the UI listens,
 -- so recorder code never calls the UI itself
 ns.listeners = {}
@@ -472,18 +398,14 @@ function ns.Toggle(key)
     return ns.Set(key, not ns.Get(key))
 end
 
--- The whole live RP Copy feature (Copy view, Ctrl+C, the chat it keeps)
-function ns.RpCopyOn()
-    return ns.Get("rpCopy") ~= false
-end
-
--- Chat types Retold captures (Options > Privacy and the first-run setup)
+-- Chat types Retold captures for its recordings and companions (Options >
+-- Privacy). 1.4: Copy for RP is gone, and with it the whisper, guild and
+-- world-channel switches: no whisper from a player is listened to at all (the game's own boss and monster whispers are still read for boss and quest text), and guild
+-- and world chat were only ever kept for the live copy. A saved switch of
+-- theirs stays in the file, unread.
 ns.CAPTURE_TYPES = {
     { key = "say",     label = "Say, yell and emotes" },
-    { key = "whisper", label = "Whispers" },
     { key = "group",   label = "Party and raid chat", tip = "Party, raid and instance chat." },
-    { key = "guild",   label = "Guild and officer chat" },
-    { key = "world",   label = "World channels", tip = "General, Trade, LFG and the other numbered channels." },
     { key = "npc",     label = "NPC dialogue" },
 }
 
@@ -503,33 +425,35 @@ ns.PRIVACY_TEXT = table.concat({
     PrivacyPara("Where it lives.", "Retold stores everything on your PC, in your WoW SavedVariables. It has no internet access and never sends your chat, recordings or notes anywhere, and a story only to the friend you share it with. " ..
         "Only your version number, a short note to your group when a run becomes a book, and stories you offer travel to other Retold players; Options > Privacy & About turns each off. " ..
         "No account, email or real-world personal data is collected."),
-    PrivacyPara("RP Copy", "(one switch) keeps recent chat in memory for the live copy."),
+    PrivacyPara("Whispers.", "Retold never reads whispers from players. No whisper from a player and no Battle.net whisper is heard, saved, written into a recording, a companion or a book, or counted. Lines the game itself whispers, from a boss or another game character in a fight, are read for the book like its other lines. The update to 1.4 took whisper lines out of your older recordings and companions; a book already written may still hold words a whisper led to."),
     PrivacyPara("Recording", "(only while a run is on) keeps a Full Log with in-character chat (never OOC), the moments you mark (the quill on screen, the Mark key or /retold mark, with any words you add; a mark takes a picture only if you tick Take a picture when I mark), the gear you wore, your party's race and sex (for their figures in the story scene) and, unless you turn Record party gear off, the gear they wore (Retold inspects each member once, out of combat, like the game's own Inspect). When a friend's find on the run is the last piece of their armor set by the gear already read that way, the book says so; nobody is inspected again for it, and when anything is unclear nothing is said. A find that someone else won after you chose Need on it is marked so."),
-    PrivacyPara("Marked moments.", "While a run records, Retold also marks some moments by itself, quietly: a boss down, a fall, a wipe, a level, an epic find, and a burst of laughter after something said in character. To find the laughter it reads the party, say and emote lines the run already keeps (never whispers or OOC). A mark keeps the lines said around it, the place and the time, on your PC only. Options > Recording > Auto-mark key moments turns it off."),
-    PrivacyPara("Strangers in your books.", "When someone outside your party mattered on the way (they share your family name, you whispered back and forth for a while, or they made a real fuss of you), the built-in book says so in one line, by their first name only. It counts only that whispers and emotes went each way, from the run's own log: what a whisper said is never read, told or quoted. A book you share carries that line. Options > Recording > Mention nearby players in books turns it off."),
+    PrivacyPara("Marked moments.", "While a run records, Retold also marks some moments by itself, quietly: a boss down, a fall, a wipe, a level, an epic find, and a burst of laughter after something said in character. To find the laughter it reads the party, say and emote lines the run already keeps (whispers from players are never read, OOC never goes in). A mark keeps the lines said around it, the place and the time, on your PC only. Options > Recording > Auto-mark key moments turns it off."),
+    PrivacyPara("Strangers in your books.", "When someone outside your party mattered on the way (they share your family name, they greeted you back and forth, or they made a real fuss of you), the built-in book says so in one line, by their first name only. It counts only emotes that went each way, from the run's own log; whispers from players are never part of it. A book you share carries that line. Options > Recording > Mention nearby players in books turns it off."),
     PrivacyPara("The way you went.", "Unless you turn Record the way off, a recording also keeps the way you went (your place on the game's map every few seconds outside dungeons, kept as roads, the stops where you stayed and flights; inside a dungeon only the floor you are on and each boss fight), where your party members were outdoors (when the game shows them on your map) and, once a minute and at each boss fight, a rough picture of the party (each person's health and mana in a few steps, never numbers), for the run's map. None of it is sent anywhere."),
     PrivacyPara("Who finished a foe:", "when a boss or a named foe falls in a recording, Retold notes who finished it: your own last blow from the game's \"You have slain\" line, else the friends in your party who had it targeted as it fell, told as shared. It reads only your party's targets, on your PC, and counts nothing. It is part of the fights in the Full Log (Options > Recording > Full Log keeps: Fights and kills)."),
     PrivacyPara("How a hard fight began:", "when someone falls in a fight, its line also notes who the foes went for first (a party member, or a pet with its owner) and whether more foes joined after it began. It reads only your party's fight, on your PC, and is told as what was seen, never as whose fault it was. It is part of the same fights (Fights and kills)."),
+    PrivacyPara("A friend's help between fights:", "inside a dungeon or a raid, while a run records, a long blessing a party member laid on you out of combat (once per person and blessing a run) and food or drink handed over in a finished trade with a party member, either way: who, to whom, the blessing or the item and how many. It reads only the game's aura and trade events on your PC, never chat. A memory comes from it only where the help answered someone asking for it, came after a near fall, or came from a companion you pinned or gave a title. It is part of the fights in the Full Log (Fights and kills)."),
     PrivacyPara("Professions", "(open-world recordings; Options > Recording > Professions): one line per sitting at a profession, saying how long you fished, gathered or crafted, where, what you made or gathered and how far your skill rose."),
     PrivacyPara("The combat log", "is never read: WoW: Forever blocks addons from it."),
-    PrivacyPara("Raids (Alpha):", "a raid night records by itself at the door of any place the game calls a raid (Options > Recording > Record raids: Never turns it off). It keeps the people close to you by name (companions, friends, people from earlier runs, your own party, whoever whispered to you, saved you or raised you), at most six to eight, and why. To know a friend it looks the name up in your friends list, on your PC; nothing is sent. The rest of the raid is only counted: never named, never remembered, never read for gear; a fall or a find of theirs is not written, and its chat is never kept, apart from up to five lines of a raid warning or the raid leader, kept with no name. A run you start by hand inside a raid follows the same rules, also with Raids set to Never. It keeps each lord's name, tries, wipes, length and when it was fought, the list of the raid's lords as the game's own journal gives it, and the way up to the door. It also keeps, between sessions, what the game called each raid and its lords (ids and names only), so a later night knows them. For your own armor sets it reads which of your finds and of the pieces you wear the game counts as one set, and the set's own item tooltip for how many pieces it takes; when you put on a piece away from a raid that brings a set to a new step, that is kept for your next raid night (your bags and bank are not searched and nobody is inspected). When the night ends, a short list of the game's ids for the place, its lords and your sets is left in the error report file (Options > Keep error reports), with no player and no chat in it. No book note is ever sent from a raid. Everything stays on your PC."),
+    PrivacyPara("Raids (Alpha):", "a raid night records by itself at the door of any place the game calls a raid (Options > Recording > Record raids: Never turns it off). It keeps the people close to you by name (companions, friends, people from earlier runs, your own party, whoever saved you or raised you), at most six to eight, and why. To know a friend it looks the name up in your friends list, on your PC; nothing is sent. The rest of the raid is only counted: never named, never remembered, never read for gear; a fall or a find of theirs is not written, and its chat is never kept, apart from up to five lines of a raid warning or the raid leader, kept with no name. A run you start by hand inside a raid follows the same rules, also with Raids set to Never. It keeps each lord's name, tries, wipes, length and when it was fought, the list of the raid's lords as the game's own journal gives it, and the way up to the door. It also keeps, between sessions, what the game called each raid and its lords (ids and names only), so a later night knows them. For your own armor sets it reads which of your finds and of the pieces you wear the game counts as one set, and the set's own item tooltip for how many pieces it takes; when you put on a piece away from a raid that brings a set to a new step, that is kept for your next raid night (your bags and bank are not searched and nobody is inspected). When the night ends, a short list of the game's ids for the place, its lords and your sets is left in the error report file (Options > Keep error reports), with no player and no chat in it. No book note is ever sent from a raid. Everything stays on your PC."),
     PrivacyPara("Questions:", "dungeons are recorded and ended by themselves unless you choose Never (Options > Recording); nothing asks whether to stop or to make a book. Only a run with something in it becomes a book by itself; the rest wait in your Journal. Retold never starts a recording because of chat."),
     PrivacyPara("People you meet:", "Retold remembers the people you really met (a group or dungeon together, a real conversation, a big trade or gift, a duel) for 30 days, or for good once you add them as a companion: their name, class, race, level and guild, when and where, which of your characters, and how often. Only the counts, never a word of chat and never what was traded. Options > Companions & People turns each kind off and has Forget. A companion you add also keeps their race and sex, for their portrait."),
-    PrivacyPara("Letters from your travels:", "from the same counts and from your own books and recorded runs, Retold notices the people you were close to (a whole dungeon together, time together on two different evenings, or two books together) and leaves their names as letters on your Companions book, with the places, days, bosses and items you shared and a line they said in your party that your Full Log or book already kept. Whom you passed over with Not this one or Never suggest again (when, and how many evenings you had shared then), and when you read the letters, are kept so they are not suggested again too soon, or ever. A letter may name another of your own characters who keeps that person as a companion, read from your own saved file only. When a time together makes no book, or you rest at a campfire with someone (in your party close by, or trading a few lines of say or emotes), a short note of it is kept instead: their name, the place and day, and what kind of time it was, never a word said. Forget takes these away too. Nothing is asked of them or sent. Options > Companions & People > Leave letters on the Companions book turns the letters off."),
-    PrivacyPara("Your road:", "each time one of your characters grows a level, Retold keeps a short note of it, also while nothing records: the level, when and where, who was in your group, what it came right after, and how you looked. For the companions you added, it keeps the level the game shows for them in your group, your friends list or your guild list (only the level and the day when you were apart). For your own armor sets (read from what you wear and your own finds) it keeps since when a piece was missing, how many times you went back to the places its pieces came from, those places, and when the set was made whole, for one line in that run's book and a keepsake on the study's mantel. Options > Recording > Record level-ups along the road turns it off."),
+    PrivacyPara("Letters from your travels:", "from the same counts and from your own books and recorded runs, Retold notices the people you were close to (a whole dungeon together, time together on two different evenings, or two books together) and leaves their names as letters on your study's desk (New Faces, in Companions), with the places, days, bosses and items you shared and a line they said in your party that your Full Log or book already kept. Whom you passed over with Not this one or Never suggest again (when, and how many evenings you had shared then), and when you read the letters, are kept so they are not suggested again too soon, or ever. A letter may name another of your own characters who keeps that person as a companion, read from your own saved file only. When a time together makes no book, or you rest at a campfire with someone (in your party close by, or trading a few lines of say or emotes), a short note of it is kept instead: their name, the place and day, and what kind of time it was, never a word said. Forget takes these away too. Nothing is asked of them or sent. A letter can also come from moments on your solo road (someone you grouped with, really talked with, or who fought at your side; someone who only waved or passed by stays in Everyone Met), only while Name other players in volumes is on. Options > Companions & People > Leave letters on the Companions book turns the letters off."),
+    PrivacyPara("Your road:", "each time one of your characters grows a level, Retold keeps a short note of it, also while nothing records: the level, when and where, who was in your group, what it came right after, and how you looked. For the companions you added, it keeps the level the game shows for them in your group, your friends list or your guild list (only the level and the day when you were apart). For your own armor sets (read from what you wear and your own finds) it keeps since when a piece was missing, how many times you went back to the places its pieces came from, those places, and when the set was made whole, for one line in that run's book. Options > Recording > Record level-ups along the road turns it off."),
+    PrivacyPara("While you play alone:", "When you play alone, each character keeps a living volume, one book per zone, and at level 60 one per month. It keeps your own falls, kills and levels, the quests you finish by their title, long-worn gear you eventually retire, the marks you leave, and the grudges you pick up. It also keeps other players who crossed your road: their full name and class, and the lines they said in /say, /yell or /emote, or in a short party near you. Emotes aimed at you (a bow or a wave to you) and emotes made near a big moment by players nearby are kept with that moment, under the same switch; an emote of yours counts only once that player answers, and what players near you emote in passing is held only in memory for under a minute. Retold never reads whispers from players. All of it stays on your PC. Nothing is sent unless you share a book: a shared solo book names nobody but you, and keeps what others said at home, unless you tick the box that names everyone for that one send. Each part has its switch in Options > Recording > While you play alone: the volumes themselves, naming other players, and grudges against enemy players. Forget this person takes one person out of every volume, and Options > Companions & People > Forget everyone I haven't added takes everyone who is not a companion."),
     PrivacyPara("Time in a party:", "when you travel in a party outside a dungeon, Retold keeps the last minutes of group chat, and who joined, in memory only. After a minute and a half together it starts recording the outing by itself, without asking. When the party parts, an outing with real talk or deeds becomes a book (the note has Forget); a quiet one stays in your Journal under Not bound with no book; one under five minutes is deleted. While a friend in your party is away from you, it notes only where they went, a level or a fall, as the game shows it for your own group. A dungeon recorded right after begins with those minutes. Options > Recording > Record party outings turns it off; then nothing is kept."),
-    PrivacyPara("My character:", "the journal entries you write on the My character page (Companions) are kept on your PC, one journal per character. The newest of them (about 600 letters) go into your copies and Full Logs, and the entries you write during a run or the day after close that run's book as its last chapter (a book you share carries it too); each copy tab's My character switch and Options > Recording > Who people are, as played leave them out."),
+    PrivacyPara("My character:", "the journal entries you wrote in earlier versions (on the My character page of Companions, which is retired) are kept on your PC, one journal per character. The newest of them (about 600 letters) go into your Full Logs, and the entries written during a run or the day after close that run's book as its last chapter (a book you share carries it too); Options > Recording > Who people are, as played leaves them out."),
     PrivacyPara("RP profiles:", "if you use Total RP 3 or MyRolePlay, Retold reads the roleplay profiles that addon already received (a title, what they are doing now and the start of their description) and your own. It never asks anyone for a profile, never sends anything and never changes that addon's data. It keeps a short copy (and your own Total RP 3 notes on them) for your companions and the people you met, and a recording keeps one short line per party member. Options > Privacy & About > Read RP profiles turns it off and deletes the copies."),
-    PrivacyPara("Other addons' people:", "if you use Social Diary, Total RP 3 or Road to Sixty, Retold reads, on your PC, what that addon already saved: the people in your Social Diary: those you wrote in yourself (their tags, standing note and the dungeons you shared) and, unless you choose People I inked in, those you were often with (for them it counts the times you grouped, traded, whispered each other and shared a dungeon; it never reads what was said), the people you gave a Total RP 3 relation or note (from a Total RP 3 profile it also reads the personality sliders, the nickname, the motto and the at-first-glance titles to suggest up to two personality words for a companion; you can change or clear them), and the group runs Road to Sixty kept (where, when, how long and who was in the party). It never changes that addon's data, never loads it and never reads its strangers, sightings or chat. People wait on the Companions book's Ready to Pull list until you Add or Hide them; whom you hide or remove is remembered so they are not offered again (Options > Companions & People clears it). For your companions it fills only details you left empty and links their profile, and Road to Sixty's runs count as times together (no book or letter is made from them). Add people I marked by themselves is off unless you tick it, and even then only people you wrote in yourself or gave a Total RP 3 Friend, Love or Family relation come by themselves; people met often always wait for your click. A book you share never carries imported notes. Options > Companions & People turns each addon off. Nothing is sent."),
+    PrivacyPara("Other addons' people:", "if you use Social Diary, Total RP 3 or Road to Sixty, Retold reads, on your PC, what that addon already saved: the people in your Social Diary: those you wrote in yourself (their tags, standing note and the dungeons you shared) and, unless you choose People I inked in, those you were often with (for them it counts the times you grouped, traded and shared a dungeon, and the times that addon counted you whispering each other, as it saved them; it never reads what was said), the people you gave a Total RP 3 relation or note (from a Total RP 3 profile it also reads the personality sliders, the nickname, the motto and the at-first-glance titles to suggest up to two personality words for a companion; you can change or clear them), and the group runs Road to Sixty kept (where, when, how long and who was in the party). It never changes that addon's data, never loads it and never reads its strangers, sightings or chat. People wait on the Companions book's Ready to Pull list until you Add or Hide them; whom you hide or remove is remembered so they are not offered again (Options > Companions & People clears it). For your companions it fills only details you left empty and links their profile, and Road to Sixty's runs count as times together (no book or letter is made from them). Add people I marked by themselves is off unless you tick it, and even then only people you wrote in yourself or gave a Total RP 3 Friend, Love or Family relation come by themselves; people met often always wait for your click. A book you share never carries imported notes. Options > Companions & People turns each addon off. Nothing is sent."),
     PrivacyPara("Your characters:", "each of your characters keeps its own books and companions, by its name and realm. To know a character again after a new name, Retold keeps of your own characters only: the game's id for the character, its class, its level and the last day you played it, on your PC. It asks once, only for a new character that could be an older one renamed, and moves nothing unless you say yes; Options > General > I renamed this character does it by hand. Nothing is sent."),
     PrivacyPara("Screenshots", "go to your normal WoW Screenshots folder. Error reports (Retold's own errors and a check of its own windows and animations, never chat) are kept in the saved file for bug reports. Each of these can be turned off in Options."),
     PrivacyPara("Memories:", "now and then, in a quiet moment (by a campfire, on a flight, when an old companion joins you again), Retold shows one short true memory from your own old books: a line a friend said, a find, a fight. It reads your saved books and their recordings, and keeps in your saved file only which memories were shown and what you did with them (never their words), so none comes back too soon. To word a find it looks at what you wear and carry at that moment and saves none of it. Nothing is sent. Options > Chronicles & Recalls > Memories from old books turns it off."),
     PrivacyPara("Update notices:", "Retold sends only its version number to your group and guild (and to a player you share a book with who does not answer, so an older copy asks them to update), through the game, so you hear when a newer one exists. No network, no recorded data. Turn it off in Options > Privacy & About."),
     PrivacyPara("Party book notes:", "when you start recording a book while in a group, Retold tells the other Retold copies in your group (party or dungeon group) that a tale becomes a book and of what kind (a dungeon or an adventure; never from a raid), through the game's addon messages, so theirs can say \"The tale of this dungeon becomes a book for Pell\" (a book made by itself from time in a party is told only once it is kept, never while it may still be dropped; several friends starting at once make one note). Nothing else is sent, never chat, and players without Retold see nothing. Options > Privacy & About > Party book notes turns it off; then nothing is sent or read."),
     PrivacyPara("Story sharing:", "when you share a story, Retold sends that one book as you see it (its text with your journal's closing chapter if it has one, title, dates, party names, classes, races, gear and looks, boss names, your signature (written or drawn), whether it was recorded and edited, and its map: the way you walked and the moments it marks, such as places, bosses, deaths and quests; for a raid night also its size, the count of the company, the raid's lords and how each fight went, the rests, the lockout, and the finds and falls of the friends the book names, never anyone else's name; never screenshots, chat or notes) to the one friend you name, as addon whispers through the game. A book offered to you (from any player by default, or only from friends, guild and group if you choose) arrives only if you press Accept. Options > Privacy & About > Who may offer you a story turns it off."),
-    PrivacyPara("Share books for research:", "from the Feedback link window you can tick adventures and copy them as plain text (the recording, its book and an AI telling when you have one, with other players' names swapped for stand-ins unless you choose to keep them; never whispers, out-of-character chat, your journal, signatures, screenshots or other players' RP profile text); one more tick adds the log of memories shown (kinds, times and what you did with them, as numbers: no book, no name, no words). Retold only shows the text on your screen: you paste it yourself, and nothing is sent or saved."),
+    PrivacyPara("Share books for research:", "from the Feedback link window you can tick adventures and copy them as plain text (the recording, its book and a richer telling when you have one, with other players' names swapped for stand-ins unless you choose to keep them; never whispers from players, out-of-character chat, your journal, signatures, screenshots or other players' RP profile text); one more tick adds the log of memories shown (kinds, times and what you did with them, as numbers: no book, no name, no words). Retold only shows the text on your screen: you paste it yourself, and nothing is sent or saved."),
     PrivacyPara("StoryViewer.html", "(in the addon folder, and the same page online) runs only in your browser and reads only the files you choose. It uploads nothing."),
-    PrivacyPara("Your AI.", "Chat and log text only leave your PC if YOU paste them into your own AI tool, and that tool's own privacy terms apply then."),
+    PrivacyPara("Tell it richer.", "Chat and log text only leave your PC if you copy them yourself and paste them into a writing tool of your own, and that tool's own privacy terms apply then."),
     PrivacyPara("Delete it all.", "You can delete everything at any time with |cff69ccf0/retold wipe|cffd8dee9 (or by deleting Retold.lua in your SavedVariables folder)."),
 }, "\n\n")
 
@@ -569,28 +493,17 @@ end
 -- in every default from ns.SETTINGS
 RetoldDB = RetoldDB or {}
 
+-- 1.4: the only chat kept in memory is the last few scene lines of each
+-- person (Features/People/Companions.lua), so a companion you add keeps
+-- what they just said. Copy for RP and its chat buffers are gone.
 ns.logs = {
-    social = {},
-    ooc = {},
-    party = {},
-    loot = {},
-    combat = {},
-    npc = {},
-    world = {},
-    guild = {},
     playerRecentChat = {},
 }
 
 ns.state = {
-    lastDirectMsg = nil,
     lastDirectAuthor = nil,
-    lastQuestInfo = nil,
-    activeFilter = "CHAT",
-    activeNote = "",
-    isExpanded = false,
     selectedPlayerKey = nil,
     selectedAdventureId = nil,
-    selectedOptionTabId = "CHAT",
 }
 
 ns.resumedAt = nil
@@ -703,6 +616,49 @@ end
 function ns.SafeBool(val)
     if val == nil or ns.IsSecret(val) then return nil end
     return val and true or false
+end
+
+-- 1.4: a table the game hands an event can be hidden in a fight (UNIT_AURA's
+-- addedAuras, an aura's data): type() still says "table", but indexing or
+-- walking it throws. ns.SafeField reads one field, nil when the table or the
+-- read is hidden. ns.SafeRows copies a list into plain rows holding only the
+-- named fields (values as given: read them with SafeStr / SafeNum / SafeBool);
+-- a hidden list returns nil and is counted for the self-check ("hidden aura
+-- lists skipped"), a row that cannot be read is skipped.
+function ns.SafeField(t, key)
+    if type(t) ~= "table" or ns.IsSecret(t) then return nil end
+    local ok, v = pcall(function() return t[key] end)
+    if ok then return v end
+    return nil
+end
+
+do
+    local skipped, last = 0, setmetatable({}, { __mode = "v" })
+    function ns.HiddenListsSkipped() return skipped end
+    function ns.SafeRows(list, fields)
+        if type(list) ~= "table" then return nil end
+        local raw = {}
+        local ok = not ns.IsSecret(list) and pcall(function()
+            for _, row in ipairs(list) do raw[#raw + 1] = row end
+        end)
+        if not ok then
+            -- (two listeners read the same event's list: it counts once)
+            if rawequal(list, last[1]) then return nil end
+            last[1] = list
+            skipped = skipped + 1
+            if ns.SelfCheckNote then ns.SelfCheckNote("hidden aura lists skipped", skipped) end
+            return nil
+        end
+        local out = {}
+        for _, row in ipairs(raw) do
+            local copy = {}
+            local good = type(row) == "table" and not ns.IsSecret(row) and pcall(function()
+                for _, k in ipairs(fields or {}) do copy[k] = row[k] end
+            end)
+            if good then out[#out + 1] = copy end
+        end
+        return out
+    end
 end
 
 function ns.ColorText(text, hex)
@@ -840,54 +796,4 @@ function ns.PushBounded(tbl, item, maxLen)
     while #tbl > maxLen do
         table.remove(tbl, 1)
     end
-end
-
-local function IsOocLine(line)
-    local plain = ns.StripColors(line or "")
-    return plain:match("^%[%d*%.?%s*OOC") ~= nil
-end
-
--- Log entries are tables: { line = colored text, seq = global order,
--- author = short name or nil, chan = channel label or nil }. The sequence
--- number lets the snapshot merge several buffers into one timeline.
-ns.logSeq = 0
-function ns.PushLog(tbl, line, author, chan)
-    if not line or line == "" then return end
-    -- 0.6.1: these buffers only serve the live RP Copy; with it off,
-    -- no scene chat is kept at all
-    if not ns.RpCopyOn() then return end
-    -- A "secret" value in a line would make the whole snapshot secret
-    if ns.IsSecret(line) or ns.IsSecret(author) then return end
-    ns.logSeq = ns.logSeq + 1
-    local entry = { line = line, seq = ns.logSeq, author = author, chan = chan }
-    if (tbl == ns.logs.social or tbl == ns.logs.world) and IsOocLine(line) then
-        ns.logs.ooc = ns.logs.ooc or {}
-        ns.PushBounded(ns.logs.ooc, entry, ns.MAX_LINES)
-        return entry
-    end
-    ns.PushBounded(tbl, entry, ns.MAX_LINES)
-    return entry
-end
-
--- Text of a log entry (entries pushed before 0.3.1 were plain strings)
-function ns.LogLine(entry)
-    if type(entry) == "table" then return entry.line end
-    return entry
-end
-
-function ns.ClearSessionLogs()
-    ns.logs.social = {}
-    ns.logs.ooc = {}
-    ns.logs.party = {}
-    ns.logs.loot = {}
-    ns.logs.combat = {}
-    ns.logs.npc = {}
-    ns.logs.world = {}
-    ns.logs.guild = {}
-    ns.state.lastDirectMsg = nil
-    ns.state.lastDirectEntry = nil
-    ns.state.lastLife = nil
-    ns.state.lastDirectAuthor = nil
-    ns.state.lastQuestInfo = nil
-    ns.state.activeNote = ""
 end

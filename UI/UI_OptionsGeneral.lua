@@ -15,12 +15,17 @@ local K = O.kit
 do
     local sec = O.Section("GENERAL", 10, "GENERAL", "The book button and the window")
     sec:Rows({
+        { key = "openTo", label = "The book button opens",
+          names = { STUDY = "The Study", JOURNEY = "My Journey", ADVENTURES = "Library" },
+          tip = "What the book button, the minimap button and the open key show first: the Study (default), My Journey at the zone you stand in, or your Library." },
         { key = "iconMode", label = "Book button", names = { MINIMAP = "On the minimap", FLOAT = "Floating" },
           tip = "On the minimap: the book button sits on the minimap's edge; drag it around. Floating: a book button you can drag anywhere on the screen. Both open the window on left-click and the recording menu on right-click." },
     })
     sec:Buttons({
         K.Button(sec.frame, "Reset window", "Puts the window back to its default size in the middle of the screen.",
             function() UI.ResetWindow() end, "tool"),
+        K.Button(sec.frame, "Reset button position", "Puts the floating book button back in its first place, above the action bars.",
+            function() if UI.launcher then UI.launcher.ResetPosition() end end, "tool"),
         K.Button(sec.frame, "Feedback", "An idea or a bug? Shows where to send it, with a bug report (version and Retold's own saved errors, never chat) to paste in.",
             function() UI.OpenFeedback() end),
     })
@@ -90,12 +95,11 @@ do
     local sec = O.Section("GENERAL", 30, "EFFECTS", "Animations and sound")
     sec:Rows({
         { key = "bookMotion", label = "Animations",
-          tip = "The book opens from its front cover, its pages bend over the spine as they turn (or as you pull one over by its edge) and it closes to its cover, things you have not used yet catch the light now and then, leaves slide up from the desk, menus drop open, lists and notes fill in line by line, and a new story's spine shimmers. Off: everything happens at once and stands still, the room too." },
-        { key = "bookTurn", label = "Page turn style", names = { BEND = "Bent live", FRAMES = "Drawn frames" },
-          active = function() return ns.Get("bookMotion") end,
-          tip = "How a turning page is drawn. Bent live: the page bends as it goes over and follows your hand smoothly. Drawn frames: the same turn from drawn pictures; choose it if the turning page looks wrong on your game client. Needs Animations." },
+          tip = "The book opens from its front cover and closes to its cover, things you have not used yet catch the light now and then, leaves slide up from the desk, menus drop open, lists and notes fill in line by line, and a new story's spine shimmers. Off: everything happens at once and stands still, the room too." },
         { key = "roomMotion", label = "Animate the study (fire, light, sounds)",
           tip = "The fire burns and the candles flicker, sunlight, sunset or moonlight falls in from the window, sparks rise and dust drifts in the light. The fire crackles softly and the rain patters outside (the game's own sounds, at your ambience volume). It all rests while a book or a leaf covers the room and in combat. Off: the room is a still, silent painting (the book still moves while Animations is on)." },
+        { key = "volumeFX", label = "Book animations, seals and sounds",
+          tip = "On (default): the pages of a living volume turn with their little effects: a new line written in, the wax seal and ink stamp pressed, soft page sounds. Off: everything stands finished at once and silent." },
         { key = "bookMusic", label = "Play the place's music while reading",
           tip = "Off (default): the book is silent and the game's music goes on as usual. On: while a story's book is open, the game's own music for its place plays: the dungeon's music, or the music of the land it happened in (at your music volume; not when Story scenes is off)." },
     })
@@ -110,10 +114,6 @@ do
         { key = "roomWeather", label = "Weather at the window",
           names = { AUTO = "Automatic", CLEAR = "Clear", RAIN = "Rain", FOG = "Fog", SNOW = "Snow" },
           tip = "Automatic (default): a clear sky, a light rain, the wet town after it, fog or snow outside the study's window, each in its turn: the sky changes once an hour (it needs the study's animation). Clear, Rain, Fog or Snow: always that weather. The game does not tell addons the real weather where you stand, so it is the study's own." },
-        { key = "roomDim", label = "Darker study background",
-          tip = "Darkens the painting behind your books and tools, for late hours and tired eyes." },
-        { key = "roomLabels", label = "Always show room labels",
-          tip = "Off (default): the little parchment names by the Journal, the quill, the Companions book and the import scroll show when you point at them, and until you have used each one once. The Options key keeps its name always. On: every name always shows." },
     })
 end
 

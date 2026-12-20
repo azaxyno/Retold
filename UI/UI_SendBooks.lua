@@ -53,7 +53,7 @@ local function Pane()
     return p
 end
 local function Text(parent, font)
-    local t = UI.Label(parent, "", font or "GameFontHighlightSmall")
+    local t = UI.Label(parent, "", font)
     t:SetJustifyH("LEFT")
     return t
 end
@@ -68,7 +68,7 @@ intro:SetPoint("TOPLEFT", 12, -8)
 intro:SetPoint("RIGHT", -36, 0)
 intro:SetText("|cffb0bac5Why: the built-in writer learns only from real adventures. Seeing what happened in yours beside the book it became " ..
     "(and an AI telling, if you made one) shows what it misses, so your next books read better. Retold only copies text and sends nothing; " ..
-    "you paste it on the public feedback page. Whispers, out-of-character chat and your journal are never in it.|r")
+    "you paste it on the public feedback page. Whispers from players, out-of-character chat and your journal are never in it.|r")
 
 local listBg = CreateFrame("Frame", nil, pick, UI.BACKDROP)
 listBg:SetPoint("TOPLEFT", 10, -66)
@@ -77,10 +77,11 @@ UI.ApplyPanelLook(listBg)
 local scroll = CreateFrame("ScrollFrame", "RetoldSendBooksScroll", listBg, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", 6, -6)
 scroll:SetPoint("BOTTOMRIGHT", -28, 6)
+UI.WarmScrollLater(scroll, { gap = 4, step = 40, name = "send books" })
 local content = CreateFrame("Frame", nil, scroll)
 content:SetSize(500, 10)
 scroll:SetScrollChild(content)
-local empty = UI.Label(listBg, "|cff9aa5b4Nothing to hand over yet. Finished adventures and books show up here.|r", "GameFontHighlightSmall")
+local empty = UI.Label(listBg, "|cff9aa5b4Nothing to hand over yet. Finished adventures and books show up here.|r")
 empty:SetPoint("CENTER")
 
 local sizeLine = Text(pick)
@@ -96,7 +97,7 @@ local function MakeTick(text, y)
     local cb = CreateFrame("CheckButton", nil, more, "UICheckButtonTemplate")
     cb:SetSize(22, 22)
     cb:SetPoint("TOPLEFT", 0, y)
-    local lbl = UI.Label(more, text, "GameFontHighlightSmall")
+    local lbl = UI.Label(more, text)
     lbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     return cb
 end
@@ -139,7 +140,7 @@ local function Row(i)
     r.cb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
     r.cb:SetSize(22, 22)
     r.cb:SetPoint("LEFT", 2, 0)
-    r.text = UI.Label(r, "", "GameFontHighlightSmall")
+    r.text = UI.Label(r, "")
     r.text:SetPoint("LEFT", r.cb, "RIGHT", 4, 0)
     r.text:SetPoint("RIGHT", -4, 0)
     r.text:SetJustifyH("LEFT")

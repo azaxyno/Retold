@@ -10,6 +10,8 @@ local TL = UI.tale
 -- were only counted. Nothing is saved here.
 -- In character: the clerk names those who stood beside you and only counts
 -- the banners of the host.
+-- (1.4, package 2C) The line lies on the book's right column (TL.right,
+-- inside TL.pageR) and takes its width; a click still opens the slip.
 -- =========================================================
 local N, Text = TL.N, TL.Text
 local right = TL.right
@@ -17,19 +19,20 @@ local W = TL.RIGHT.w
 
 local WHY = { you = "You.", companion = "A companion of yours.", friend = "On your friends list.",
     party = "Of your own party before the raid.", met = "Someone you had met.",
-    whisper = "Spoke with you in the night.", save = "Stood by you in a hard moment.", rez = "Raised you from the dust." }
+    save = "Stood by you in a hard moment.", rez = "Raised you from the dust." }
 TL.RAID_WHY = WHY
 
 local foot = CreateFrame("Frame", nil, right)
 foot:SetSize(W, 18)
 foot:EnableMouse(true)
-foot.text = Text(foot, "italic", 13)
+foot.text = Text(foot, "italic", 14)
 foot.text:SetPoint("TOPLEFT", 0, 0)
 foot.text:SetWidth(W)
 foot:Hide()
 foot:SetScript("OnEnter", function() if TL.ShowRaidCompany then TL.ShowRaidCompany() end end)
 foot:SetScript("OnMouseUp", function() if TL.ShowRaidCompany then TL.ShowRaidCompany() end end)
 ns.WatchFrame(foot, "raid company foot")
+TL.companyFoot = foot
 
 function TL.CompanyFoot(tale, y)
     local n = N(tale and tale.hostOthers, 0)

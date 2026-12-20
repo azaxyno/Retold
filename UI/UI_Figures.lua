@@ -91,9 +91,26 @@ end
 -- 0.8.1 part 6: the race figures are ink drawings in their own colours,
 -- so they are drawn untinted. The raceless figure of an older run stays a
 -- blurred shape, washed in ink.
-local function InkFigure(t, unknown)
+-- (Round B2) `soft`: on the Companions book's parchment the raceless figure
+-- is a light sepia wash instead (only the Companions callers ask for it;
+-- every dark background keeps the strong shape)
+local INK_UNKNOWN, INK_SOFT = { 0.20, 0.12, 0.08, 0.80 }, { 0.45, 0.34, 0.24, 0.45 }
+local softSeen = {}
+local function InkFigure(t, unknown, soft)
     if not t then return end
-    if unknown then t:SetVertexColor(0.20, 0.12, 0.08, 0.80) else t:SetVertexColor(1, 1, 1, 1) end
+    if unknown then
+        local c = soft and INK_SOFT or INK_UNKNOWN
+        t:SetVertexColor(c[1], c[2], c[3], c[4])
+        -- (1.4 polish) unknown.png is cream ink since the polish pass
+        -- (Dev/art/make_unknown_figure.py), so the tint is the colour drawn
+        local look = (soft and "soft sepia wash" or "strong shape") .. ", cream file tinted"
+        if not softSeen[look] then
+            softSeen[look] = true
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("unknown figure", look) end
+        end
+    else
+        t:SetVertexColor(1, 1, 1, 1)
+    end
 end
 
 -- The unit for a member who is near you right now (visible), or nil
@@ -177,7 +194,7 @@ local function NewSlot(parent, scene)
     s.shadow = s:CreateTexture(nil, "ARTWORK")
     s.shadow:SetTexCoord(TEX_L, TEX_R, 0, 1)
     s.icon = s:CreateTexture(nil, "ARTWORK", nil, 1)
-    s.name = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s.name = UI.BookText(s, "OVERLAY", "body", 12)
     s.name:SetWordWrap(false)
     s.name:SetShadowOffset(1, -1)
     s.name:SetShadowColor(0, 0, 0, 1)
@@ -864,7 +881,7 @@ end
 UI.figures = {
     ModelState = ModelState,
     ApplyCam = ApplyCam, BOSS_UNKNOWN = BOSS_UNKNOWN, ClassRGB = ClassRGB, ClearSlotModel = ClearSlotModel,
-    FIG_ASPECT = FIG_ASPECT, FitModel = FitModel, HasKept = HasKept, Hex = Hex, InkFigure = InkFigure, MEDIA = MEDIA, NearUnit = NearUnit,
+    FIG_ASPECT = FIG_ASPECT, FitModel = FitModel, HasKept = HasKept, Hex = Hex, InkFigure = InkFigure, INK_SOFT = INK_SOFT, INK_UNKNOWN = INK_UNKNOWN, MEDIA = MEDIA, NearUnit = NearUnit,
     NewSlot = NewSlot, Pose = Pose, SHADOW_TOP = SHADOW_TOP, SHADOW_FEET = SHADOW_FEET, SHADOW_FILE = SHADOW_FILE, STAND_TIP = STAND_TIP, SceneMembers = SceneMembers,
     SetBossModel = SetBossModel, ShowBoss = ShowBoss, ShowKept = ShowKept, ShowReal = ShowReal, ShowStandIn = ShowStandIn, CanStandIn = CanStandIn,
     TEX_L = TEX_L, TEX_R = TEX_R,

@@ -104,7 +104,7 @@ local MUTED, GOLD, INK = "a08c6c", "ffd100", "d7c4a3"
 local function NewTab(def)
     local b = CreateFrame("Button", nil, bar)
     b.def = def
-    b.fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.fs = UI.BookText(b, "OVERLAY", "body", 12)
     b.fs:SetPoint("CENTER", 0, 1)
     b.line = b:CreateTexture(nil, "ARTWORK")
     b.line:SetTexture(UI.SOLID_TEX)
@@ -231,10 +231,10 @@ end
 -- ---------------------------------------------------------
 local R = { rows = {} }
 P.road = R
-R.head = wall:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+R.head = UI.BookText(wall, "OVERLAY", "label", 12)
 R.head:SetJustifyH("LEFT")
 R.head:Hide()
-R.note = wall:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+R.note = UI.BookText(wall, "OVERLAY", "body", 12)
 R.note:SetJustifyH("LEFT")
 R.note:SetJustifyV("TOP")
 R.note:Hide()
@@ -268,7 +268,7 @@ local function Row(i)
     r = P.list.NewRow()
     r.entry = nil
     r.pin:Hide()
-    r.wait = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.wait = UI.BookText(r, "OVERLAY", "body", 12)
     r.wait:SetPoint("RIGHT", -6, 0)
     r.fact:Hide()
     r:SetScript("OnClick", function(self) RowClick(self) end)

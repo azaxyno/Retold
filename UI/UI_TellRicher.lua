@@ -16,7 +16,8 @@ local UI = ns.UI
 --      built-in telling", Escape and closing change nothing.
 -- Opens from the book menu, the Journal's run page and the "is a book
 -- now" note (signal tellRicher, from Stories/BookOffer.lua).
--- UI.OpenTellRicher(adv), UI.tellRicher (the window, for the tests).
+-- UI.OpenTellRicher(adv), UI.OpenTellRicherSeason(st), UI.OpenTellRicherVolume(st),
+-- UI.tellRicher (the window, for the tests).
 -- =========================================================
 local BIND = UI.BIND_LOOK
 local WIDTH, HEIGHT = 640, 560
@@ -41,7 +42,7 @@ local closeX = UI.CloseButton(f)
 closeX:SetPoint("TOPRIGHT", -(B + 6), -(B + 6))
 closeX:SetScript("OnClick", function() f:Hide() end)
 
-f.sub = UI.Label(f, "", "GameFontHighlightSmall")
+f.sub = UI.Label(f, "")
 f.sub:SetPoint("TOPLEFT", L, -TOP)
 f.sub:SetWidth(WIDTH - 2 * L)
 f.sub:SetJustifyH("CENTER")
@@ -68,12 +69,12 @@ local function Step(n, y, head, words)
     s.ring:SetTexture(RING)
     s.ring:SetAllPoints(s.mark)
     s.ring:SetVertexColor(RED[1], RED[2], RED[3], 1)
-    s.num = s.mark:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    s.num = UI.BookText(s.mark, "OVERLAY", "label", 12)
     s.num:SetPoint("CENTER", 0, 0)
     s.num:SetText(tostring(n))
-    s.head = UI.Label(f, UI.HeadText(head), "GameFontNormal")
+    s.head = UI.Label(f, UI.HeadText(head), "label")
     s.head:SetPoint("TOPLEFT", TX, y)
-    s.words = UI.Label(f, "|cff4b3424" .. words .. "|r", "GameFontHighlightSmall")
+    s.words = UI.Label(f, "|cff4b3424" .. words .. "|r")
     s.words:SetPoint("TOPLEFT", s.head, "BOTTOMLEFT", 0, -3)
     s.words:SetWidth(TW)
     s.words:SetWordWrap(true)
@@ -99,6 +100,7 @@ UI.Skin(copyBg, "box")
 local cscroll = CreateFrame("ScrollFrame", "RetoldTellRicherScroll", copyBg, "UIPanelScrollFrameTemplate")
 cscroll:SetPoint("TOPLEFT", 6, -5)
 cscroll:SetPoint("BOTTOMRIGHT", -26, 5)
+UI.WarmScrollLater(cscroll, { gap = 4, step = 40, name = "tell it richer" })
 local eb = CreateFrame("EditBox", "RetoldTellRicherBox", cscroll)
 eb.rpcInkText = true
 eb:SetMultiLine(true)
@@ -120,7 +122,7 @@ copyBg:EnableMouse(true)
 copyBg:SetScript("OnMouseDown", function() eb:SetFocus(); eb:HighlightText() end)
 
 -- the size line, and Copy a shorter log when it is too long
-f.size = UI.Label(f, "", "GameFontHighlightSmall")
+f.size = UI.Label(f, "")
 f.size:SetPoint("TOPLEFT", copyBg, "BOTTOMLEFT", 2, -5)
 f.shorter = UI.adventures.Link(f, "Copy a shorter log", function()
     f.short = true
@@ -136,7 +138,7 @@ f.shorter.tipText = "The same adventure with fewer of its smaller moments, so it
 local skill = CreateFrame("CheckButton", "RetoldTellRicherSkill", f, "UICheckButtonTemplate")
 skill:SetSize(20, 20)
 f.skill = skill
-local skillLbl = UI.Label(f, "|cff7a624aMy AI already has the Retold skill (shorter copy)|r", "GameFontHighlightSmall")
+local skillLbl = UI.Label(f, "|cff7a624aMy AI already has the Retold skill (shorter copy)|r")
 skill:SetPoint("TOPLEFT", f.size, "BOTTOMLEFT", -4, -2)
 skillLbl:SetPoint("LEFT", skill, "RIGHT", 1, 0)
 skill:SetScript("OnEnter", function(self)
@@ -156,7 +158,7 @@ eb:SetScript("OnKeyDown", function(self, key)
         f.copied = true
         s1.Done(true)
         f.ShowSize()
-        UI.SetStatus("Copied. Paste it into your AI, then paste its story in step 3.", "good")
+        UI.SetStatus("Copied. Paste it into your own storyteller, then paste its story in step 3.", "good")
     end
 end)
 
@@ -164,7 +166,7 @@ end)
 -- 2. Paste it into your AI
 -- ---------------------------------------------------------
 local Y2 = Y1 - 40 - 66 - 50
-Step(2, Y2, "Paste it into your AI", "Any AI chat. Wait for its story, then copy the whole story it gives you.")
+Step(2, Y2, "Paste it into your own storyteller", "Any AI chat. Wait for its story, then copy the whole story it gives you.")
 
 -- ---------------------------------------------------------
 -- 3. Paste the story here
@@ -183,7 +185,7 @@ f.keep = UI.adventures.Link(f, "Keep the built-in telling", function() f:Hide() 
 f.keep:SetPoint("LEFT", f.put, "RIGHT", 16, 0)
 f.keep.tipTitle = "|cffffd100Keep the built-in telling|r"
 f.keep.tipText = "Close this page. The book stays as it is, and you can tell it richer at any time."
-local quiet = UI.Label(f, "|cff8f7a60Escape closes, nothing changes|r", "GameFontHighlightSmall")
+local quiet = UI.Label(f, "|cff8f7a60Escape closes, nothing changes|r")
 quiet:SetPoint("BOTTOMRIGHT", -(B + 24), B + 20)
 
 local linksCheck = p.onCheck
@@ -251,8 +253,25 @@ function f.FillSeason()
     return true
 end
 
+-- (1.4: a solo volume the same way: its own log, the volume storyteller's
+-- rules always in front)
+function f.FillVolume()
+    local vol = ns.VolumeOf and ns.VolumeOf(f.volumeId)
+    local text = vol and ns.BuildVolumeAiText and ns.BuildVolumeAiText(vol, true)
+    if not text then f:Hide() return false end
+    skill:Hide(); skillLbl:Hide()
+    f.canShorten = false
+    f.text = text
+    eb:SetText(text)
+    eb:SetCursorPosition(0)
+    f.ShowSize()
+    ns.Debug("copy", "tell it richer: a volume, " .. #text .. " letters")
+    return true
+end
+
 function f.Fill()
     if f.seasonId then return f.FillSeason() end
+    if f.volumeId then return f.FillVolume() end
     skill:Show(); skillLbl:Show()
     local adv = f.advId and ns.FindAdventure(f.advId)
     if not adv then f:Hide() return end
@@ -274,7 +293,7 @@ end
 -- Opens the page on a run (the live one too)
 function UI.OpenTellRicher(adv)
     if type(adv) ~= "table" or not adv.id then return end
-    f.advId, f.seasonId = adv.id, nil
+    f.advId, f.seasonId, f.volumeId = adv.id, nil, nil
     f.short, f.copied = false, false
     local st = ns.StoryForRun and ns.StoryForRun(adv.id)
     local name = st and ns.GetBookInfo(st).name or adv.title or "This adventure"
@@ -299,7 +318,7 @@ end
 -- The same page for a season's book ("A Season of the Same Road")
 function UI.OpenTellRicherSeason(st)
     if type(st) ~= "table" or not st.seasonId or not st.id then return end
-    f.advId, f.seasonId = nil, st.seasonId
+    f.advId, f.seasonId, f.volumeId = nil, st.seasonId, nil
     f.short, f.copied = false, false
     local info = ns.GetBookInfo(st)
     f.sub:SetText("|cff7a624a" .. Plain(info.name or st.title or "A season") .. ". Your own AI writes a richer telling of this season, visit by visit.|r")
@@ -307,6 +326,26 @@ function UI.OpenTellRicherSeason(st)
     f.keep:SetWidth(UI.ButtonWidth(f.keep))
     for _, step in ipairs(f.steps) do step.Done(false) end
     if not f.FillSeason() then return end
+    p.Reset({ page = "run", storyId = st.id })
+    f:Show()
+    p.Rule()
+    eb:SetFocus()
+    eb:HighlightText()
+end
+
+-- The same page for a solo volume's book (the pages' "Tell it richer"). A
+-- telling put in goes through ns.SetStoryText, which keeps its words over
+-- later rebuilds and counts the volume's new moments from it.
+function UI.OpenTellRicherVolume(st)
+    if type(st) ~= "table" or not st.volumeId or not st.id then return end
+    f.advId, f.seasonId, f.volumeId = nil, nil, st.volumeId
+    f.short, f.copied = false, false
+    local info = ns.GetBookInfo(st)
+    f.sub:SetText("|cff7a624a" .. Plain(info.name or st.title or "A volume") .. ". Your own AI writes a richer telling of this volume, visit by visit.|r")
+    f.keep:SetText("Keep the built-in telling")
+    f.keep:SetWidth(UI.ButtonWidth(f.keep))
+    for _, step in ipairs(f.steps) do step.Done(false) end
+    if not f.FillVolume() then return end
     p.Reset({ page = "run", storyId = st.id })
     f:Show()
     p.Rule()

@@ -23,8 +23,14 @@ local bound = {
     -- the faces: each with the game font it falls back on when a client
     -- can't load it
     fonts = {
-        body   = { file = FONTS .. "EBGaramond-Regular.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
-        italic = { file = FONTS .. "EBGaramond-Italic.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
+        -- 1.4 Build 2c: Crimson Pro (SIL OFL 1.1) for the body, warmer and
+        -- thicker than EB Garamond was in the game: medium for the text,
+        -- medium italic, and the sturdy weights for the study's desk journal
+        -- (its lead-ins, slip titles and the name line): upright, never thin
+        body   = { file = FONTS .. "CrimsonPro-Medium.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
+        italic = { file = FONTS .. "CrimsonPro-MediumItalic.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
+        strong = { file = FONTS .. "CrimsonPro-SemiBold.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
+        bold   = { file = FONTS .. "CrimsonPro-Bold.ttf", fallback = "Fonts\\FRIZQT__.TTF" },
         title  = { file = FONTS .. "IMFellEnglishSC.ttf", fallback = "Fonts\\MORPHEUS.TTF" },
         -- 0.8.1: the engraver's capitals (Cinzel Bold), for the titles on
         -- the spines and the shelf tags: clear at small sizes
@@ -111,14 +117,28 @@ local bound = {
     -- 1.0: `summary` is the back cover's words, a quiet ink mixed toward
     -- each leather (rose-gold on red, pale steel on navy...)
     covers = {
-        { file = "cover-red",    back = "back-red",    color = { 0.39, 0.07, 0.07 }, summary = { 0.84, 0.62, 0.52 } },
-        { file = "cover-green",  back = "back-green",  color = { 0.06, 0.20, 0.10 }, summary = { 0.68, 0.76, 0.58 } },
-        { file = "cover-navy",   back = "back-navy",   color = { 0.05, 0.13, 0.22 }, summary = { 0.68, 0.74, 0.84 } },
-        { file = "cover-purple", back = "back-purple", color = { 0.19, 0.08, 0.25 }, summary = { 0.76, 0.66, 0.82 } },
-        { file = "cover-plum",   back = "back-plum",   color = { 0.23, 0.09, 0.19 }, summary = { 0.82, 0.64, 0.73 } },
-        { file = "cover-brown",  back = "back-brown",  color = { 0.33, 0.15, 0.07 }, summary = { 0.86, 0.70, 0.52 }, darkPlate = true },
-        { file = "cover-black",  back = "back-black",  color = { 0.07, 0.06, 0.06 }, summary = { 0.74, 0.70, 0.64 }, black = true },
+        { file = "cover-red",    back = "back-red",    plain = "plain-red",    color = { 0.39, 0.07, 0.07 }, summary = { 0.84, 0.62, 0.52 } },
+        { file = "cover-green",  back = "back-green",  plain = "plain-green",  color = { 0.06, 0.20, 0.10 }, summary = { 0.68, 0.76, 0.58 } },
+        { file = "cover-navy",   back = "back-navy",   plain = "plain-navy",   color = { 0.05, 0.13, 0.22 }, summary = { 0.68, 0.74, 0.84 } },
+        { file = "cover-purple", back = "back-purple", plain = "plain-purple", color = { 0.19, 0.08, 0.25 }, summary = { 0.76, 0.66, 0.82 } },
+        { file = "cover-plum",   back = "back-plum",   plain = "plain-plum",   color = { 0.23, 0.09, 0.19 }, summary = { 0.82, 0.64, 0.73 } },
+        { file = "cover-brown",  back = "back-brown",  plain = "plain-brown",  color = { 0.33, 0.15, 0.07 }, summary = { 0.86, 0.70, 0.52 }, darkPlate = true },
+        { file = "cover-black",  back = "back-black",  plain = "plain-black",  color = { 0.07, 0.06, 0.06 }, summary = { 0.74, 0.70, 0.64 }, black = true },
     },
+    -- 1.4 (Build 3b): `plain` is the same leather with no plate, no straps and
+    -- no pressed stamp, spine on the left (Media/Book/plain-*.png, 384 x 512,
+    -- all seven on one outline). The stand and the 1.4 bookcase wear it; the
+    -- Full Book's own covers keep `file` and `back`. `plainMid` is the board's
+    -- middle on a plain cover (the spine takes the left of it), as a share of
+    -- the width: the emblem and the title stand on it.
+    plainMid = 0.54,
+    -- 1.4 (Build 3b): the open bezel an emblem is set into, by the book's kind
+    -- word (ns.BookKindWord). Every bezel's hole is the same share of its
+    -- square, so one number sizes them all: the bezel's side is `bezelSize`
+    -- emblem discs; the halo stands `bezelHalo` discs wide around it; the
+    -- widest outline (the lion) reaches `bezelReach` disc radii from the middle.
+    bezels = { dungeon = "bezel-dungeon", raid = "bezel-raid", party = "bezel-party", world = "bezel-world" },
+    bezelSize = 2.065, bezelHalo = 2.0, bezelReach = 1.78,
     -- 1.0: a closed book is `short` of its height shorter than a page (the
     -- covers in the open book, on the shelf and in the Library keep
     -- theirs). It is drawn shorter by leaving out a band of plain leather
@@ -151,13 +171,18 @@ local bound = {
     -- middle `y` down the cover (`lowY` more under a dropped plate), `size`
     -- of the cover's width across; only the picture's inside (`crop`,
     -- our icons carry a frame), without colour, in `gold`, over the
-    -- leather's own colour darkened to `under`; a thin brass `rim`, the
+    -- leather's own colour darkened to `under` (`lift`: see below); a thin brass `rim`, the
     -- shade it throws inside (`shade`), a soft pressed `halo` around.
-    plateText = { 0.74, 0.62 },
+    -- (Build 2c: the painted plate's clear cream inside is about 0.79 x
+    -- 0.64 of it; the title's box keeps real padding inside that)
+    plateText = { 0.66, 0.54 },
     plateDrop = { looks = { ["look-iron"] = true }, by = 0.06, cut = { 0.22, 0.155, 0.80, 0.39 }, mask = "mask-soft" },
-    stamp = { y = 0.54, lowY = 0.04, size = 0.30, crop = { 0.16, 0.84 }, gold = { 0.81, 0.67, 0.38 }, alpha = 0.90,
-        under = 0.55, mask = "mask-round", rim = "stamp-rim", rimSize = 1.07, shade = "stamp-shade",
-        halo = "Interface\\AddOns\\Retold\\Media\\Room\\glow.png", haloSize = 1.30, haloAlpha = 0.45 },
+    -- (Build 2c: burnished gold #e8c982 at full strength over the leather
+    -- darkened to 0.60, and `lift`, the same emblem added over itself so
+    -- a dark picture still pops)
+    stamp = { y = 0.54, lowY = 0.04, size = 0.30, crop = { 0.16, 0.84 }, gold = { 0.910, 0.788, 0.510 }, alpha = 1.0,
+        lift = 0.35, under = 0.60, mask = "mask-round", rim = "stamp-rim", rimSize = 1.07, shade = "stamp-shade",
+        halo = "Interface\\AddOns\\Retold\\Media\\FX\\glow.png", haloSize = 1.30, haloAlpha = 0.45 },
     leatherCut = { 0.22, 0.78, 0.45, 0.88 },
     endpaper = "endpaper",
 
@@ -205,42 +230,6 @@ local bound = {
     -- (0.8.1 last test: every move of the book is about half again as
     -- slow, it read as too fast in game)
     cover = { swing = 1.0, slide = 0.45, swingShade = 0.55, innerFade = 0.25, putAway = 4, readAgain = 1 },
-
-    -- 0.8.1 part 4: the turning page, a sheet bent over the spine
-    -- (UI_BookBend.lua; Dev/book/make_page_turn.py draws its frames from
-    -- these same numbers).
-    -- time: seconds for the sheet to go over; fadeIn: the words leave the
-    -- page before it lifts; fadeOut: and are written where it landed.
-    -- strips: the sheet is this many strips of paper (16 at most);
-    -- lag: how far the spine's side trails the outer edge (0: a stiff
-    -- page); skew: how far the corner the sheet is turned by is ahead of
-    -- the other, in the middle of the turn (0: a sheet turned by its
-    -- whole edge); tilt: how much higher a lifted point is drawn (shares of the
-    -- page's height for a lift of one page width); grow: how much taller
-    -- the sheet looks there, nearer the eye.
-    -- light: where the light comes from (x, up); shadeLow: how dark the
-    -- paper is on its edge; fold: how dark the sheet is where it dips
-    -- into the spine, and how far that reaches (share of its width).
-    -- shadow: its darkness, how far it fades out past the sheet (reach,
-    -- for a lift of one page width, and never under min; shares of the
-    -- page's width), how fast it comes with the lift (rise), how much
-    -- a high sheet's shadow thins (thin) and its share at the spine (near).
-    -- frames: the drawn page (one picture of cols x rows cells; a cell
-    -- is the whole spread plus `top` of the page's height above it).
-    -- riffle: a jump of more than one spread turns up to max sheets, one
-    -- every gap seconds.
-    -- drag: a page is taken by its outer edge (px wide) and follows the
-    -- mouse; let go past `over` of the way, it goes over.
-    turn = {
-        time = 0.72, fadeIn = 0.08, fadeOut = 0.16,
-        strips = 14, lag = 0.45, skew = 0.022, tilt = 0.07, grow = 0.035,
-        light = { -0.35, 0.94 }, shadeLow = 0.55,
-        fold = { dark = 0.64, reach = 0.15 },
-        shadow = { alpha = 0.46, reach = 0.30, min = 0.03, rise = 6, thin = 0.45, near = 0.35 },
-        frames = { tex = "turn", cols = 4, rows = 4, count = 14, cell = { 512, 512 }, top = 0.12 },
-        riffle = { max = 3, gap = 0.11 },
-        drag = { zone = 22, over = 0.45 },
-    },
 }
 
 UI.BOOK_THEME = bound
@@ -285,12 +274,17 @@ end
 -- UI.BookFontPath(kind) is the file in use.
 -- =========================================================
 do
-    local refused, loaded = {}, {}
+    local refused, loaded, setAgain = {}, {}, {}
+    local Same
+    -- (1.4 Round A) every text that fell back to the game's font, with the
+    -- face it asked for: { kind, size, flags }. Weak keys: a text the game
+    -- throws away leaves the list by itself.
+    local pending = setmetatable({}, { __mode = "k" })
+    UI.bookFontPending = pending
     -- (1.1.0a) a face asked before the world is entered is not judged: the
     -- game takes the book's faces a moment after that. It falls back for
-    -- that call and is not logged as refused.
+    -- that call and is not logged as refused (it waits on the list above).
     local worldIn = false
-    ns.On("PLAYER_ENTERING_WORLD", function() worldIn = true end)
     -- (a face that follows a game font object takes that object's file)
     local function File(f)
         local o = f.object and _G[f.object]
@@ -305,26 +299,181 @@ do
         if refused[kind] and not loaded[kind] then return f.fallback end
         return File(f)
     end
-    function UI.BookFont(fs, kind, size, flags)
-        if not (fs and fs.SetFont) then return end
-        local f = UI.BOOK_THEME.fonts[kind] or UI.BOOK_THEME.fonts.body
-        flags = flags or ""
+    -- sets the face; true when the game really took it
+    local function Apply(fs, f, size, flags)
         local file = File(f)
         local ok, res = pcall(fs.SetFont, fs, file, size, flags)
         -- (only the file's own name is compared: the game may write
         -- the path its own way)
-        local got = fs.GetFont and fs:GetFont()
+        local got = fs.GetFont and select(2, pcall(fs.GetFont, fs))
         local base = (file:match("([^\\/]+)$") or file):lower()
-        if ok and res ~= false and (got == nil or tostring(got):lower():find(base, 1, true)) then
+        return ok and res ~= false and (got == nil or tostring(got):lower():find(base, 1, true)) and true or false, got
+    end
+    -- a text that took its face draws its words again in it
+    local function Reword(fs)
+        local ok, words = pcall(fs.GetText, fs)
+        if ok and type(words) == "string" and words ~= "" then
+            pcall(fs.SetText, fs, "")
+            pcall(fs.SetText, fs, words)
+        end
+    end
+    -- a fallen-back text still wears exactly the fallback it was given
+    local function Seen(fs)
+        local ok, file, size = pcall(fs.GetFont, fs)
+        if not ok then return nil, nil end
+        return type(file) == "string" and ((file:match("([^\\/]+)$") or file):lower()) or nil, tonumber(size)
+    end
+    Same = function(fs, p)
+        local file, size = Seen(fs)
+        if p[4] == nil and p[5] == nil then return true end
+        return file == p[4] and (size == nil or p[5] == nil or math.abs(size - p[5]) < 0.01)
+    end
+    local function Fallback(fs, f, kind, size, flags)
+        pcall(fs.SetFont, fs, f.fallback, size, flags)
+        local file, got = Seen(fs)
+        pending[fs] = { kind, size, flags, file, got }
+    end
+    -- Every waiting text (of `kind`, or all) asks for its face again.
+    -- Returns how many took it.
+    local function Flush(kind, why)
+        local list = {}
+        for fs, p in pairs(pending) do
+            if not kind or p[1] == kind then list[#list + 1] = fs end
+        end
+        local byKind, n = {}, 0
+        for _, fs in ipairs(list) do
+            local p = pending[fs]
+            local f = p and (UI.BOOK_THEME.fonts[p[1]] or UI.BOOK_THEME.fonts.body)
+            -- (a text given another font by hand since it fell back keeps
+            -- that font: it leaves the list untouched)
+            if f and not Same(fs, p) then
+                pending[fs] = nil
+                f = nil
+            end
+            if f and Apply(fs, f, p[2], p[3]) then
+                pending[fs] = nil
+                loaded[p[1]] = true
+                Reword(fs)
+                byKind[p[1]] = (byKind[p[1]] or 0) + 1
+                n = n + 1
+            end
+        end
+        for k, c in pairs(byKind) do
+            local line = c .. " texts set again after " .. tostring(k) .. " loaded"
+            if ns.Debug then ns.Debug("ui", "book font: " .. line .. (why and (" (" .. why .. ")") or "")) end
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("book font", line) end
+            -- (also one line of its own: the "book font" list keeps 12)
+            setAgain[k] = (setAgain[k] or 0) + c
+            local parts = {}
+            for kk, cc in pairs(setAgain) do parts[#parts + 1] = kk .. " " .. cc end
+            table.sort(parts)
+            if ns.SelfCheckNote then ns.SelfCheckNote("book font set again", table.concat(parts, ", ")) end
+            if ns.Notify then ns.Notify("fontLoaded", k) end
+        end
+        if n > 0 and ns.SelfCheckNote and UI.bookFontJudged then
+            local left = 0
+            for _ in pairs(pending) do left = left + 1 end
+            ns.SelfCheckNote("book font left", left .. " texts still on the game font")
+        end
+        return n
+    end
+    UI.BookFontFlush = Flush
+    -- (1.4.0) true while this text waits for its book face (it wears the
+    -- game's font meanwhile and asks again by itself)
+    function UI.BookFontIsPending(fs)
+        return fs ~= nil and pending[fs] ~= nil
+    end
+    function UI.BookFontPendingCount(kind)
+        local n = 0
+        for _, p in pairs(pending) do if not kind or p[1] == kind then n = n + 1 end end
+        return n
+    end
+    -- (1.4 Round A) after the world is in, the waiting texts are tried by
+    -- themselves at +0.5, +2, +5, +10 and +20 seconds (no wait for a lucky
+    -- call); what is still waiting after the last try is said once
+    UI.BOOK_FONT_TRIES = { 0.5, 2, 5, 10, 20 }
+    -- what is still on the game font, said once (the note keeps the true number)
+    function UI.BookFontSay()
+        local left = UI.BookFontPendingCount()
+        local line = left .. " texts still on the game font"
+        if ns.SelfCheckNote then ns.SelfCheckNote("book font left", line) end
+        if left > 0 then
+            if ns.Debug then ns.Debug("ui", "book font: " .. line) end
+            if ns.SelfCheckSeen then ns.SelfCheckSeen("book font", line) end
+            if UI.Loud then UI.Loud("book font", line) end
+            -- who is stuck: the parent's name of up to 5 of them
+            if ns.Debug then
+                local names, n = {}, 0
+                for fs in pairs(pending) do
+                    n = n + 1
+                    if n > 5 then break end
+                    local par = fs.GetParent and fs:GetParent()
+                    names[#names + 1] = tostring(par and par.GetName and par:GetName() or par and par.rpcName or "unnamed")
+                end
+                ns.Debug("ui", "book font stuck on: " .. table.concat(names, ", "))
+            end
+        end
+    end
+    local function Tries()
+        local prev = 0
+        if UI.frame and UI.frame.HookScript and not UI.frame.rpcHooked then
+            UI.frame.rpcHooked = true
+            UI.frame:HookScript("OnShow", function(self)
+                self.rpcOpenedOnce = true
+                if UI.bookFontWaitingWindow then UI.bookFontWaitingWindow() end
+            end)
+        end
+        local function Step(i)
+            if not next(pending) then return end
+            Flush(nil, "try " .. i)
+            local nextAt = UI.BOOK_FONT_TRIES[i + 1]
+            if nextAt and C_Timer and C_Timer.After then
+                C_Timer.After(nextAt - UI.BOOK_FONT_TRIES[i], function() Step(i + 1) end)
+            elseif not nextAt then
+                UI.bookFontJudged = true
+                -- the window never opened yet: its texts take their face at
+                -- the first opening, so the verdict waits for that
+                local w = UI.frame
+                if w and not w.rpcOpenedOnce and not (w.IsShown and w:IsShown()) then
+                    UI.bookFontWaitingWindow = function()
+                        UI.bookFontWaitingWindow = nil
+                        Flush(nil, "window opened")
+                        if C_Timer and C_Timer.After then C_Timer.After(3, function() Flush(nil, "window opened +3 s"); UI.BookFontSay() end)
+                        else UI.BookFontSay() end
+                    end
+                    if ns.SelfCheckNote then ns.SelfCheckNote("book font left", "waiting for the window's first opening") end
+                else
+                    UI.BookFontSay()
+                end
+            end
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(UI.BOOK_FONT_TRIES[1] - prev, function() Step(1) end) end
+    end
+    UI.BookFontTries = Tries
+    ns.On("PLAYER_ENTERING_WORLD", function()
+        local first = not worldIn
+        worldIn = true
+        if first then Tries() end
+    end)
+    function UI.BookFont(fs, kind, size, flags)
+        if not (fs and fs.SetFont) then return end
+        local f = UI.BOOK_THEME.fonts[kind] or UI.BOOK_THEME.fonts.body
+        flags = flags or ""
+        local took, got = Apply(fs, f, size, flags)
+        if took then
+            pending[fs] = nil
             if refused[kind] and not loaded[kind] and ns.Debug then
                 ns.Debug("ui", "book font " .. tostring(kind) .. " loaded after all")
             end
             if not loaded[kind] and ns.SelfCheckSeen then ns.SelfCheckSeen("book font", tostring(kind) .. " loaded") end
+            local first = not loaded[kind]
             loaded[kind] = true
+            -- the first success of a face sets every text still waiting on it
+            if first and next(pending) then Flush(kind, "first success") end
             return
         end
         if not worldIn then
-            pcall(fs.SetFont, fs, f.fallback, size, flags)
+            Fallback(fs, f, kind, size, flags)
             return
         end
         if not refused[kind] and ns.Debug then
@@ -332,9 +481,16 @@ do
             if ns.SelfCheckSeen then ns.SelfCheckSeen("book font", tostring(kind) .. " refused at first") end
         end
         refused[kind] = true
-        pcall(fs.SetFont, fs, f.fallback, size, flags)
+        Fallback(fs, f, kind, size, flags)
     end
-    -- for the self-check probe: refused and never loaded this session
+    -- (1.4 Round A) THE ONE WAY A TEXT IS BORN in the 1.4 window: a font
+    -- string with no game font object behind it (other addons replace
+    -- those), then the book's face. Dev/check_fonts.py keeps it so.
+    function UI.BookText(parent, layer, kind, size, flags)
+        local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+        UI.BookFont(fs, kind or "body", size or 13, flags)
+        return fs
+    end
     function UI.BookFontRefused(kind) return (refused[kind] and not loaded[kind]) and true or false end
 end
 

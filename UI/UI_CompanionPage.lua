@@ -30,7 +30,7 @@ local STAMP = "Interface\\AddOns\\Retold\\Media\\Tale\\ink-letter.png"
 local QUILL = "Interface\\AddOns\\Retold\\Media\\Book\\quill.png"
 
 local function Line(parent, template)
-    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+    local fs = UI.BookTextFor(parent, "OVERLAY", template)
     fs:SetJustifyH("LEFT")
     fs:SetJustifyV("TOP")
     return fs
@@ -143,7 +143,7 @@ page.noteBox = CreateFrame("Frame", nil, C, UI.BACKDROP)
 UI.Skin(page.noteBox, "field", { bg = { 0.97, 0.92, 0.80, 0.55 }, edge = { 0.42, 0.28, 0.14, 0.8 } })
 page.noteInput = CreateFrame("EditBox", nil, page.noteBox)
 page.noteInput:SetMultiLine(true)
-page.noteInput:SetFontObject(ChatFontNormal)
+UI.BookFont(page.noteInput, "body", 13)
 page.noteInput:SetMaxLetters(ns.COMPANION_NOTE_MAX or 2000)
 page.noteInput:SetAutoFocus(false)
 page.noteInput:SetPoint("TOPLEFT", 6, -5)
@@ -194,7 +194,7 @@ local function FillPortrait(key, look)
     local tex, unknown = ns.ShadowTexture(look.race, look.sex)
     local inkTop = F.SHADOW_TOP[tostring(tex):match("([%w_]+)%.png$") or ""] or F.SHADOW_TOP.unknown
     page.portrait.shadow:SetTexture(tex)
-    F.InkFigure(page.portrait.shadow, unknown)
+    F.InkFigure(page.portrait.shadow, unknown, true)
     -- (strictly inside the frame: a tall drawing is cropped, never spilled)
     P.InkCrop(page.portrait.shadow, inkTop)
     page.portrait.shadow:Show()
@@ -299,16 +299,30 @@ function P.ShowPage(key)
     page.epithet:SetText(epi ~= "" and ("|cff" .. muted .. epi .. "|r") or "")
     local who = P.WhoLine(data)
     local tags = ns.CompanionTagText(data, true)
-    local crest = ns.ClassIconText(look.classFile, 14)
-    local line = (crest ~= "" and (crest .. " ") or "") .. who
+    -- (Round B2, noticed 860; 1.4 polish) the class crest as a real masked
+    -- texture on a round 24 brass medallion before the line
+    local crest = ns.ClassIconText(look.classFile, 16)
+    local medalSize = (P.MEDAL and P.MEDAL.page and P.MEDAL.page.size) or 24
+    if not page.medal and P.NewMedal then page.medal = P.NewMedal(page, medalSize) end
+    local medalW = 0
+    if page.medal then
+        page.medal:SetSize(medalSize, medalSize)
+        page.medal:ClearAllPoints()
+        page.medal:SetPoint("TOPLEFT", page.epithet, "BOTTOMLEFT", 0, -1)
+        local how = P.PaintMedal and P.PaintMedal(page.medal, look.classFile)
+        if how then medalW = medalSize + 4 end
+        P.dossierMedal = how and (P.MedalProof("round", page.medal) .. ", before the line") or "none (no class)"
+        if ns.SelfCheckNote then ns.SelfCheckNote("companion page medal", P.dossierMedal) end
+    end
+    local line = ((not page.medal and crest ~= "") and (crest .. " ") or "") .. who
     if tags ~= "" then line = line .. (who ~= "" and "   " or "") .. tags end
     if (data.guild or "") ~= "" then line = line .. "\n|cff" .. muted .. "Guild:|r " .. data.guild end
     page.who:ClearAllPoints()
-    page.who:SetPoint("TOPLEFT", page.epithet, "BOTTOMLEFT", 0, -3)
-    page.who:SetWidth(textW - PORTRAIT - 10)
+    page.who:SetPoint("TOPLEFT", page.epithet, "BOTTOMLEFT", medalW, -3)
+    page.who:SetWidth(textW - PORTRAIT - 10 - medalW)
     page.who:SetText(K.Inked(line))
     local extra = P.chronicle.HeadExtras(key, data, textW - PORTRAIT - 10, muted)
-    local headH = math.max(PORTRAIT, 24 + math.ceil(page.epithet:GetStringHeight() or 0) + math.ceil(page.who:GetStringHeight() or 13) + 8 + extra)
+    local headH = math.max(PORTRAIT, 24 + math.ceil(page.epithet:GetStringHeight() or 0) + math.max(medalW > 0 and medalSize or 0, math.ceil(page.who:GetStringHeight() or 13)) + 8 + extra)
     page.rule:ClearAllPoints()
     page.rule:SetPoint("TOPLEFT", PAD, -PAD - headH - 6)
     page.rule:SetWidth(textW)
@@ -319,10 +333,34 @@ function P.ShowPage(key)
     page.scroll:SetPoint("TOPLEFT", PAD, -PAD - headH - 12)
     page.scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
     page.scroll:Show()
+    -- (the head is measured once its text is set: the list starts under its real foot)
+    if P.chronicle and P.chronicle.FitHead then P.chronicle.FitHead(PAD, headH) end
     C:SetWidth(textW)
     page.scroll:SetVerticalScroll(0)
 
     local y = 0
+    -- (Build 4) one 1-pixel sepia hairline (#9e8462 at about 45 percent)
+    -- between the dossier's parts: Our story, The road, Shared chronicle
+    page.hairs = page.hairs or {}
+    for _, t in ipairs(page.hairs) do t:Hide() end
+    local hairN = 0
+    local function Hair()
+        hairN = hairN + 1
+        local t = page.hairs[hairN]
+        if not t then
+            t = C:CreateTexture(nil, "ARTWORK")
+            t:SetTexture(UI.SOLID_TEX)
+            t:SetVertexColor(0.62, 0.52, 0.38, 0.45)
+            page.hairs[hairN] = t
+        end
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", C, "TOPLEFT", 0, -(y + 2))
+        t:SetSize(textW, 1)
+        if t.SetSnapToPixelGrid then pcall(t.SetSnapToPixelGrid, t, false) end
+        t:Show()
+        y = y + 7
+    end
+    page.HairCount = function() local n = 0 for _, t in ipairs(page.hairs) do if t:IsShown() then n = n + 1 end end return n end
     local function Put(el, gap, w, x)
         local text = el.GetObjectType and el:GetObjectType() == "FontString"
         el:ClearAllPoints()
@@ -375,7 +413,7 @@ function P.ShowPage(key)
     if seen then roadBits[#roadBits + 1] = seen end
     -- their road, the latest steps they took (UI_Road.lua)
     local road = P.RoadText and P.RoadText(key, head, 3)
-    if #roadBits > 0 or road then Heading(page.hLast, "The road") end
+    if #roadBits > 0 or road then Hair() Heading(page.hLast, "The road") end
     page.road:SetText("|cff" .. muted .. table.concat(roadBits, ". ") .. (#roadBits > 0 and "." or "") .. "|r")
     if #roadBits > 0 then Put(page.road, 6) end
     if road then
@@ -386,8 +424,11 @@ function P.ShowPage(key)
     end
 
     -- 6. the shared chronicle: every book and quieter time together
+    local yBefore = y
+    Hair()   -- (taken back below when there is no chronicle)
     local ch = P.chronicle.Draw(key, head, muted, textW)
-    if ch > 0 then Put(P.chronicle.frame, 10) end
+    if ch > 0 then Put(P.chronicle.frame, 10)
+    elseif y ~= yBefore then page.hairs[hairN]:Hide() hairN = hairN - 1 y = yBefore end
 
     -- 7. the margin note, folded until it is wanted
     local note = P.Trim(data.note)

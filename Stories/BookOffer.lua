@@ -66,9 +66,12 @@ end
 local function Write(run)
     local adv = ns.FindAdventure(run.id)
     if not adv or ns.RunHasStory(adv) then return false end
+    -- 1.4 (Build 3): the one writer every book offer goes through never
+    -- makes a book for solo play, asked or not (My Journey keeps it)
+    if not ns.MintsBook(adv) then return false end
     local ok, id = ns.SaveBuiltBook(adv)
     if not ok then return false end
-    print("|cffffd100Retold|r |cff5cb85cBook written:|r |cffeceff1" .. Title(run) .. "|r |cff9aa5b4(on your shelf in the Library)|r")
+    print("|cffffd100Retold|r |cff5cb85cBook written:|r |cffeceff1" .. Title(run) .. "|r |cff9aa5b4(in the Library)|r")
     ns.Notify("storyAdded", id)
     ns.Notify("runChanged")
     return true, id
@@ -81,6 +84,104 @@ local function Bookable(run)
     -- (a run thrown away as it ended is not offered)
     return ns.FindAdventure and ns.FindAdventure(run.id) ~= nil
 end
+
+-- =========================================================
+-- 1.4 Pass 1b (the author's rule, 19 Dec): solo play lives only in My
+-- Journey (zone feed, grudges, road moments, zone map). A solo session
+-- never becomes a book by itself: no stand book, no NEW ribbon, no Tonight's
+-- Chronicle entry, no spine, no Adventures row, no unread count. Solo
+-- books saved before stay readable in Adventures with their spines, but
+-- are never news again. Recording itself is untouched.
+-- ONE gate, asked by every caller: ns.MintsBook(run). The story side asks
+-- ns.SoloStory(st) / ns.BookIsNews(st).
+-- =========================================================
+-- The others in a run or a book's roster (never the owner)
+local function Others(list, owner)
+    local me = type(owner) == "string" and owner:lower() or ""
+    local n = 0
+    for _, p in ipairs(type(list) == "table" and list or {}) do
+        local name = type(p) == "table" and p.name or p
+        if type(name) == "string" and name ~= "" and name:lower() ~= me then n = n + 1 end
+    end
+    return n
+end
+
+-- (Round B1, audit A10) whose record it is: its own name, else the owner
+-- the record names, else the one playing now. A very old recording saved
+-- no name, and its owner then counted as a second person. Nothing is
+-- written to the record.
+local function OwnerName(rec)
+    if type(rec.char) == "string" and rec.char ~= "" then return rec.char end
+    local o = ns.OwnerOf and ns.OwnerOf(rec) or nil
+    if type(o) == "string" and o ~= "" then return o end
+    return ns.Me and ns.Me() or nil
+end
+
+-- A solo session: an open-world run that is not a party's, with nobody
+-- else in its roster
+function ns.SoloRun(run)
+    if type(run) ~= "table" then return false end
+    if run.kind ~= nil and run.kind ~= "world" then return false end
+    if run.autoParty or ns.RunOrigin(run) == "party" then return false end
+    if type(run.participants) ~= "table" then return false end
+    return Others(run.participants, OwnerName(run)) == 0
+end
+
+-- Whether a run may become a book by itself (false: a solo session, which
+-- My Journey keeps)
+function ns.MintsBook(run)
+    if type(run) ~= "table" then return false end
+    return not ns.SoloRun(run)
+end
+
+-- A book of solo play: a zone volume's book, or a book of a solo session
+-- (an open-world book of your own with nobody else in it). A friend's gift
+-- and the first visit's example are never solo books here.
+function ns.SoloStory(st)
+    if type(st) ~= "table" or st.example then return false end
+    if st.volumeId ~= nil then return true end
+    if ns.IsGift and ns.IsGift(st) then return false end
+    if st.kind ~= "world" or st.seasonId ~= nil then return false end
+    if type(st.participants) ~= "table" then return false end
+    return Others(st.participants, OwnerName(st)) == 0
+end
+
+-- Whether a book may stand as news: on the stand, in Tonight's Chronicle, in
+-- the unread counts (never a solo book, new or old)
+function ns.BookIsNews(st)
+    return type(st) == "table" and not ns.SoloStory(st)
+end
+
+-- the self-check line: "solo books: N old kept, new minted 0, last solo
+-- session went to My Journey"
+ns.soloSeen = { minted = 0 }
+function ns.SoloBooksLine()
+    local old = 0
+    for _, st in ipairs(ns.GetStories and ns.GetStories() or {}) do
+        if type(st) == "table" and st.volumeId == nil and ns.SoloStory(st) then old = old + 1 end
+    end
+    local last = ns.soloSeen.last
+    local line = string.format("solo books: %d old kept, new minted %d, %s", old, ns.soloSeen.minted or 0,
+        last and ("last solo session went to My Journey (" .. tostring(last) .. ")") or "no solo session ended yet")
+    if ns.SelfCheckNote then ns.SelfCheckNote("solo books", line) end
+    return line
+end
+
+-- A solo session ended: kept quietly for My Journey, no book, no row
+local function KeepSolo(run, why)
+    ns.LogCaptureDecision(run, "skipped", "solo_journey")
+    run.capture, run.judged, run.captureWhy = "quiet", true, "solo_journey"
+    local adv = ns.FindAdventure and ns.FindAdventure(run.id)
+    if adv and adv ~= run then adv.capture, adv.judged, adv.captureWhy = "quiet", true, "solo_journey" end
+    ns.soloSeen.last = why or "ended"
+    ns.Debug("run", "solo session kept for My Journey, no book: " .. tostring(run.title or run.zone))
+    pcall(ns.SoloBooksLine)
+end
+ns.KeepSoloRun = KeepSolo
+-- (the line is written once a session after login too, so every logout has it)
+ns.On("PLAYER_LOGIN", function()
+    if C_Timer and C_Timer.After then C_Timer.After(5, function() pcall(ns.SoloBooksLine) end) else pcall(ns.SoloBooksLine) end
+end)
 
 -- "Make it a book now?" (true when asked)
 function ns.OfferBook(run)
@@ -499,7 +600,7 @@ function ns.BookWrittenSay(run, titleOverride)
     else
         general = {
             "There was a story on the road today; it is bound and shelved.",
-            "Your time on the road earned a spine on the Library shelf.",
+            "Your time on the road earned a spine on your bookcase.",
             "This journey was worth the ink, and waits now in your Study.",
         }
     end
@@ -552,13 +653,15 @@ end
 -- Every reason the gates give for a run kept quiet (the Journal words each:
 -- UI/UI_JournalRun.lua WHY_LINES; Dev/harness/scenarios/dungeonrepeats.lua checks)
 ns.QUIET_CODES = { "door_peek", "dungeon_thin", "repeat_quiet", "ramp_quiet", "empty",
-    "party_short", "party_thin", "party_afk", "raid_same_lockout", "raid_repeat_quiet" }
+    "party_short", "party_thin", "party_afk", "raid_same_lockout", "raid_repeat_quiet", "solo_journey" }
 
 -- 0.8.3.1: the book written by itself, and a note that says so (true
 -- when written). 1.1.0: the book and its counters are written at once;
 -- the note comes a few seconds later.
 function ns.AutoBook(run, chosen, auditReason)
     if not (chosen or ns.Get("autoBook")) or not Bookable(run) then return false end
+    -- (never for a solo session, by itself or asked for: My Journey keeps it)
+    if not ns.MintsBook(run) then KeepSolo(run, chosen and "book by hand refused" or "auto book refused") return false end
     local ok, id = Write(run)
     if not ok then return false end
     CountDungeonSave(run)
@@ -608,6 +711,7 @@ end
 -- silent open-world party run, "dungeon" for a dungeon (open-world and
 -- hand runs have none). Returns true, why or false, why.
 local function Gate(run)
+    if not ns.MintsBook(run) then return false, "solo_journey", "solo" end
     if ns.RunOrigin(run) == "party" and run.kind == "world" then
         local ok, why = ns.AutoPartyWorthSaving(run)
         return ok, why, "party"
@@ -629,6 +733,7 @@ end
 function ns.MakeQuietBook(runId)
     local run = ns.FindAdventure and ns.FindAdventure(runId)
     if type(run) ~= "table" then return nil, "That run is gone." end
+    if not ns.RunHasStory(run) and not ns.MintsBook(run) then return nil, "Solo play stays in My Journey." end
     if ns.RunHasStory(run) then
         if run.capture == "quiet" then run.capture = "kept" end
         local st = ns.StoryForRun and ns.StoryForRun(run.id)
@@ -650,6 +755,61 @@ function ns.MakeQuietBook(runId)
     return st and st.id or nil
 end
 
+-- 1.4: a party run too short to keep ("short", deleted right after) or
+-- judged quiet and kept in the Journal with no book ("quiet") leaves the
+-- same small note as a company that parted before the warm-up
+-- (Recording/PartyNote.lua tells it: "shortPartyCameo"). Read from the run
+-- before it goes: the others' names, what was said (never a whisper), the
+-- seconds together, the place. A run that becomes a book tells nothing here.
+local function LineAt(run, clock)
+    local h, m, sec = tostring(clock or ""):match("^(%d+):(%d+):(%d+)$")
+    local start = tonumber(run.startTime)
+    if not h or not start or not date then return nil end
+    local ok, t = pcall(date, "*t", start)
+    if not ok or type(t) ~= "table" then return nil end
+    local delta = (tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(sec)) - ((t.hour or 0) * 3600 + (t.min or 0) * 60 + (t.sec or 0))
+    return start + (delta % 86400)
+end
+local function RunCameo(run, from)
+    if type(run) ~= "table" or not ns.TellPartyCameo then return end
+    if not (ns.RunOrigin(run) == "party" and run.kind == "world") then return end
+    local own = PartySpeakers({ char = run.char })
+    local names, named = {}, {}
+    local function Add(n, classFile)
+        local low = type(n) == "string" and n:lower() or ""
+        local first = low:match("^(%S+)") or low
+        if low == "" or own[low] or named[first] then return end
+        named[first] = true
+        names[#names + 1] = { name = n, classFile = classFile }
+    end
+    for _, p in ipairs(type(run.participants) == "table" and run.participants or {}) do
+        Add(type(p) == "table" and p.name or p, type(p) == "table" and p.classFile or nil)
+    end
+    local lines, groupSpeakers = {}, {}
+    for _, line in ipairs(type(run.fullTimeline) == "table" and run.fullTimeline or {}) do
+        local ch, who, text, clock = ns.CameoLineOf(line)
+        if ch then
+            lines[#lines + 1] = { at = LineAt(run, clock), ch = ch, who = who, text = text }
+            if ch ~= "Say" and ch ~= "Yell" and ch ~= "Emote" then groupSpeakers[#groupSpeakers + 1] = who end
+        end
+    end
+    -- (a company together only a minute or two is left out of the run's
+    -- roster at its end: its core names them, in full where the party's
+    -- memory or their own group talk still has it)
+    for low in pairs(type(run.core) == "table" and run.core or {}) do
+        local w = ns.PartyWho and ns.PartyWho(low)
+        local full
+        for _, who in ipairs(groupSpeakers) do
+            if (who:lower():match("^(%S+)") or "") == low then full = who break end
+        end
+        Add((w and w.name) or full or (tostring(low):gsub("^%l", string.upper)), w and w.classFile or nil)
+    end
+    for _, who in ipairs(groupSpeakers) do Add(who) end
+    local secs = (tonumber(ns.GetRunDuration(run)) or 0) - (tonumber(run.afkSecs) or 0) - (tonumber(run.apartSecs) or 0)
+    ns.TellPartyCameo({ from = from, names = names, lines = lines, secs = secs, where = run.zone,
+        at = tonumber(run.endTime) or time(), runId = from == "quiet" and run.id or nil })
+end
+
 -- When a recording stops: "asked", "written" or nil (nothing happened).
 -- Judged at once (its counters and audit line too); only the notes wait.
 function ns.BookForEndedRun(run)
@@ -664,6 +824,11 @@ function ns.BookForEndedRun(run)
         Judge(run, "kept")
         return Bookable(run) and ns.AutoBook(run, true) and "written" or nil
     end
+    -- 1.4 Pass 1b: a solo session goes to My Journey, never a book by itself
+    if not ns.MintsBook(run) then
+        KeepSolo(run, "ended")
+        return nil
+    end
     if ns.RunOrigin(run) == "party" and run.kind == "world" then
         local ok, why = Gate(run)
         if not ok then
@@ -672,10 +837,12 @@ function ns.BookForEndedRun(run)
             -- a longer one stays in the Journal, quiet
             if why == "party_short" and ns.PartyTogetherSecs(run) < ns.WORTHY.PARTY.deleteBelow then
                 run.capture, run.judged = "quiet", true
+                pcall(RunCameo, run, "short")
                 ns.DeleteRun(run.id)
                 return nil
             end
             Judge(run, "quiet", why)
+            pcall(RunCameo, run, "quiet")
             return nil
         end
         Judge(run, "kept", why)
@@ -731,9 +898,14 @@ function ns.WriteForgottenRun(run, now)
     -- 1.1.0: the same gate as a run that ended in front of you; a run that
     -- fails it stays in the Journal, quiet, and no question is asked
     local pass, why = Gate(run)
+    if not pass and why == "solo_journey" then
+        KeepSolo(run, "a logout")
+        return true
+    end
     if not pass then
         ns.LogCaptureDecision(run, "skipped", why)
         Judge(run, "quiet", why)
+        pcall(RunCameo, run, "quiet")
         return true
     end
     local ok, id = Write(run)

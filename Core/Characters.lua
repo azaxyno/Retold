@@ -231,6 +231,10 @@ function ns.CharState()
         end
         db.chars[key] = t
     end
+    -- (1.4, step 47) a character made after the step has the same empty places
+    if type(t.volumes) ~= "table" then t.volumes = {} end
+    if type(t.grudges) ~= "table" then t.grudges = {} end
+    if type(t.sigGear) ~= "table" then t.sigGear = {} end
     return t
 end
 
@@ -624,8 +628,93 @@ function ns.SplitPeople(db)
     if ns.Debug then ns.Debug("info", "saved data: " .. placed .. " companions and people placed with their characters") end
 end
 
+-- =========================================================
+-- A remade character (1.4.0). Everything here is kept by name, so a
+-- character deleted and made again with the same name would walk into
+-- the old one's volumes, recordings, companions and seasons and add to
+-- them. At login, before anything reads or writes this character's
+-- places: when the table kept under this name carries another GUID, and
+-- the class differs or the level is lower than the old one reached, it
+-- was another character. Its table moves to a name no player can have
+-- ("Name~1-Realm"), its runs and books get that owner, its loaded people
+-- go with it, its seasons close and a rename that led to it points
+-- there. Nothing is deleted or reworded: the old name stays in every
+-- book as it was lived, and Options > "I renamed this character..." can
+-- still take it all back by hand. A GUID that changed alone (same class,
+-- same or higher level) is not taken as a new character.
+-- =========================================================
+local function RetiredKey(db, key)
+    local n, realm = key:match("^([^%-]+)%-(.+)$")
+    n = n or key
+    for i = 1, 99 do
+        local k = n .. "~" .. i .. (realm and ("-" .. realm) or "")
+        if db.chars[k] == nil then return k end
+    end
+    return n .. "~" .. tostring(time and time() or 0) .. (realm and ("-" .. realm) or "")
+end
+
+local function OwnedBy(rec, key)
+    if type(rec) ~= "table" or rec.example then return false end
+    local owner = ns.OwnerOf(rec)
+    if not owner then return false end
+    if type(rec.realm) == "string" and rec.realm ~= "" and not owner:find("-", 1, true) then owner = owner .. "-" .. rec.realm end
+    return ns.SameCharacter(owner, key)
+end
+
+function ns.RetireRemadeCharacter(me)
+    local db = RetoldDB
+    me = me or (ns.WhoAmI and ns.WhoAmI()) or {}
+    if type(db) ~= "table" or type(db.chars) ~= "table" or not me.key or not me.guid then return nil end
+    local old = FindMine(db, me.name or me.key, me.key)
+    if type(old) ~= "table" or type(old.guid) ~= "string" or old.guid == "" or old.guid == me.guid then return nil end
+    -- (a name renamed away or back is the rename's own question: CharRename.lua)
+    local myName = Split(me.key)
+    for from, e in pairs(type(db.renamed) == "table" and db.renamed or {}) do
+        if from == myName then return nil end
+        if type(e) == "table" and e.guid == me.guid then return nil end
+    end
+    local oldLevel, newLevel = tonumber(old.level), tonumber(me.level)
+    local otherClass = old.class and me.class and old.class ~= me.class
+    local lower = oldLevel and newLevel and newLevel < oldLevel
+    if not (otherClass or lower) then
+        if ns.SelfCheckNote then ns.SelfCheckNote("character guid changed", "same class and level, kept as the same character") end
+        return nil
+    end
+    local key
+    for k, t in pairs(db.chars) do if t == old then key = k end end
+    if not key then return nil end
+    local gone = RetiredKey(db, key)
+    db.chars[gone] = old
+    db.chars[key] = nil
+    old.retiredAt = time and time() or 0
+    local moved = { runs = 0, books = 0 }
+    for _, adv in ipairs(type(db.adventures) == "table" and db.adventures or {}) do
+        if OwnedBy(adv, key) then adv.owner = gone moved.runs = moved.runs + 1 end
+    end
+    for _, st in ipairs(type(db.stories) == "table" and db.stories or {}) do
+        if OwnedBy(st, key) then st.owner = gone moved.books = moved.books + 1 end
+    end
+    if OwnedBy(db.activeRun, key) then db.activeRun.owner = gone end
+    for _, se in pairs(type(db.seasons) == "table" and db.seasons or {}) do
+        if type(se) == "table" and ns.SameCharacter(se.char, key) then se.closed = true end
+    end
+    if type(db.peopleOf) == "string" and ns.SameCharacter(db.peopleOf, key) then db.peopleOf = gone end
+    local goneName = gone:match("^([^%-]+)") or gone
+    for _, e in pairs(type(db.renamed) == "table" and db.renamed or {}) do
+        if type(e) == "table" and type(e.to) == "string" and ns.SameCharacter(e.to, key) then e.to = goneName end
+    end
+    if ns.Debug then
+        ns.Debug("info", string.format("character %s is new (another GUID): the old one's %d runs and %d books are kept apart",
+            tostring(me.name), moved.runs, moved.books))
+    end
+    if ns.SelfCheckNote then ns.SelfCheckNote("remade character", string.format("kept apart: %d runs, %d books", moved.runs, moved.books)) end
+    return gone, moved
+end
+
 ns.On("PLAYER_LOGIN", function()
     ns.EnsureDB()
+    -- (1.4.0: a character made again under an old name starts clean)
+    if not (ns.SavedDataHeld and ns.SavedDataHeld()) then pcall(ns.RetireRemadeCharacter) end
     -- (1.2: a name given back to a living character ends its rename first)
     if ns.RenameLoginCheck then pcall(ns.RenameLoginCheck) end
     ns.CharState()

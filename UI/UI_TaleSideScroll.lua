@@ -11,6 +11,8 @@ local TL = UI.tale
 -- what the scene names. "Read along" lives here, under the map.
 -- The map is drawn at its own shape: the scroll is cut to fit it, never
 -- the map stretched to fit the scroll.
+-- (1.4) How the drawer opens, closes and slides inside the book, and what
+-- it hides while it is open: UI_TaleDrawer.lua.
 -- =========================================================
 local N, Text, Tex, Font, Plain, Fade = TL.N, TL.Text, TL.Tex, TL.Font, TL.Plain, TL.Fade
 local ART = TL.ART
@@ -22,19 +24,38 @@ TL.FOLIO_BOTTOM = math.floor(TL.H * 910 / 926)     -- where the folio's art ends
 TL.ROLLER_FOOT = 16                          -- art rows under the roller's wood (of 180)
 local WOOD = 40                                 -- what the rollers' wood hides, top and bottom
 
-local drawer = TL.Part("folio", CreateFrame("Frame", nil, TL.frame))
-drawer:SetPoint("TOPLEFT", D.x, 0)
+-- (1.4, wave 2, package 2D) The drawer lies INSIDE the book: a child of
+-- TL.drawerClip (the one clipping frame of the book, UI_TaleDesk.lua) and
+-- of nothing else. Closed it stands at x D.closed (1312, past the book's
+-- right edge, clipped away, hidden); open at x D.open (762), centred over
+-- the right page with clean paper on both sides. It slides between the
+-- two (the room motion switch: off, it snaps) and is re-anchored where it
+-- ends, so its buttons are where they are drawn. While it is open the
+-- right page is hidden whole, and any 3D figure on it, and shown again
+-- when it closes. Open or closed is remembered per book for the session.
+local drawer = CreateFrame("Frame", nil, TL.drawerClip)
+drawer:SetPoint("TOPLEFT", TL.drawerClip, "TOPLEFT", D.closed, 0)
 drawer:SetSize(D.w, TL.H)
+drawer:Hide()
 TL.drawer = drawer
+TL.drawerX = D.closed
+TL.drawerOpen = false
+TL.drawerMemory = {}          -- [story id] = true (open) / false; this session only, nothing saved
+TL.DRAWER_SECS = 0.35
 
--- the two tabs: Map | Companion
+-- the two tabs: Map | Companion. They are the drawer's handles: they hang
+-- from the book's top edge over the right page, where the open drawer's
+-- roller lies, and stay there open or closed (outside the clip, so their
+-- click areas never move). One click on a tab opens the drawer on it; a
+-- click on the tab that is open closes it.
 TL.drawerView = "map"
 local tabs = {}
 local function DTab(i, label, tip, view)
-    local b = TL.TabButton(drawer, label, tip, "drawer")
+    local b = TL.Part({ "folio", "note" }, TL.TabButton(TL.frame, label, tip, "drawer"))
     b.slot = i
     b.view = view
-    b:SetScript("OnClick", function(self) TL.ShowDrawer(self.view) end)
+    b:SetScript("OnClick", function(self) TL.DrawerTab(self.view) end)
+    if TL.WatchClick then TL.WatchClick(b, "drawer tab " .. view) end
     tabs[view] = b
     return b
 end
@@ -53,13 +74,17 @@ local function PlaceTabs()
     local bottom = BarTop() + TL.TAB.drawerTuck
     for _, b in pairs(tabs) do
         b:ClearAllPoints()
-        b:SetPoint("BOTTOMLEFT", drawer, "TOPLEFT", TL.DRAWER_TAB_X + (b.slot - 1) * (TL.TAB.w - 4), -bottom)
+        b:SetPoint("BOTTOMLEFT", TL.frame, "TOPLEFT", D.open + TL.DRAWER_TAB_X + (b.slot - 1) * (TL.TAB.w - 4), -bottom)
+        -- (over the drawer's paper, under its roller's wood)
         b:SetFrameLevel(drawer:GetFrameLevel() + 2)
     end
 end
 TL.PlaceDrawerTabs = PlaceTabs
-DTab(1, "Map", "The way they went.", "map")
-DTab(2, "Companion", "Who was there, and what they did.", "company")
+-- (Pass 1e, 19 Dec: the drawer has no folder tabs on its top any more;
+-- TL.drawerTabs stays an empty table for older callers. Its one handle is
+-- the Way Map pull-tab on the right page's inside edge, UI_TaleWayTab.lua.
+-- The companion's card view below is left in place, unreachable: the
+-- delete step after Pass 3 takes it out.)
 
 -- the body of the drawer: the map scroll
 local mapView = CreateFrame("Frame", nil, drawer)
@@ -727,43 +752,9 @@ function TL.ShowCompanion(first)
     TL.LayPicks(tale)
     TL.ShowDrawer("company")
     pcall(TL.FillCardFigure, who)
+    TL.DrawerFigureSync()
 end
 TL.On("level:click", function(first) TL.ShowCompanion(first) end)
-
-function TL.ShowDrawer(view)
-    TL.drawerView = view
-    local map = view == "map"
-    mapView:SetShown(map)
-    card:SetShown(not map)
-    for v, b in pairs(tabs) do
-        b.SetActive(v == view)
-        b.Refresh()
-    end
-    PlaceTabs()
-    if not map and not card.key then TL.ShowCompanion(TL.companion) end
-end
-
-function TL.LayDrawer(tale, st)
-    TL.companion, card.key = nil, nil
-    TL.Mp = UI.wayMap
-    TL.FitScroll()
-    TL.OpenMap(st)
-    TL.times = TL.SceneTimes(TL.way, tale.scenes)
-    TL.SceneMaps(TL.way, tale.scenes, TL.times)
-    TL.ShowSlips(nil)
-    TL.ShowDrawer("map")
-end
-
--- (the first scene is marked and the map waits at the door)
-TL.On("opened", function()
-    if TL.layout ~= "folio" then return end
-    if TL.OpenOnDungeon() then TL.at = nil end
-end)
-TL.On("closed", function()
-    if TL.Mp and TL.Mp.KeepInBook == TL.KeepMark then TL.Mp.KeepInBook = nil end
-    local Mp = TL.Mp
-    if Mp and Mp.host == TL.mapHost and UI.CloseWay then UI.CloseWay() end
-end)
 
 -- ---------------------------------------------------------
 -- The rolled map of a field note: two rollers with a band of paper
@@ -772,7 +763,9 @@ end)
 -- ---------------------------------------------------------
 local tube = TL.Part("note", CreateFrame("Button", nil, TL.frame))
 tube:SetSize(210, 120)
-tube:SetPoint("TOPLEFT", TL.frame, "TOPLEFT", TL.NoteX + TL.NOTE.w + 40, -470)
+-- (1.4: on the right page, level, in its middle; the field note fills the left)
+TL.TUBE = { x = TL.RIGHT.x + math.floor((TL.RIGHT.w - 210) / 2), y = 470 }
+tube:SetPoint("TOPLEFT", TL.frame, "TOPLEFT", TL.TUBE.x, -TL.TUBE.y)
 local tRollA = Tex(tube, "scroll-roller-top.png", "ARTWORK")
 tRollA:SetPoint("TOP", 0, 0)
 tRollA:SetSize(210, 35)
@@ -786,27 +779,35 @@ tRollB:SetSize(210, 35)
 tube.label = Text(tube, "italic", 13, "CENTER")
 tube.label:SetPoint("TOP", tube, "BOTTOM", 0, -4)
 tube.label:SetWidth(210)
-tube.label:SetText("|cffd9c49bthe map, rolled|r")
+tube.label:SetText("|cff" .. TL.MUTED .. "the map, rolled|r")
 TL.tube = tube
-tube:SetScript("OnEnter", function(self)
-    TL.Tip("tube", "The map, rolled", self.route and "A road was kept. Click to unroll it."
-        or "No road worth drawing this time. The map stays rolled.")
-end)
+-- (19 Dec: no hover sentence; its own label names it)
 tube:SetScript("OnLeave", function() TL.LeavePerson("tube") end)
-tube:SetScript("OnClick", function(self)
-    if not self.route then return end
-    TL.noteMapOpen = not TL.noteMapOpen
-    drawer:SetShown(TL.noteMapOpen)
-    if TL.noteMapOpen then
-        TL.LayDrawer(TL.tale, TL.st)
-        TL.MoveMap(#TL.tale.scenes, true)
-    elseif TL.Mp and TL.Mp.host == TL.mapHost and UI.CloseWay then
-        UI.CloseWay()
+if TL.WatchClick then TL.WatchClick(tube, "rolled map") end
+-- the field note's map unrolls into the drawer (and the drawer's Map tab,
+-- or the tube again, rolls it up)
+function TL.ToggleNoteMap()
+    if not tube.route then return end
+    if TL.drawerOpen then
+        TL.CloseDrawer()
+        TL.noteMapOpen = false
+        return
     end
-end)
+    TL.LayDrawer(TL.tale, TL.st)
+    TL.OpenDrawer("map")
+    TL.noteMapOpen = true
+    TL.MoveMap(#TL.tale.scenes, true)
+end
+tube:SetScript("OnClick", function() TL.ToggleNoteMap() end)
 function TL.LayRolled(tale, st)
     TL.noteMapOpen = false
-    drawer:Hide()
     local run = ns.StoryMapRun and ns.StoryMapRun(st)
     tube.route = run ~= nil
+    if tube.route and TL.id and TL.drawerMemory[TL.id] == true then
+        TL.LayDrawer(tale, st)
+        TL.OpenDrawer("map", true)
+        TL.noteMapOpen = true
+        TL.MoveMap(#tale.scenes, true)
+    end
 end
+TL.On("layout", function(layout) if layout ~= "note" then TL.noteMapOpen = false end end)

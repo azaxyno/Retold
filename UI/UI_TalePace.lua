@@ -3,7 +3,7 @@ local UI = ns.UI
 local TL = UI.tale
 
 -- =========================================================
--- A dungeon's Page 2 as the run ledger (1.1.0, Ledger v2, the spec of
+-- A dungeon's Page 2 as the run ledger (1.1.0, Ledger v2, Neon's spec of
 -- 10 Dec, laid out as the approved spread mockups/two-pager-spread-v2.html,
 -- trimmed about 30 px). No title here: the left page's kicker names the
 -- place and the night. From the top, each block laid from a running top:
@@ -55,19 +55,28 @@ TL.ROLE_ART = { TANK = "roleTank", HEALER = "roleHeal", DAMAGER = "roleDps", DPS
 
 -- how the page stands (px), after the approved spread (mockups/
 -- two-pager-spread-v2.html, 10 Dec) trimmed by about 30 px; the whole must
--- end inside the budget
+-- end inside the budget.
+-- (1.4, wave 2, package 2C) The page is now the book's right column,
+-- TL.RIGHT: 512 wide (was 412) and 675 high (34 less: the head strip moved
+-- onto the paper above it). The width goes to the pieces: the vital strip
+-- spans the whole column, the pace's names and bars, the company's names
+-- and tags get longer; the words are a size larger (body 14 -> 15) and no
+-- caption is under 12. The height is the column's, less the foot where
+-- "Remembered from before" stands: what does not fit folds (TL.V2_FOLDS).
 TL.V2 = {
     top = 4,
-    vit = { w = 346, num = 22, cap = 12, h = 44, gap = 8 },
-    kicker = 18, kickSize = 13.5, gap = 6,
-    pace = { rowH = 20, minRowH = 15, maxH = 190, x0 = 141, barH = 11, barMax = 180, labelSize = 12.5, labelMin = 11 },
-    hlRow = 20, hlMax = 6,
-    row = 22, rowsMax = 5, nameX = 22, nameW = 102, tagX = 126, badgeW = 33,
-    hero = 62, small = 17, smallMax = 3,
-    budget = 680,
+    vit = { num = 23, cap = 12.5, h = 46, gap = 8 },
+    kicker = 19, kickSize = 14.5, gap = 6,
+    pace = { rowH = 21, minRowH = 16, maxH = 190, x0 = 176, barH = 11, barMax = 236, labelSize = 13.5, labelMin = 12 },
+    hlRow = 21, hlMax = 6, hlCols = 1, hlColGap = 16,
+    row = 23, rowsMax = 5, nameX = 24, nameW = 138, tagX = 168, badgeW = 38,
+    hero = 64, small = 19, smallMax = 3,
 }
 local V = TL.V2
-local W = R.w - 8            -- the rows stop short of the right edge
+local W = R.w - 8 - (TL.WAY_LANE or 0)  -- short of the right edge and the Way Map tab's lane
+V.vit.w = W
+-- the page's height for the blocks: the column, less the foot line
+V.budget = R.h - (TL.BEFORE_TOP or 40) - 4
 local INK_REST = { 0.23, 0.15, 0.09, 0.85 }
 local INK_LIT = { 0.86, 0.42, 0.16, 1 }
 local CRIMSON = { 0.62, 0.12, 0.08, 1 }
@@ -96,7 +105,7 @@ end
 -- a dotted leader between a label and its value (clipped by its anchors)
 TL.LEADER = string.rep(". ", 60)
 local function Leader(parent)
-    local fs = Text(parent, "body", 11)
+    local fs = Text(parent, "body", 12)
     fs:SetWordWrap(false)
     fs:SetText("|cff" .. TL.MUTED .. TL.LEADER .. "|r")
     fs:SetAlpha(0.5)
@@ -277,7 +286,7 @@ local function Row(b)
     b.label:SetPoint("LEFT", b, "LEFT", 0, 0)
     b.label:SetWidth(P.x0 - 6)
     b.label:SetWordWrap(false)
-    b.note = Text(b, "italic", 12.5)
+    b.note = Text(b, "italic", 13.5)
     b.note:SetWordWrap(false)
 end
 local function Bar(i)
@@ -288,7 +297,7 @@ local function Bar(i)
     b.fill = b:CreateTexture(nil, "ARTWORK")
     b.fill:SetPoint("LEFT", b, "LEFT", P.x0 + 1, 0)
     b.fill:SetHeight(P.barH)
-    b.time = Text(b, "body", 13.5)
+    b.time = Text(b, "body", 14.5)
     b.time:SetWordWrap(false)
     b.dot = Dot(b, 7)
     b.crown = Tex(b, "ink-crown.png", "OVERLAY")
@@ -329,7 +338,7 @@ local function Star(i)
     s.tex = Tex(s, "ink-star.png", "ARTWORK")
     s.tex:SetSize(14, 14)
     s.tex:SetPoint("LEFT", s, "LEFT", 0, 0)
-    s.text = Text(s, "italic", 12.5)
+    s.text = Text(s, "italic", 13.5)
     s.text:SetPoint("LEFT", s.tex, "RIGHT", 2, 0)
     s.text:SetWordWrap(false)
     TL.paceStars[i] = s
@@ -375,7 +384,7 @@ function TL.PaceRows(p)
     table.sort(rows, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.kind == "boss" and b.kind ~= "boss" end)
     return rows
 end
-local STAR_W, FALL_W, CROWN_W = 56, 50, 18
+local STAR_W, FALL_W, CROWN_W = 60, 56, 18
 -- (1.1.0, every kind) a bar's kind: "boss" a lord that fell, "wall" a raid's
 -- lord still standing (an open bar, "14% left"), "place" a stretch of a day
 -- in the world; an untimed bar (an old book) is even, with no time beside it
@@ -494,7 +503,7 @@ function TL.LayPace(p, hardest)
                     end
                 end
             end
-            b.graveCount = b.graveCount or Text(b, "italic", 12.5)
+            b.graveCount = b.graveCount or Text(b, "italic", 13.5)
             b.graveCount:SetWordWrap(false)
             if graves and graves >= 4 then
                 b.graveCount:ClearAllPoints()
@@ -584,10 +593,10 @@ local function Cell(i)
     c.icon:SetSize(18, 18)
     c.icon:SetPoint("LEFT", 0, 0)
     c.icon:SetVertexColor(0.56, 0.23, 0.08)
-    c.label = Text(c, "title", 13.5)
+    c.label = Text(c, "title", 14.5)
     c.label:SetPoint("LEFT", 23, 0)
     c.label:SetWordWrap(false)
-    c.value = Text(c, "body", 14.5, "RIGHT")
+    c.value = Text(c, "body", 15.5, "RIGHT")
     c.value:SetPoint("RIGHT", c, "RIGHT", -2, 0)
     c.value:SetWordWrap(false)
     c.leader = Leader(c)
@@ -605,6 +614,8 @@ function TL.HighlightValue(h)
     if h.name and h.name ~= "" then return "|cff2f2014" .. h.name .. "|r" .. (num ~= "" and (" |cff" .. TL.MUTED .. "-|r " .. num) or "") end
     return num
 end
+-- (1.4) one a row on the whole column; when the page must fold, two a
+-- row (V.hlCols = 2), read across: every highlight stays
 local function LayHighlights(list, y)
     for _, c in ipairs(TL.hlCells) do c:Hide() end
     local k = Kicker("hl", "Run highlights")
@@ -612,20 +623,24 @@ local function LayHighlights(list, y)
     k.Place(y)
     local top = y + V.kicker
     local n = math.min(#list, V.hlMax)
+    local cols = math.max(1, math.min(2, V.hlCols or 1))
+    local cw = cols == 1 and W or math.floor((W - V.hlColGap) / 2)
     for i = 1, n do
         local h = list[i]
         local c = Cell(i)
         c.data = { title = h.label, lines = h.lines, t = h.t, scene = h.scene, kind = "highlight" }
         c.icon:SetTexture(ART .. (h.icon or "ink-quill.png"))
         c.label:SetText("|cff" .. TL.MUTED .. tostring(h.label) .. "|r")
-        c.value:SetText(TL.HighlightValue(h))
-        c.value:SetWidth(math.min(W - 40 - Width(c.label), Width(c.value) + 2))
+        c.label:SetWidth(0)
+        c:SetWidth(cw)
+        TL.FitHighlight(c, h, cw, i) -- (the value whole first: UI_TaleFit.lua)
+        local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
         c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", v2, "TOPLEFT", 0, -(top + (i - 1) * V.hlRow))
+        c:SetPoint("TOPLEFT", v2, "TOPLEFT", col * (cw + V.hlColGap), -(top + row * V.hlRow))
         c.hl:Hide()
         c:Show()
     end
-    return V.kicker + n * V.hlRow
+    return V.kicker + math.ceil(n / cols) * V.hlRow
 end
 
 -- ---------------------------------------------------------
@@ -636,15 +651,15 @@ TL.BADGES = { { key = "level", art = "ink-star.png", ember = true }, { key = "fa
 TL.BADGE_TIPS = { { "Level reached", "The level reached on this run" }, { "Falls", "How often they fell on this run" },
     { "Notable drops", "Notable things they found" }, { "Lines spoken", "Lines they said on this run" } }
 local legend = CreateFrame("Frame", nil, v2)
-legend:SetSize(4 * V.badgeW, 13)
+legend:SetSize(4 * V.badgeW, 15)
 legend.cells = {}
 TL.legendCells = legend.cells
 for i, b in ipairs(TL.BADGES) do
     local cell = CreateFrame("Frame", nil, legend)
-    cell:SetSize(V.badgeW, 13)
+    cell:SetSize(V.badgeW, 15)
     cell:SetPoint("LEFT", legend, "LEFT", (i - 1) * V.badgeW, 0)
     local t = Tex(cell, b.art, "ARTWORK")
-    t:SetSize(13, 13)
+    t:SetSize(15, 15)
     t:SetPoint("RIGHT", cell, "RIGHT", -3, 0)
     t:SetAlpha(0.7)
     cell.icon = t
@@ -670,17 +685,17 @@ local function RosterRow(i)
     r.role:SetPoint("LEFT", 0, 0)
     r.dot = Dot(r, 9)
     r.dot:SetPoint("CENTER", r.role, "CENTER", 0, 0)
-    r.name = Text(r, "title", 15)
+    r.name = Text(r, "title", 16)
     r.name:SetPoint("LEFT", V.nameX + 2, 0)
     r.name:SetWidth(V.nameW)
     r.name:SetWordWrap(false)
-    r.tag = Text(r, "italic", 13)
+    r.tag = Text(r, "italic", 14)
     r.tag:SetPoint("LEFT", V.tagX, 0)
     r.tag:SetWidth(TAG_W)
     r.tag:SetWordWrap(false)
     r.badges = {}
     for k, def in ipairs(TL.BADGES) do
-        local fs = Text(r, "body", 13.5, "RIGHT")
+        local fs = Text(r, "body", 14.5, "RIGHT")
         fs:SetWidth(V.badgeW - 3)
         fs:SetJustifyH("RIGHT")
         fs:SetPoint("LEFT", r, "LEFT", BADGES_X + (k - 1) * V.badgeW, 0)
@@ -844,17 +859,34 @@ function TL.SeeLedger(tale, used, vitalSize)
     if ns.Debug then ns.Debug("ui", "tale ledger v2: " .. fit .. "; " .. paced .. "; highlights " .. lit .. "; " .. co .. "; " .. tostring(TL.heroSeen)) end
 end
 
-function TL.LayLedgerV2(tale, st)
-    v2:Show()
-    -- (no title on this page: the left page's kicker names the place and night)
-    TL.fact:Hide()
-    TL.title:Hide()
-    TL.emblem:Hide()
-    if TL.emblemRim then TL.emblemRim:Hide() end
-    local L = tale.ledger or {}
+-- (1.4, package 2C) When the blocks do not fit the column, the page folds,
+-- one step at a time and only as far as it must: the highlights two a row
+-- (all kept), the pace's rows closer, the smaller finds into "and N more
+-- finds", then fewer highlights, then one company row less. Nothing is cut
+-- mid-line; what folded is in the self-check ("tale right").
+TL.V2_FOLDS = {
+    { key = "highlights two a row", set = { hlCols = 2 } },
+    { key = "pace closer", pace = { maxH = 150 } },
+    { key = "finds counted", set = { smallMax = 1 } },
+    { key = "four highlights", set = { hlMax = 4 } },
+    { key = "four company rows", set = { rowsMax = 4 } },
+    { key = "no smaller finds", set = { smallMax = 0 } },
+}
+-- the blocks as laid, top and height in page units (the self-check and the
+-- harness read them: no two may overlap)
+TL.rightBlocks = {}
+local function Block(name, y, h)
+    if h and h > 0 then TL.rightBlocks[#TL.rightBlocks + 1] = { name = name, y = math.floor(y), h = math.ceil(h) } end
+end
+
+local function LayOnce(tale, L)
+    TL.rightBlocks = {}
     local y = V.top
     local vBottom, vitalSize = LayVitals(L.vitals, y)
-    if vBottom and vBottom > 0 then y = vBottom + V.vit.gap end
+    if vBottom and vBottom > 0 then
+        Block("vitals", y, vBottom - y)
+        y = vBottom + V.vit.gap
+    end
     -- the pace of it
     local pk = Kicker("pace", "The pace of it")
     local hardest
@@ -865,29 +897,100 @@ function TL.LayLedgerV2(tale, st)
         pk.Place(y)
         pace:ClearAllPoints()
         pace:SetPoint("TOPLEFT", v2, "TOPLEFT", 0, -(y + V.kicker))
+        Block("pace", y, V.kicker + ph)
         y = y + V.kicker + ph + V.gap
     else
         pk.Hide()
     end
     local h = LayHighlights(L.highlights, y)
-    if h > 0 then y = y + h + V.gap end
+    if h > 0 then Block("highlights", y, h) y = y + h + V.gap end
     h = LayRoster(tale, y)
-    if h > 0 then y = y + h + V.gap end
+    if h > 0 then Block("company", y, h) y = y + h + V.gap end
     h = TL.LayHero(tale, y)
+    if h > 0 then Block("spoils", y, h) end
     y = y + h
+    return y, vitalSize
+end
+
+function TL.LayLedgerV2(tale, st)
+    v2:Show()
+    -- (no title on this page: the left page's kicker names the place and night)
+    TL.fact:Hide()
+    TL.title:Hide()
+    TL.emblem:Hide()
+    if TL.emblemRim then TL.emblemRim:Hide() end
+    local L = tale.ledger or {}
+    local keep, keepPace = {}, P.maxH
+    for k, v in pairs(V) do if type(v) ~= "table" then keep[k] = v end end
+    TL.rightFolded = {}
+    local y, vitalSize = LayOnce(tale, L)
+    for _, f in ipairs(TL.V2_FOLDS) do
+        if y <= V.budget then break end
+        for k, v in pairs(f.set or {}) do V[k] = v end
+        if f.pace then P.maxH = f.pace.maxH end
+        TL.rightFolded[#TL.rightFolded + 1] = f.key
+        y, vitalSize = LayOnce(tale, L)
+    end
+    for k, v in pairs(keep) do V[k] = v end
+    P.maxH = keepPace
     -- (a raid night keeps its quiet notes at the foot: a set made whole away
     -- from the halls, and the Alpha slip until it is put away; only in the room left)
     local RL = UI.raidLedger
     if RL and RL.LayAway and RL.LaySlip then
-        if tale.kind == "raid" and y + 6 + 22 <= V.budget then y = y + RL.LayAway(tale.raid, y + 6) end
-        if tale.kind == "raid" and y + 6 + 36 <= V.budget then y = y + RL.LaySlip(y + 6) end
+        if tale.kind == "raid" and y + 6 + 22 <= V.budget then
+            local a = RL.LayAway(tale.raid, y + 6)
+            Block("away note", y + 6, a > 0 and a - 4 or 0)
+            y = y + a
+        elseif RL.awayNote then RL.awayNote:Hide() end
+        if tale.kind == "raid" and y + 6 + 36 <= V.budget then
+            local sh = RL.LaySlip(y + 6)
+            Block("alpha slip", y + 6, sh > 0 and sh - 4 or 0)
+            y = y + sh
+        elseif RL.HideSlip then RL.HideSlip() end
     end
     TL.ledgerUsed = math.ceil(y)
     -- "Remembered from before" keeps its place at the foot
     TL.before:SetText("")
     TL.beforeRule:Hide()
     TL.SeeLedger(tale, TL.ledgerUsed, vitalSize)
+    TL.SeeRight(tostring(tale.kind or "?"))
     return TL.ledgerUsed
+end
+
+-- (1.4, package 2C) what the right column really drew, for the next logout:
+-- its width and height in screen pixels and its scale, each block's top and
+-- height, what folded, and the text sizes in pixels.
+function TL.SeeRight(kind, sizes)
+    local r = TL.right
+    local es = N(r.GetEffectiveScale and r:GetEffectiveScale() or 1, 1)
+    local ui = N(UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1, 1)
+    -- (the UI's units are 768 to the screen's height: a real pixel is that share of it)
+    local phys = 768
+    local GPS = _G.GetPhysicalScreenSize
+    if GPS then
+        local ok, _, h = pcall(GPS)
+        if ok and N(h, 0) > 0 then phys = N(h, 768) end
+    end
+    local k = es * phys / 768
+    local px = function(v) return math.floor(N(v, 0) * k + 0.5) end
+    local parts = {}
+    for _, b in ipairs(TL.rightBlocks or {}) do parts[#parts + 1] = string.format("%s y%d h%d", b.name, b.y, b.h) end
+    sizes = sizes or { body = 15.5, name = 16, caption = V.vit.cap, kicker = V.kickSize }
+    local sz = {}
+    for _, key in ipairs({ "body", "name", "caption", "kicker" }) do
+        if sizes[key] then sz[#sz + 1] = string.format("%s %.1fpx", key, sizes[key] * k) end
+    end
+    local line = string.format("%s: column %dx%d px (units %dx%d, scale %.2f of the screen's %.2f), parent %s, shown %s; blocks %s; folded %s; text %s",
+        tostring(kind), px(r:GetWidth()), px(r:GetHeight()), math.floor(N(r:GetWidth(), 0)), math.floor(N(r:GetHeight(), 0)), es, ui,
+        (r:GetParent() == TL.pageR) and "the right page" or "ELSEWHERE", tostring(r:IsVisible() and true or false),
+        #parts > 0 and table.concat(parts, ", ") or "none", (#(TL.rightFolded or {}) > 0) and table.concat(TL.rightFolded, ", ") or "nothing",
+        table.concat(sz, ", "))
+    TL.rightSeen = line
+    if ns.SelfCheckSeen then
+        ns.SelfCheckSeen("tale right", line)
+        ns.SelfCheckSeen("tale right " .. tostring(kind), line)
+    end
+    if ns.Debug then ns.Debug("ui", "tale right " .. line) end
 end
 function TL.HideLedgerV2()
     v2:Hide()

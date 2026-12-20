@@ -22,6 +22,26 @@ menu:SetSize(200, 10)
 menu:EnableMouse(true)
 menu:Hide()
 UI.ApplyStoryTomeLook(menu)
+-- (1.4 Round A) the same sepia frame as a closed picker (UI_PaperDropdown.lua):
+-- a 1-pixel edge, a lighter line inside it
+do
+    local EDGE, INNER = { 0.431, 0.329, 0.220, 1 }, { 1, 0.96, 0.88, 0.45 }
+    for _, spec in ipairs({ { EDGE, 0, 7 }, { INNER, 1, 6 } }) do
+        local c, i = spec[1], spec[2]
+        local t = {}
+        for k = 1, 4 do
+            t[k] = menu:CreateTexture(nil, "OVERLAY", nil, spec[3])
+            t[k]:SetTexture(UI.SOLID_TEX)
+            t[k]:SetVertexColor(c[1], c[2], c[3], c[4])
+        end
+        t[1]:SetPoint("TOPLEFT", i, -i) t[1]:SetPoint("TOPRIGHT", -i, -i) t[1]:SetHeight(1)
+        t[2]:SetPoint("BOTTOMLEFT", i, i) t[2]:SetPoint("BOTTOMRIGHT", -i, i) t[2]:SetHeight(1)
+        t[3]:SetPoint("TOPLEFT", i, -i) t[3]:SetPoint("BOTTOMLEFT", i, i) t[3]:SetWidth(1)
+        t[4]:SetPoint("TOPRIGHT", -i, -i) t[4]:SetPoint("BOTTOMRIGHT", -i, i) t[4]:SetWidth(1)
+    end
+end
+-- the rows' faces: the book's body type, a heading in the label face
+UI.MENU_FACE = { body = 13, label = 12 }
 if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "RetoldMenu") end
 UI.menu = menu
 
@@ -51,12 +71,30 @@ end
 
 function UI.CloseMenu() menu:Hide() end
 
+-- a row's face, set again each time it shows
+local function Face(b)
+    local kind = b.isHead and "label" or "body"
+    UI.BookFont(b.label, kind, UI.MENU_FACE[kind])
+    local words = b.label:GetText()
+    if words and words ~= "" then b.label:SetText("") b.label:SetText(words) end
+end
+local function Inset(it, heads) return ((it.check ~= nil) and 24) or ((heads and not it.head) and 16) or 5 end
+
 function UI.OpenMenu(anchor, items, opts)
     opts = opts or {}
     local w = opts.width or 200
     for _, b in ipairs(rows) do b:Hide() end
     local n, heads = 0, false
     for _, it in ipairs(items or {}) do if it.head then heads = true end end
+    -- (1.4 Round A) the menu grows to its longest row, so no word is cut
+    for i, it in ipairs(items or {}) do
+        local b = Row(i)
+        b.isHead = it.head and true or nil
+        b:SetText(tostring(it.text or ""))
+        Face(b)
+        local tw = tonumber(b.label.GetUnboundedStringWidth and b.label:GetUnboundedStringWidth() or b.label:GetStringWidth()) or 0
+        w = math.max(w, math.ceil(tw + Inset(it, heads) + 5 + 12 + 4))
+    end
     for _, it in ipairs(items or {}) do
         n = n + 1
         local b = Row(n)
@@ -82,12 +120,13 @@ function UI.OpenMenu(anchor, items, opts)
         end)
         if it.head or it.disabled or not it.fn then b:Disable() else b:Enable() end
         b.label:ClearAllPoints()
-        b.label:SetPoint("LEFT", (isCheck and 24) or ((heads and not it.head) and 16) or 5, 0)
+        b.label:SetPoint("LEFT", Inset(it, heads), 0)
         b.label:SetPoint("RIGHT", -5, 0)
         b.label:SetAlpha(it.head and 0.6 or (it.disabled and 0.5 or 1))
         b:Show()
     end
     menu.count = n
+    menu.items, menu.width = items, w
     menu:SetSize(w, 12 + math.max(1, n) * 22)
     menu:ClearAllPoints()
     anchor = anchor or UI.frame
@@ -133,3 +172,14 @@ function UI.MenuLines()
 end
 
 UI.frame:HookScript("OnHide", function() menu:Hide() end)
+-- (1.4 Round A) a book face the game took late: the open menu's rows again
+ns.Listen("fontLoaded", function()
+    if not menu:IsShown() then return end
+    for i = 1, menu.count or 0 do Face(rows[i]) end
+end)
+-- the face of a shown row's words (tests and the self-check)
+function UI.MenuFont(i)
+    local b = rows[i or 1]
+    if not b then return nil end
+    return (b.label:GetFont())
+end

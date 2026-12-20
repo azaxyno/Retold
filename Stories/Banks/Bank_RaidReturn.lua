@@ -87,7 +87,7 @@ local enUS = {
     } },
     -- the same lord stood the last time and stands still
     ["progress.wallStands"] = { need = { "progress", "wallStands", "lord" }, lines = {
-        "{Lord} had turned them back the last time, and was waiting still.",
+        "{Lord} had turned them back the last time, and waited still.",
         "The last time, {lord} had held. They had come to try the same door again.",
         "They knew what waited: {lord} had not fallen the last time.",
     } },

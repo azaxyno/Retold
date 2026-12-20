@@ -126,7 +126,7 @@ local enUS = {
         "{who}, in {place}, {when}.",
         "{who} said it in {place}, {when}.",
         "{who}, clear as anything, in {place}, {when}.",
-        "{who}, somewhere in {place}, {when}.",
+        "{who}, that night in {place}, {when}.",
         "That was {who}, in {place}, {when}.",
     } },
     ["quote.stranger"] = { need = { "quote" }, lines = {
@@ -192,7 +192,7 @@ local enUS = {
     } },
     ["chant.other.short"] = { need = { "quote" }, lines = { "{who}'s battle song in {place}.", "{who} sang it in {place}." } },
     ["chant.answered.short"] = { need = { "quote", "answered" }, lines = { "{who} sang it, {replier} answered.", "{who}'s battle song in {place}." } },
-    ["short.quote"] = { need = { "quote" }, lines = { "{who}, in {place}.", "{who} said it in {place}.", "{who}, somewhere in {place}." } },
+    ["short.quote"] = { need = { "quote" }, lines = { "{who}, in {place}.", "{who} said it in {place}.", "{who}, that night in {place}." } },
 
     -- finds
     ["find.worn"] = { need = { "item", "worn" }, lines = {
@@ -446,7 +446,8 @@ local enUS = {
     ["fall.hook"] = { need = { "foe", "hook" }, lines = {
         "{Foe}'s {hook} put you down in {place}, {when}.",
         "In {place}, {when}, you fell to {foe}'s {hook}.",
-        "You ran into {foe}'s {hook} in {place}, {when}.",
+        "You caught the worst of {foe}'s {hook} in {place}, {when}.",
+        "{Foe}'s {hook} put you on the floor in {place}, {when}.",
         "Out in {place}, {when}, {foe}'s {hook} had the last word.",
         "That road in {place}, {when}, ended at {foe}'s {hook}.",
     } },
@@ -458,7 +459,8 @@ local enUS = {
     ["owned.fall.hook"] = { need = { "fall", "foe", "hook" }, lines = {
         "{who}, right after {foe}'s {hook} put {them} down in {place}, {when}.",
         "Just back on {their} feet from {foe}'s {hook} in {place}, {when}, {who} said it.",
-        "{who}, in {place}, {when}, after meeting {foe}'s {hook}.",
+        "{who}, in {place}, {when}, after falling to {foe}'s {hook}.",
+        "{who}, in {place}, {when}, after catching the worst of {foe}'s {hook}.",
         "In {place}, {when}, {who} spoke up right after {foe}'s {hook}.",
         "After {foe}'s {hook} in {place}, {when}, {who} owned it.",
     } },
@@ -737,7 +739,6 @@ local enUS = {
     ["companion.did.laugh"] = { need = { "did" }, lines = { "laughed with you most of the way", "made you laugh more than once" } },
     ["companion.did.midnight"] = { need = { "did" }, lines = { "stayed on beside you past midnight", "kept you company past midnight" } },
     ["companion.did.errands"] = { need = { "did" }, lines = { "ran small errands with you", "shared the day's errands with you" } },
-
 }
 
 ns.NARRATOR_BANKS.recall = { enUS = enUS }

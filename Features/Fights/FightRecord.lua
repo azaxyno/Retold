@@ -22,7 +22,7 @@ ns.RegisterLogTag(60, "[SPELL]", "a big cooldown or crowd control cast.")
 ns.RegisterLogTag(70, "[CC]", "mind control, fear, stun, polymorph.")
 ns.RegisterLogTag(80, "[AGGRO]", "a foe turning on someone else.")
 ns.RegisterLogTag(85, "[INTERRUPT]", "a party member cut off a boss's or elite's spell.")
-ns.RegisterLogTag(90, "[DANGER] [SAVED] [DEATH] [REZ]", "near death; a save (how low, who saved them and with what, or their own potion or shield); a death and its foe (\"fell to Twilight Reaver's Arcing Smash\" or \"fell to a blow from ...\" names the last blow when the game tells it); a resurrection.")
+ns.RegisterLogTag(90, "[DANGER] [SAVED] [DEATH] [REZ]", "near death; a save (how low, who saved them and with what, or their own potion or shield); a death and its foe (\"fell to Twilight Reaver's Arcing Smash\" or \"fell to a blow from ...\" names the last blow when the game tells it, \"(a player)\" when the foe was another player); a resurrection.")
 ns.RegisterLogTag(100, "[PET] [PET DEATH]", "pets shown as \"Name (Family)\": \"Snips (Crab)\" is a crab named Snips. Use the name, write the creature.")
 
 local recentDeathTimes = {}
@@ -531,6 +531,8 @@ end
 --   "Maren fell to Twilight Reaver's Arcing Smash (last seen at 12% HP)"
 --   "Maren fell to a blow from Twilight Reaver (last seen at 12% HP)"
 --   "Maren died (a long fall)"
+-- (1.4) a foe that was another player adds "a player" to the brackets:
+--   "Maren fell to a blow from Grizzek Varn (a player, last seen at 12% HP)"
 -- Without it, as before: "Maren died (fighting Twilight Reaver, last
 -- seen at 12% HP)". NarratorRead.lua reads all of them: in the first
 -- form the foe is what stands before the last "'s ", so a blow with one
@@ -549,10 +551,11 @@ local function DeathText(who, fell, foe, hp)
     if fell and fell.env then return "[DEATH] " .. who .. " died" .. Tail(fell.env) end
     if fell and fell.foe then
         local blow, by = fell.blow, fell.foe:gsub("[%(%)]", "")
+        local player = fell.player and "a player" or nil
         if blow and not blow:find("'s ", 1, true) and not blow:find("[%(%),]") then
-            return "[DEATH] " .. who .. " fell to " .. by .. "'s " .. blow .. Tail(seen)
+            return "[DEATH] " .. who .. " fell to " .. by .. "'s " .. blow .. Tail(player, seen)
         end
-        return "[DEATH] " .. who .. " fell to a blow from " .. by .. Tail(blow and blow:gsub("[%(%),]", ""), seen)
+        return "[DEATH] " .. who .. " fell to a blow from " .. by .. Tail(player, blow and blow:gsub("[%(%),]", ""), seen)
     end
     if fell and fell.blow then
         return "[DEATH] " .. who .. " died" .. Tail(fought, "struck by " .. fell.blow:gsub("[%(%),]", ""), seen)
@@ -569,8 +572,22 @@ local function MemberName(name)
     return who
 end
 
+-- 1.4: the recap's part of a death signal (DeathBlow.lua) as the line
+-- reads it: { foe, blow } or { env }, or nil when the recap said nothing
+local function Fell(info)
+    if type(info) ~= "table" then return nil end
+    if info.env then return { env = info.env } end
+    local foe = info.foeFrom == "recap" and info.foe or nil
+    if foe or info.blow then return { foe = foe, blow = info.blow, player = foe and info.isPlayer == true or nil } end
+    return nil
+end
+
+-- your death whose recap is late: the line to mend when it comes
+local lateDeath
+
 local fellWhere, fellAt
-function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
+-- `death`: the playerDeath signal's info, for your own death
+function ns.RecordAdventureDeath(unitName, isSelf, killerInfo, death)
     local activeRun = ns.GetActiveAdventure()
     if not activeRun or activeRun.paused then return end
     local who = MemberName(unitName) or "Unknown"
@@ -593,14 +610,13 @@ function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
     lastHP[who] = nil
     ns.FightNoteDeath(who, isSelf)
     -- 0.8.1: your own death names the foe and the blow when the game's
-    -- death recap gives them (now, or a moment after the death)
-    local fell = isSelf and ns.DeathBlow and ns.DeathBlow() or nil
+    -- death recap gives them (now, or a moment after the death: then the
+    -- playerDeathBlow signal mends the line, ns.MendAdventureDeath)
+    local fell = isSelf and Fell(death) or nil
     local handle = PushTimeline(activeRun, PreciseStamp(), DeathText(who, fell, foe, hp))
-    if isSelf and not fell and ns.DeathBlow and C_Timer and C_Timer.After then
-        C_Timer.After(1, function()
-            local late = ns.DeathBlow()
-            if late then ns.UpdateTimeline(activeRun, handle, DeathText(who, late, foe, hp)) end
-        end)
+    lateDeath = nil
+    if isSelf and not fell and type(death) == "table" and death.pending then
+        lateDeath = { run = activeRun, handle = handle, who = who, foe = foe, hp = hp }
     end
 
     local now = GetTime()
@@ -642,6 +658,15 @@ function ns.RecordAdventureDeath(unitName, isSelf, killerInfo)
             bossThresholdsHit[activeBossName] = {}
         end
     end
+end
+
+-- The late recap of your last death (the playerDeathBlow signal): the
+-- same [DEATH] line, now naming the blow; nothing when the recap stayed silent
+function ns.MendAdventureDeath(info)
+    local d = lateDeath
+    lateDeath = nil
+    local late = d and Fell(info)
+    if late and d.handle then ns.UpdateTimeline(d.run, d.handle, DeathText(d.who, late, d.foe, d.hp)) end
 end
 
 function ns.RecordAdventureRez(casterName, targetName)

@@ -739,7 +739,8 @@ end
 function ns.NewTales()
     local out = {}
     for _, st in ipairs(ns.GetStories()) do
-        if not st.example and not ns.IsGift(st) and not st.taleRead and (st.story or "") ~= "" then
+        -- (1.4 Pass 1b: a book of solo play is never news: ns.BookIsNews)
+        if not st.example and not ns.IsGift(st) and not st.taleRead and (st.story or "") ~= "" and (not ns.BookIsNews or ns.BookIsNews(st)) then
             out[#out + 1] = st
         end
     end
@@ -752,7 +753,7 @@ function ns.StandTales(most)
     local out = ns.NewTales()
     for _, st in ipairs(ns.GetStories()) do
         if #out >= (most or 5) then break end
-        if st.taleRead and not st.example and not ns.IsGift(st) then out[#out + 1] = st end
+        if st.taleRead and not st.example and not ns.IsGift(st) and (not ns.BookIsNews or ns.BookIsNews(st)) then out[#out + 1] = st end
     end
     while #out > (most or 5) do table.remove(out) end
     return out
@@ -782,3 +783,60 @@ end
 function ns.MarkTalesTold(list)
     for _, st in ipairs(list or {}) do st.taleTold = true end
 end
+
+-- =========================================================
+-- (1.4 Round A) The day-after tale note: the note above the chat (the same
+-- parchment note as every other), not a window of its own. One rule for
+-- every moment that may send it: never sooner than Tale.NEWS_AFTER_LOGIN
+-- seconds after the login, never inside an instance, and only when quiet
+-- time says yes (ns.QuietMay("taleNews", trigger)). Its own Options switch
+-- is "taleNotice" (Notifications > A dungeon's tale, the next day).
+-- =========================================================
+ns.RegisterMessage("taleNews", { head = "Last night's tale", switch = "taleNotice" })
+Tale.NEWS_AFTER_LOGIN = 20
+
+-- Sends the note for the tales waiting since yesterday, once; true when sent
+function ns.TellTaleNews(now)
+    if ns.Get("taleNotice") == false then return false end
+    local list = ns.TalesToTell(now)
+    if #list == 0 then return false end
+    local st = list[1]
+    local id = st.id
+    local tale = ns.BuildTale and ns.BuildTale(st)
+    local say = tostring(st.instanceName or st.zone or "A dungeon") .. ", last night"
+    if #list > 1 then say = say .. " (+" .. (#list - 1) .. " more)" end
+    if tale and (tale.fact or "") ~= "" then say = say .. "\n" .. tale.fact end
+    local sent = ns.Tell({ kind = "taleNews", secs = 12, say = say, storyId = id,
+        buttons = { { label = "Read it", fn = function() ns.Notify("openBook", id) end } } })
+    if not sent then return false end
+    ns.MarkTalesTold(list)
+    ns.Debug("ui", "tale note: " .. #list .. " waiting")
+    return true
+end
+
+-- The one gate every moment goes through (login timer, new zone, a fight's
+-- end). `clock` is GetTime() (the tests pass their own).
+local loginAt
+function ns.TaleNewsMoment(trigger, now, clock)
+    clock = clock or (GetTime and GetTime()) or 0
+    if not loginAt or clock - loginAt < Tale.NEWS_AFTER_LOGIN then return false end
+    if IsInInstance then
+        local ok, inside = pcall(IsInInstance)
+        if ok and ns.SafeBool(inside) then return false end
+    end
+    if ns.QuietMay and not ns.QuietMay("taleNews", trigger) then return false end
+    return ns.TellTaleNews(now)
+end
+function ns.TaleNewsLogin(clock) loginAt = clock or (GetTime and GetTime()) or 0 end
+
+ns.On("PLAYER_LOGIN", function()
+    ns.TaleNewsLogin()
+    if C_Timer and C_Timer.After then C_Timer.After(Tale.NEWS_AFTER_LOGIN, function() ns.TaleNewsMoment("login") end) end
+end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() ns.TaleNewsMoment("zone") end)
+-- (a fight's end waits out quiet time's own few seconds after a fight)
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if C_Timer and C_Timer.After then
+        C_Timer.After((ns.QUIET_AFTER_FIGHT or 8) + 1, function() ns.TaleNewsMoment("fight over") end)
+    end
+end)

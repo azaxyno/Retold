@@ -169,10 +169,17 @@ end
 
 -- A friend's falls a memory may tell, in the book's order, one with a hook
 -- first: { { foe, hook, from, i }, ... }. who = the book's full name.
+-- (1.4, Neon sign-off B5) inside a dungeon or a raid, with the chronicler
+-- on, only a fall to a lord is remembered: never one to the trash between
+function Rc.LordsOnly(story)
+    return Rc.On() and (story.kind == "dungeon" or story.kind == "raid")
+end
 function Rc.FallsOf(story, ctx, who)
     local out = {}
+    local lordsOnly = Rc.LordsOnly(story)
     for i, e in ipairs(ctx.events) do
         local foe = e.kind == "death" and e.who and Member(story, e.who) == who and not InWipe(ctx.events, i) and Rc.FallFoe(ctx.events, i)
+        if foe and lordsOnly and not Rc.IsLord(foe, story, ctx.events) then foe = nil end
         if foe then
             local hook, from = Rc.Prop(foe, story, ctx.events)
             out[#out + 1] = { foe = foe, hook = hook, from = from, i = i }
@@ -188,23 +195,49 @@ end
 -- ---------------------------------------------------------
 -- fell: a friend's fall on a won night
 -- ---------------------------------------------------------
+-- (1.4) the hook told, as a key for the log (a reunion never tells it again soon)
+function Rc.HookKey(foe, hook)
+    if not (foe and hook) then return nil end
+    return tostring(Rc.Hash(tostring(foe):lower() .. "|" .. tostring(hook):lower()))
+end
+
+-- (1.4, Recall 2.0, A-Q6) one fall a book: a known friend's before a
+-- stranger's, a lord's blow before a creature's, a blow with a hook before
+-- a plain one, then the book's order. A one-run stranger's fall is told
+-- only with its hook and by class ("fell.stranger.hook"), and only when
+-- no known friend fell.
 ns.RegisterRecallKind("fell", { read = function(story, run, ctx)
     local out = {}
     if not Rc.On() or (ctx.size or 0) < 2 or not Rc.Won(ctx.events) then return out end
-    local had = {}
+    local had, best = {}, nil
     for _, e in ipairs(ctx.events) do
         local who = e.kind == "death" and Member(story, e.who)
-        if who and not had[who] and not (ctx.me and ns.SameCharacter(who, ctx.me)) and ctx.known(who) then
+        if who and not had[who] and not (ctx.me and ns.SameCharacter(who, ctx.me)) then
             had[who] = true
-            local f = Rc.FallsOf(story, ctx, who)[1]
-            if f then
-                out[#out + 1] = { tier = "silver", id = "fell|" .. who:lower(), who = who, person = who,
-                    group = f.hook and "fell.hook" or "fell.plain",
-                    facts = { who = true, foe = true, hook = f.hook and true or nil, fell = f.hook and true or nil },
-                    slots = { foe = Rc.FoeWord(f.foe, story, ctx.events), hook = f.hook }, moment = { words = { f.foe, First(who) } } }
+            local known = ctx.known(who)
+            for _, f in ipairs(Rc.FallsOf(story, ctx, who)) do
+                local class = (not known) and f.hook and Rc.ClassWord and Rc.ClassWord(story, who) or nil
+                if known or class then
+                    local lord = Rc.IsLord(f.foe, story, ctx.events)
+                    local rank = (known and 8 or 0) + (lord and 4 or 0) + (f.hook and 2 or 0)
+                    if not best or rank > best.rank or (rank == best.rank and f.i < best.f.i) then
+                        best = { rank = rank, f = f, who = who, known = known, class = class }
+                    end
+                end
             end
         end
     end
+    if not best then return out end
+    local f, who = best.f, best.who
+    local m = { tier = "silver", id = "fell|" .. who:lower(), who = who, person = who,
+        group = f.hook and "fell.hook" or "fell.plain",
+        facts = { who = true, foe = true, hook = f.hook and true or nil, fell = f.hook and true or nil },
+        slots = { foe = Rc.FoeWord(f.foe, story, ctx.events), hook = f.hook }, moment = { words = { f.foe, First(who) } },
+        hookKey = Rc.HookKey(f.foe, f.hook) }
+    if not best.known then
+        m.group, m.facts.class, m.facts.who, m.slots.class = "fell.stranger.hook", true, nil, best.class
+    end
+    out[1] = m
     return out
 end })
 
@@ -221,7 +254,7 @@ function Rc.CallbackOf(story, ctx)
     local f = Rc.FallsOf(story, ctx, who)[1]
     if f and f.hook then
         return { group = "person.fell", facts = { person = true, foe = true, hook = true, fell = true },
-            slots = { foe = Rc.FoeWord(f.foe, story, ctx.events), hook = f.hook } }
+            slots = { foe = Rc.FoeWord(f.foe, story, ctx.events), hook = f.hook }, hookKey = Rc.HookKey(f.foe, f.hook) }
     end
     -- a lord who turned you both back there and fell after
     for i, e in ipairs(ctx.events) do

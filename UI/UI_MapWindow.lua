@@ -519,7 +519,16 @@ function UI.OpenWay(adv, opts)
     if host ~= Mp.host then
         Mp.host = host
         f:SetParent(host or UIParent)
-        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        -- (1.4, wave 2: laid inside the book's drawer, the map takes the
+        -- book's layer and is no popup of its own, so Escape puts the
+        -- drawer away instead of wiping the map out of it)
+        local strata = host and host.GetFrameStrata and host:GetFrameStrata()
+        f:SetFrameStrata(strata or "FULLSCREEN_DIALOG")
+        f.hostedIn = host
+        if type(UISpecialFrames) == "table" then
+            for i = #UISpecialFrames, 1, -1 do if UISpecialFrames[i] == "RetoldWayFrame" then table.remove(UISpecialFrames, i) end end
+            if not host then table.insert(UISpecialFrames, "RetoldWayFrame") end
+        end
         -- (1.0.1: inside a host the map is drawn on the host's own paper)
         if Mp.stage and Mp.stage.paper then Mp.stage.paper:SetShown(not host) end
         if host then

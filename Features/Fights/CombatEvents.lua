@@ -35,7 +35,7 @@ ns.IsBossUnit = IsBossUnit
 -- raises ADDON_ACTION_FORBIDDEN ("blocked from an action only available to
 -- the Blizzard UI"), so Retold never registers it. Boss HP, pull ends and
 -- aggro come from the combat poller below; boss kills from ENCOUNTER_END
--- and dead units; your own deaths from PLAYER_DEAD.
+-- and dead units; your own deaths from the playerDeath signal.
 ns.combatLogAvailable = false
 
 
@@ -235,8 +235,6 @@ end
 -- =========================================================
 -- Combat events
 -- =========================================================
-local lastKillerByVictim = {}
-local recentLoggedDeaths = {}
 
 -- Threat events just make the next poll happen right away
 ns.On({ "UNIT_THREAT_SITUATION_UPDATE", "UNIT_THREAT_LIST_UPDATE" }, function()
@@ -343,14 +341,13 @@ ns.On("UNIT_POWER_UPDATE", function(_, unit)
     end
 end)
 
-ns.On("PLAYER_DEAD", function()
+-- 1.4: your own death comes as a signal (Features/Fights/DeathBlow.lua
+-- owns PLAYER_DEAD and the recap, one per death, feigned ones left out):
+-- the run's [DEATH] line is written now and mended when the recap is late
+ns.Listen("playerDeath", function(info)
     local selfName = ns.StripRealm(UnitName("player")) or "Player"
-    local now = GetTime()
-    if not recentLoggedDeaths[selfName] or (now - recentLoggedDeaths[selfName]) > 3 then
-        recentLoggedDeaths[selfName] = now
-        ns.RecordAdventureDeath(selfName, true, lastKillerByVictim[selfName])
-        -- the copy's Status line reads deaths from the combat buffer
-        local e = ns.PushLog(ns.logs.combat, ns.ColorText("died", ns.COLORS.death))
-        if e then e.at = time() end
-    end
+    ns.RecordAdventureDeath(selfName, true, nil, info)
+end)
+ns.Listen("playerDeathBlow", function(info)
+    if ns.MendAdventureDeath then ns.MendAdventureDeath(info) end
 end)

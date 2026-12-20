@@ -177,9 +177,11 @@ local function HookFrame(frame, name)
     pcall(frame.HookScript, frame, "OnHide", function() Seen("hidden") end)
     if frame.IsVisible and frame:IsVisible() then Seen("shown") end
 end
+ns.watchNames = ns.watchNames or {}
 function ns.WatchFrame(frame, name)
     if not frame or not frame.HookScript or frame.rpcWatch then return frame end
     frame.rpcWatch = name
+    if name ~= nil then ns.watchNames[tostring(name)] = true end
     if not ready then
         table.insert(watchQueue, { frame, name })
     elseif C_Timer and C_Timer.After then
@@ -188,6 +190,74 @@ function ns.WatchFrame(frame, name)
         HookFrame(frame, name)
     end
     return frame
+end
+
+-- (1.4 polish) TAB TIMINGS. A rail tab opens a window: PF.Begin(tag), the
+-- slow helpers add their time to it (PF.Time / PF.Add, with how many of
+-- their calls a cache answered), PF.Mark("click") after the click's own
+-- work and PF.Finish() on the next frame. The line reads
+-- "perf: library 84.1 ms in the click, 120.3 ms to the next frame |
+-- FitTitle 40x (32 cached) 12.0 ms, ...", in the debug log; the self-check
+-- keeps each tab's slowest line ("perf library") and the last few short
+-- ones ("perf tabs"). With no debugprofilestop nothing is timed.
+ns.perf = ns.perf or {}
+local PF = ns.perf
+function PF.Clock()
+    local fn = debugprofilestop
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn)
+    return ok and tonumber(v) or nil
+end
+function PF.Begin(tag)
+    local t0 = PF.Clock()
+    if not t0 then PF.cur = nil return end
+    PF.cur = { tag = tostring(tag), t0 = t0, parts = {}, order = {} }
+end
+function PF.Add(name, ms, cached)
+    local c = PF.cur
+    if not c then return end
+    local p = c.parts[name]
+    if not p then p = { n = 0, ms = 0, hit = 0 } c.parts[name] = p c.order[#c.order + 1] = name end
+    p.n = p.n + 1
+    p.ms = p.ms + (tonumber(ms) or 0)
+    if cached then p.hit = p.hit + 1 end
+end
+local function Pack(...) return { n = select("#", ...), ... } end
+function PF.Time(name, fn, ...)
+    if not PF.cur then return fn(...) end
+    local t = PF.Clock()
+    local r = Pack(fn(...))
+    PF.Add(name, (PF.Clock() or t) - t)
+    return unpack(r, 1, r.n)
+end
+function PF.Mark(stage)
+    local c = PF.cur
+    if not c then return end
+    c[stage] = (PF.Clock() or c.t0) - c.t0
+end
+function PF.Finish()
+    local c = PF.cur
+    if not c then return nil end
+    PF.cur = nil
+    local total = (PF.Clock() or c.t0) - c.t0
+    local parts = {}
+    table.sort(c.order, function(a, b) return c.parts[a].ms > c.parts[b].ms end)
+    for _, name in ipairs(c.order) do
+        local p = c.parts[name]
+        parts[#parts + 1] = string.format("%s %dx%s %.1f ms%s", name, p.n, p.hit > 0 and (" (" .. p.hit .. " cached)") or "", p.ms,
+            p.texts and (" (" .. tostring(p.texts) .. ")") or "")
+    end
+    local line = string.format("perf: %s %.1f ms in the click, %.1f ms to the next frame | %s", c.tag, tonumber(c.click) or total,
+        total, #parts > 0 and table.concat(parts, ", ") or "no slow helper ran")
+    ns.Debug("perf", line)
+    PF.worst = PF.worst or {}
+    if not PF.worst[c.tag] or total > PF.worst[c.tag] then
+        PF.worst[c.tag] = total
+        ns.SelfCheckNote("perf " .. c.tag, line)
+    end
+    ns.SelfCheckSeen("perf tabs", string.format("%s %.0f/%.0f ms", c.tag, tonumber(c.click) or total, total))
+    PF.last = line
+    return line
 end
 
 -- 0.8.1: a finding of this login for the self-check (the UI probes of
@@ -311,6 +381,10 @@ do
         local ok = pcall(seterrorhandler, function(msg, ...)
             local text = tostring(msg or "")
             if text:find("Retold", 1, true) then
+                -- (1.4.0: an error while the files still load means part of
+                -- the addon is missing; SavedData.lua then leaves the saved
+                -- file as it is for this session)
+                if not ns.LOAD_COMPLETE and ns.NoteLoadError then pcall(ns.NoteLoadError, text) end
                 if debugstack then
                     local ok2, st = pcall(debugstack, 3, 6, 0)
                     if ok2 and type(st) == "string" then ns.lastErrorStack = st:gsub("Interface[\\/]AddOns[\\/]", ""):sub(1, 400) end
@@ -362,6 +436,8 @@ end
 ns.On("PLAYER_LOGOUT", function()
     local okSize, kb = pcall(ns.SavedSizeKB)
     if okSize then session.saveKB = kb end
+    -- 1.4: always said, so a 0 proves the count was kept (ns.SafeRows, Core.lua)
+    if ns.HiddenListsSkipped then ns.SelfCheckNote("hidden aura lists skipped", ns.HiddenListsSkipped()) end
 end)
 
 -- Blocked actions that name Retold
@@ -484,9 +560,6 @@ function ns.BuildDebugReport()
         if not (db.logGroups or {})[g.key] then table.insert(off, g.key) end
     end
     add("Full Log groups off: " .. (#off > 0 and table.concat(off, ", ") or "none"))
-    local tabs = {}
-    for _, t in ipairs(db.tabs or {}) do table.insert(tabs, tostring(t.id)) end
-    add("Tabs: " .. table.concat(tabs, ", "))
     local run = ns.GetActiveAdventure()
     add(string.format("Saved runs: %d | Live run: %s | Companions: %d",
         #(db.adventures or {}), run and ((run.paused and "paused" or "recording") .. " (" .. (run.kind or "?") .. ")") or "none",
@@ -501,11 +574,6 @@ function ns.BuildDebugReport()
     end
     add(string.format("Names: last chat author raw [%s] | target UnitName [%s], full [%s], PVP name [%s]",
         tostring(st.lastRawAuthor or "-"), tostring(tName), tostring(tFull), tostring(tPvp)))
-    local q = ns.UI and ns.UI.quick
-    if q then
-        add(string.format("Quick copy: quick %s, armed %s, last text length %s",
-            tostring(ns.Get("quickCtrlC")), tostring(q.isArmed), tostring(q.textLen or 0)))
-    end
     -- 0.6.3: errors kept across sessions, and the last client checks
     local errs = type(db.errors) == "table" and db.errors or {}
     add("")

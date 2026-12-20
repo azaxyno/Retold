@@ -65,11 +65,51 @@ end
 -- 0.8.1: UI.Skin, the one call that draws every window, panel and button,
 -- is in UI_Paper.lua (loaded right after this file), with the paper look.
 
-function UI.Label(parent, text, template)
-    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontNormalSmall")
+-- (1.4 Round A) A plain text in the book's type. `style` is one of the
+-- book's words ("body", "strong", "label" for names and small heads,
+-- "head" for a heading), or a game template name read only for its size
+-- (Small and Normal 12, Large 16, Huge 20; Large and Huge in the label
+-- face). UI.BookText (UI_BookTheme.lua) is asked at call time: that file
+-- loads after this one. A text is never born from a game font object.
+UI.LABEL_SIZES = { Small = 12, Normal = 12, Large = 16, Huge = 20 }
+UI.LABEL_STYLES = { body = { "body", 12 }, strong = { "strong", 12 }, label = { "label", 12 }, head = { "label", 16 },
+    -- (the game's gold heading template stood for names and small heads)
+    GameFontNormal = { "label", 12 } }
+function UI.BookTextFor(parent, layer, style)
+    local t = style or "body"
+    local kind, size
+    local known = UI.LABEL_STYLES[t]
+    if known then
+        kind, size = known[1], known[2]
+    else
+        size = (t:match("Huge") and UI.LABEL_SIZES.Huge) or (t:match("Large") and UI.LABEL_SIZES.Large)
+            or (t:match("Small") and UI.LABEL_SIZES.Small) or UI.LABEL_SIZES.Normal
+        kind = size >= 16 and "label" or "body"
+    end
+    if UI.BookText then return UI.BookText(parent, layer or "OVERLAY", kind, size) end
+    local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+    pcall(fs.SetFont, fs, "Fonts\\FRIZQT__.TTF", size, "")
+    return fs
+end
+function UI.Label(parent, text, style)
+    local fs = UI.BookTextFor(parent, "OVERLAY", style)
     fs:SetJustifyH("LEFT")
     fs:SetText(text or "")
     return fs
+end
+
+-- (1.4 Round A) A test build says a fallback or a failed piece in ONE red
+-- chat line (each message once a session); a release only logs it.
+do
+    local said = {}
+    function UI.Loud(where, msg)
+        local line = tostring(where) .. ": " .. tostring(msg)
+        if ns.Debug then ns.Debug("ui", line) end
+        if said[line] or not (ns.IsTestBuild and ns.IsTestBuild()) then return end
+        said[line] = true
+        local cf = DEFAULT_CHAT_FRAME
+        if cf and cf.AddMessage then pcall(cf.AddMessage, cf, "|cffff2020Retold test build - " .. line .. "|r") end
+    end
 end
 
 -- (the tooltip, UI.Tooltip and UI.HideTooltip: UI_Tip.lua)
@@ -90,7 +130,15 @@ function UI.CreateSleekButton(parent, width, height, text, accentStyle)
     end
     btn.ApplyNormalLook = ApplyNormalLook
 
-    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    -- (1.4 Round A: every sleek button's words in the book's own type, the
+    -- small-word floor; UI.BookText is asked now, never at file load)
+    btn.labelKind = "strong"
+    if UI.BookText then
+        btn.label = UI.BookText(btn, "OVERLAY", "strong", UI.LABEL_SIZES.Small)
+    else
+        btn.label = btn:CreateFontString(nil, "OVERLAY")
+        pcall(btn.label.SetFont, btn.label, "Fonts\\FRIZQT__.TTF", UI.LABEL_SIZES.Small, "")
+    end
     btn.label:SetPoint("LEFT", 5, 0)
     btn.label:SetPoint("RIGHT", -5, 0)
     btn.label:SetJustifyH("CENTER")
@@ -290,4 +338,15 @@ do
             end
         end
     end)
+end
+
+-- (Build 6A: the new-study switch is gone with the old study; the study and
+-- its places are the only screens.)
+
+-- A warm scroll bar (UI_WarmScroll.lua) for a scroll frame made before that
+-- file loads: laid at once when it is there, else when it loads
+UI.warmQueue = {}
+function UI.WarmScrollLater(sc, opts)
+    if UI.WarmScroll then return UI.WarmScroll(sc, opts) end
+    UI.warmQueue[#UI.warmQueue + 1] = { sc, opts }
 end

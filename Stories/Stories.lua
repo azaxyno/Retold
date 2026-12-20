@@ -29,6 +29,8 @@ local STORY_META = { "code", "title", "zone", "instanceName", "kind", "startDate
     "realm",
     -- 0.6.4: the story scene (dungeon art)
     "ejInstance",
+    -- 1.4: the game's instance id (a book made from an open-world run has none: Recording/RunReport.lua)
+    "instanceID",
     -- 0.7.0: your look on the run (for shared books)
     "look",
     -- 1.1.0: a raid night's facts (Dev/RAID_CONTRACT.md)
@@ -210,6 +212,9 @@ function ns.SetSeasonStory(seasonId, rawStoryText, meta)
     meta = type(meta) == "table" and meta or {}
     for _, k in ipairs(SEASON_META) do st[k] = DeepCopy(meta[k]) end
     st.owner = meta.owner or meta.char or st.owner
+    -- (1.4: stamped with the version when made or rebuilt, so the Journal and
+    -- a shared bundle never call a season's book "from an older version")
+    st.addonVersion = ns.VERSION
     -- a telling the player put in (SetStoryText clears `quick`) stays: only
     -- the facts above follow the road
     if st.quick ~= true and (st.story or "") ~= "" then return true, st.id end
@@ -224,6 +229,66 @@ function ns.SetSeasonStory(seasonId, rawStoryText, meta)
     st.importedWith = ns.VERSION
     ApplyBook(st, cleaned)
     return true, st.id
+end
+
+-- 1.4: the book of a living volume (a character's road through one zone,
+-- or one month at level 60). Like a season's book it stands on no run:
+-- it carries `volumeId` and never a `runId`. The differences:
+--  * it is written again whenever the volume asks (lazily: on open and at
+--    logout), and a rebuild never makes it "new" again: its read mark
+--    and its first day on the shelf stay;
+--  * a telling the owner put in (SetStoryText clears `quick`) keeps its
+--    words and its scenes; only the small facts in `meta` follow the road;
+--  * "storyAdded" is told once, when the book is first made.
+-- vol: the volume (its `id` is the key; a plain id is taken too). scenes:
+-- the volume's cards for the pages, kept as given (a copy). meta: the
+-- facts a book keeps at its top level (owner, char, kind, zone, place,
+-- mapId, startTime, endTime, startDate, endDate, levelStart, levelEnd,
+-- deaths, look, gear, title). Returns ok, storyId, made (true the first time).
+local VOLUME_META = { "char", "kind", "zone", "place", "mapId", "startTime", "endTime", "startDate", "endDate",
+    "levelStart", "levelEnd", "deaths", "look", "gear" }
+function ns.SetVolumeStory(vol, rawStoryText, scenes, meta)
+    ns.EnsureDB()
+    local volumeId = type(vol) == "table" and vol.id or vol
+    if volumeId == nil or volumeId == "" or type(rawStoryText) ~= "string" or rawStoryText == "" then return false end
+    local st
+    for _, s in ipairs(Stories()) do
+        if type(s) == "table" and s.volumeId == volumeId then st = s break end
+    end
+    local made = false
+    if not st then
+        st = { id = NewStoryId(), volumeId = volumeId, quick = true }
+        table.insert(Stories(), 1, st)
+        made = true
+    end
+    st.runId = nil
+    meta = type(meta) == "table" and meta or {}
+    for _, k in ipairs(VOLUME_META) do
+        if meta[k] ~= nil then st[k] = DeepCopy(meta[k]) end
+    end
+    st.kind = st.kind or "world"
+    st.owner = meta.owner or meta.char or st.owner
+    st.addonVersion = ns.VERSION
+    if type(vol) == "table" then vol.storyId = st.id end
+    -- a telling the player put in stays, with its scenes
+    if not made and st.quick ~= true and (st.story or "") ~= "" then
+        ns.Debug("info", "volume book: facts refreshed, the owner's telling kept (" .. tostring(volumeId) .. ")")
+        return true, st.id, false
+    end
+    st.title = meta.title or st.title
+    local cleaned = ns.CleanStoryHeader(ns.NormalizeStoryText(rawStoryText))
+    local ok, colored = pcall(ns.AutoColorStory, cleaned, st)
+    if ok and type(colored) == "string" then cleaned = colored; st.autoColored = ns.AUTOCOLOR_VERSION end
+    st.story = cleaned
+    st.scenes = type(scenes) == "table" and DeepCopy(scenes) or nil
+    st.quick = true
+    st.importedAt = st.importedAt or time()
+    st.importedWith = ns.VERSION
+    ApplyBook(st, cleaned)
+    ns.Debug("info", string.format("volume book %s: %s, %d scenes", made and "made" or "written again",
+        tostring(volumeId), type(st.scenes) == "table" and #st.scenes or 0))
+    if made then ns.Notify("storyAdded", st.id) end
+    return true, st.id, made
 end
 
 -- =========================================================
@@ -291,6 +356,13 @@ function ns.ImportStory(rawStoryText, advId, storyId)
     if target and target.example then target = nil end
     local adv = ns.ImportRun(rawStoryText, advId, storyId)
     if adv then
+        -- 1.4 (Build 3): a pasted telling never makes a NEW book for solo
+        -- play (My Journey keeps it); a book that already stands, and a
+        -- zone volume's Tell it richer, are written as before
+        if ns.MintsBook and not ns.MintsBook(adv) and not ns.StoryForRun(adv.id) then
+            ns.Debug("run", "pasted telling refused: no book for solo play")
+            return false, nil, nil
+        end
         local ok, id = ns.SetAdventureStory(adv.id, rawStoryText)
         return ok, id, ok and adv or nil
     end
@@ -341,8 +413,9 @@ function ns.RelinkStories()
             local wantTitle = book and not book.title and not (book.edited or {}).title
             -- (a friend's book is theirs: never tied to a run of yours that
             -- began the same minute)
-            -- (1.1.0: a season's book stands on many runs, never one)
-            local wantRun = not st.runId and not st.shared and not st.example and not st.seasonId
+            -- (1.1.0: a season's book stands on many runs, never one;
+            -- 1.4: a volume's book on none)
+            local wantRun = not st.runId and not st.shared and not st.example and not st.seasonId and not st.volumeId
             -- (1.0: a book that needs neither is not read again at every
             -- login; with a few hundred books that was most of the login)
             local meta = {}
@@ -386,9 +459,16 @@ function ns.SetStoryText(storyId, rawStoryText)
     st.story = cleaned
     st.importedAt = time()
     -- (1.1.0: a season's book told by hand or by an AI is the player's
-    -- now; the next repeat of the road no longer writes it over)
-    if st.seasonId then st.quick = nil end
+    -- now; the next repeat of the road no longer writes it over; 1.4: a
+    -- volume's book the same)
+    if st.seasonId or st.volumeId then st.quick = nil end
     ApplyBook(st, cleaned)
+    -- (1.4: the moments a volume gathers after this telling are counted
+    -- from here, on every telling put in, so the pages can say how many)
+    if st.volumeId and ns.VolumeOf and ns.VolumeToldAt then
+        local vol = ns.VolumeOf(st.volumeId)
+        if vol then ns.VolumeToldAt(vol) end
+    end
     return true, st.id
 end
 
@@ -419,7 +499,11 @@ function ns.DeleteStory(storyId)
             -- 0.6.6: it leaves its chronicle too
             if ns.RemoveStoryFromChronicle then ns.RemoveStoryFromChronicle(storyId) end
             local shelf = list[i].shelf
+            local gone = { id = storyId, runId = list[i].runId, seasonId = list[i].seasonId, volumeId = list[i].volumeId }
             table.remove(list, i)
+            -- 1.4: data code hears which book went (a volume's facts go with
+            -- its book)
+            ns.Notify("storyDeleted", gone)
             -- (1.0.1, the author: a deleted gift stayed on the shelf until the
             -- window was opened again: the shelves hear of it at once)
             ns.Notify("shelfChanged", shelf)

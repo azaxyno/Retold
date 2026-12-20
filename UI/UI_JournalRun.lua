@@ -2,14 +2,14 @@ local ADDON_NAME, ns = ...
 local UI = ns.UI
 
 -- =========================================================
--- The Journal's right page (0.8.3): the chosen run at a glance. Its head
+-- The run's page (0.8.3, the Journal's right page; 1.4.0 the Library lends it): the chosen run at a glance. Its head
 -- (icon, name, kind, day, time of day, length, the counts), Who was there
 -- (class colours), Moments (your marks first with a red ribbon, the
 -- automatic ones with a small ring, each with the real words said around
 -- it, through MarkWords), What happened, and the run's book behind one
 -- link in red ink. The bottom corners: Tell it richer... and Delete run.
--- UI_Adventures.lua owns the page (UI.adventures) and calls A.FillPage and
--- A.LayoutBody.
+-- UI_Adventures.lua owns the page's table (UI.adventures); the Library lends
+-- the page through A.LendPage and A.ShowRun (UI_AdvDrafts.lua).
 -- =========================================================
 local A = UI.adventures
 local MEDIA = "Interface\\AddOns\\Retold\\Media\\Book\\"
@@ -18,7 +18,7 @@ local MEDIA = "Interface\\AddOns\\Retold\\Media\\Book\\"
 -- The right page: the chosen run at a glance
 -- ---------------------------------------------------------
 A.right = CreateFrame("Frame", nil, A.recView)
-A.right:SetPoint("TOPLEFT", A.list, "TOPRIGHT", 10, 0)
+A.right:SetPoint("TOPLEFT", 0, 0)
 A.right:SetPoint("BOTTOMRIGHT", 0, 0)
 
 A.hero = CreateFrame("Frame", nil, A.right)
@@ -35,7 +35,7 @@ do
     A.heroIcon:SetPoint("BOTTOMRIGHT", -2, 2)
     A.heroIcon:SetTexture(UI.ICONS.ADVENTURES); A.heroIcon:SetTexCoord(ns.IconCoords(UI.ICONS.ADVENTURES))
     local function HeroLine(template, below)
-        local fs = A.hero:CreateFontString(nil, "OVERLAY", template)
+        local fs = UI.BookTextFor(A.hero, "OVERLAY", template)
         if below then fs:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -2) else fs:SetPoint("TOPLEFT", iconFrame, "TOPRIGHT", 10, 0) end
         fs:SetWidth(200)
         fs:SetJustifyH("LEFT")
@@ -86,7 +86,7 @@ A.bodyChild:SetSize(300, 10)
 A.body:SetScrollChild(A.bodyChild)
 
 local function Text(template)
-    local fs = A.bodyChild:CreateFontString(nil, "OVERLAY", template or "GameFontHighlight")
+    local fs = UI.BookTextFor(A.bodyChild, "OVERLAY", template)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(true)
     if fs.SetSpacing then fs:SetSpacing(2) end
@@ -108,7 +108,7 @@ A.whatText = Text()
 A.seal = UI.CreateSleekButton(A.bodyChild, 120, 24, "Read the book", "danger")
 do
     local s = A.seal
-    s.label:SetFontObject("GameFontNormal")
+    UI.BookFont(s.label, "strong", 12)
     s.rpcLabelSized = true
     s:SetWidth(math.ceil((s.label:GetStringWidth() or 90) + 16))
     s.tipTitle = "|cffffd100Read the book|r"
@@ -132,16 +132,70 @@ local function MomentRow(i)
     r = CreateFrame("Frame", nil, A.bodyChild)
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetPoint("TOPLEFT", 0, 0)
-    r.when = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.when = UI.BookText(r, "OVERLAY", "body", 12)
     r.when:SetPoint("TOPLEFT", 20, 0)
     r.when:SetJustifyH("LEFT")
     r.when:SetWordWrap(false)
-    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.text = UI.BookText(r, "OVERLAY", "body", 12)
     r.text:SetPoint("TOPLEFT", r.when, "BOTTOMLEFT", 0, -2)
     r.text:SetJustifyH("LEFT")
     r.text:SetWordWrap(true)
     A.moms[i] = r
     return r
+end
+
+-- The head's lines as wide as the page, the head as tall as its lines,
+-- then the body
+function A.LayoutRight()
+    local lineW = math.floor((A.rightW or A.hero:GetWidth() or 0) - 62)
+    if lineW > 40 then
+        for _, fs in ipairs({ A.heroTitle, A.heroMeta, A.heroStats }) do fs:SetWidth(lineW) end
+    end
+    local heroH = 6 + (A.heroTitle:GetStringHeight() or 14) + (A.heroMeta:GetStringHeight() or 12) + (A.heroStats:GetStringHeight() or 12)
+    A.hero:SetHeight(math.max(52, math.ceil(heroH)))
+    A.LayoutBody()
+end
+
+-- ---------------------------------------------------------
+-- (1.4 window, wave 3, package 3C) The run's page lent to the Adventures
+-- place (UI_AdvDrafts.lua): the same page, laid on another parent at a
+-- scale of its own, and given back to the Journal when it is put away.
+--   A.LendPage(parent, x, y, w, h, scale)  w, h in the parent's units
+--   A.ShowRun(adv, isLive)                 fills and lays it for that run
+--   A.ReturnPage()                         back on the Journal's own view
+-- ---------------------------------------------------------
+function A.LendPage(parent, x, y, w, h, scale)
+    if not parent then return false end
+    scale = tonumber(scale) or 1
+    A.lent, A.lentScale = parent, scale
+    A.right:SetParent(parent)
+    A.right:ClearAllPoints()
+    pcall(A.right.SetScale, A.right, scale)
+    A.right:SetPoint("TOPLEFT", parent, "TOPLEFT", x / scale, -y / scale)
+    A.right:SetSize(w / scale, h / scale)
+    A.rightW = math.floor(w / scale)
+    A.right:Show()
+    return true
+end
+
+function A.ShowRun(adv, isLive)
+    if type(adv) ~= "table" then return false end
+    ns.state.selectedAdventureId = adv.id
+    A.FillPage(adv, isLive and true or false)
+    A.LayoutRight()
+    return true
+end
+
+function A.ReturnPage()
+    if not A.lent then return false end
+    A.lent, A.lentScale = nil, nil
+    A.right:SetParent(A.recView)
+    pcall(A.right.SetScale, A.right, 1)
+    A.rightW = nil
+    A.right:ClearAllPoints()
+    A.right:SetPoint("TOPLEFT", 0, 0)
+    A.right:SetPoint("BOTTOMRIGHT", 0, 0)
+    return true
 end
 
 -- The right page's parts stacked from the top, each at its height
@@ -266,6 +320,7 @@ local WHY_LINES = {
     party_afk = "Nothing recorded during this outing.",
     raid_same_lockout = "Same raid lockout again: waiting under Not bound.",
     raid_repeat_quiet = "A routine return to the raid: waiting under Not bound.",
+    solo_journey = "A day on your own: kept in My Journey, not bound as a book.",
 }
 A.WHY_LINES = WHY_LINES
 
@@ -368,7 +423,7 @@ function A.FillPage(adv, isLive)
         A.seal:SetText("Read the book")
         A.seal.tipTitle = "|cffffd100Read the book|r"
         A.seal.tipText = "Opens its book: " .. ns.StripColors(ns.GetBookInfo(st).name or "") .. "."
-    elseif adv.capture == "quiet" and ns.BookWorthy(adv) then
+    elseif adv.capture == "quiet" and ns.BookWorthy(adv) and ns.MintsBook(adv) then
         local why = A.QuietReason(adv)
         A.seal:Show()
         A.seal:SetText("Make the book")
@@ -378,7 +433,7 @@ function A.FillPage(adv, isLive)
             A.sealNote:SetText("|cff7a6a50" .. why .. "|r")
             A.sealNote:Show()
         end
-    elseif ns.BookWorthy(adv) then
+    elseif ns.BookWorthy(adv) and ns.MintsBook(adv) then
         A.seal:Show()
         A.seal:SetText("Create book")
         A.seal.tipTitle = "|cffffd100Create book|r"
@@ -399,7 +454,8 @@ function A.FillPage(adv, isLive)
     A.copyLink:SetText(st and not st.quick and "Tell it again..." or "Tell it richer...")
     A.copyLink:SetWidth(UI.ButtonWidth and UI.ButtonWidth(A.copyLink) or A.copyLink:GetWidth())
     A.seal:SetWidth(math.ceil((A.seal.label:GetStringWidth() or 90) + 16))
-    A.copyLink:Show()
+    -- (1.4 Build 3: a solo session with no book has no telling to ask for)
+    A.copyLink:SetShown(st ~= nil or ns.MintsBook(adv))
     A.wayLink:Show()
     A.delBtn:SetShown(not isLive)
 end
@@ -412,7 +468,7 @@ end
 -- (each asks first; Keep is the real no).
 -- =========================================================
 function A.CreateMenu(anchor, adv)
-    if type(adv) ~= "table" then return end
+    if type(adv) ~= "table" or not ns.MintsBook(adv) then return end
     UI.OpenMenu(anchor, {
         { text = "Create the book", head = true },
         { text = "Quick: the built-in writer", fn = function() A.ReadBook(adv) end },
@@ -427,13 +483,13 @@ function A.DeleteBoth(adv)
     local name = ns.StripColors(tostring(adv.title or "Adventure"))
     A.AskTwice("|cffffd100Delete \"" .. name .. "\" and its book?|r\n|cffd7c4a3Neither can be brought back.|r",
         "|cffffd100Really delete the adventure and its book?|r\n|cffd7c4a3Once the adventure is gone, no new book can be made from it.|r",
-        "|cffff6b6bDelete both|r", function()
+        "|cffa0302aDelete both|r", function()
             local ok, why = ns.DeleteRun(adv.id)
             if not ok then UI.SetStatus(why, "error") return end
             ns.DeleteStory(st.id)
             if ns.state.selectedAdventureId == adv.id then ns.state.selectedAdventureId = nil end
             UI.SetStatus(name .. " and its book deleted.", "good")
-            UI.RefreshAdventuresTab()
+            UI.RefreshRunViews()
         end)
 end
 
@@ -458,13 +514,14 @@ function A.RunMenu(anchor, adv, onlyDelete)
             items[#items + 1] = { text = "Read the book", fn = function() UI.OpenChronicle(st.id) end }
             items[#items + 1] = { text = st.quick and "Tell it richer with your own AI..." or "Tell it again with your own AI...",
                 fn = function() if UI.OpenTellRicher then UI.OpenTellRicher(adv) end end }
-        elseif ns.BookWorthy(adv) then
+        -- (1.4 Build 3: no book is made by hand for solo play)
+        elseif ns.BookWorthy(adv) and ns.MintsBook(adv) then
             items[#items + 1] = { text = "Create book: quick (built-in writer)", fn = function() A.ReadBook(adv) end }
             items[#items + 1] = { text = "Create book: richer (your own AI)...", fn = function() if UI.OpenTellRicher then UI.OpenTellRicher(adv) end end }
         end
     end
-    if st then items[#items + 1] = { text = "|cffff8a8aDelete the book|r", fn = function() A.DeleteBook(adv) end } end
-    items[#items + 1] = { text = "|cffff8a8aDelete the adventure|r", fn = function() A.DeleteRun(adv) end }
-    if st then items[#items + 1] = { text = "|cffff8a8aDelete the adventure and its book|r", fn = function() A.DeleteBoth(adv) end } end
+    if st then items[#items + 1] = { text = "|cffa0302aDelete the book|r", fn = function() A.DeleteBook(adv) end } end
+    items[#items + 1] = { text = "|cffa0302aDelete the adventure|r", fn = function() A.DeleteRun(adv) end }
+    if st then items[#items + 1] = { text = "|cffa0302aDelete the adventure and its book|r", fn = function() A.DeleteBoth(adv) end } end
     UI.OpenMenu(anchor, items, { width = 250, up = onlyDelete })
 end

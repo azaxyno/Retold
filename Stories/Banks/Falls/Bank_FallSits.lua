@@ -62,6 +62,51 @@ local enUS = {
         "It began with the one who had been keeping them on their feet.",
         "With the mending gone, the rest did not last long.",
         "Losing the one who kept them standing is never a good start." } },
+
+    -- (1.4, Solo Living Volumes) a fall on the open road, alone, with no run
+    -- (NarratorFalls.lua, F.Solo). Nobody else was there: no "the others".
+    --   sit.solo         no foe and no cause the game named
+    --   sit.solo.foe     a foe with no lines of its own and no kind ({foe})
+    --   sit.solo.player  an enemy player ({foe}, the full name)
+    --   sit.world.*      the world itself, by the cause the game gave: a long
+    --                    fall, deep water, exhaustion in open water, fire, lava,
+    --                    slime. Nobody is blamed; nothing felt.
+    ["sit.solo"] = { need = { "solo" }, lines = {
+        "{who} fell out on the road, and the road kept to itself what did it.",
+        "Something out on the road put {who} on the ground, and left no name behind.",
+        "{who} was struck down out there, and nobody wrote down by what." } },
+    ["sit.solo.foe"] = { need = { "solo", "foe" }, lines = {
+        "{foe} caught {who} alone on the road and put {them} on the ground.",
+        "{who} met {foe} on the road and did not walk away from it.",
+        "{foe} got the better of {who} out on the open road." } },
+    ["sit.solo.player"] = { need = { "solo", "player" }, lines = {
+        "{foe} cut {who} down on the open road.",
+        "{who} met {foe} on the road, and it was no beast that put {them} on the ground.",
+        "{foe} found {who} alone and left {them} lying in the road." } },
+    ["sit.world.falling"] = { need = { "world:falling" }, lines = {
+        "{who} misjudged a drop, and the ground did the rest.",
+        "{who} stepped off an edge that was a good deal higher than it looked.",
+        "{who} dropped a long way, and the landing was the end of it." } },
+    ["sit.world.drowning"] = { need = { "world:drowning" }, lines = {
+        "The water closed over {who}, and {who} did not come up in time.",
+        "{who} ran out of breath under the water.",
+        "{who} stayed under too long, and the deep water kept {them}." } },
+    ["sit.world.fatigue"] = { need = { "world:fatigue" }, lines = {
+        "{who} swam out past the point where strength runs out.",
+        "{who} went too far into open water, until {their} strength gave out.",
+        "Out in the far water, the strength of {who} simply ran out." } },
+    ["sit.world.fire"] = { need = { "world:fire" }, lines = {
+        "{who} stood too long in the flames.",
+        "Fire caught {who}, and {who} did not get clear of it.",
+        "{who} strayed into open flame and did not come out of it." } },
+    ["sit.world.lava"] = { need = { "world:lava" }, lines = {
+        "{who} put a foot wrong beside the molten rock, and that was enough.",
+        "The molten rock took {who}.",
+        "{who} strayed into burning rock and did not come out of it." } },
+    ["sit.world.slime"] = { need = { "world:slime" }, lines = {
+        "{who} waded into the green slime, and it ate through {them}.",
+        "The bubbling slime took {who}.",
+        "{who} stood too long in the bubbling green slime." } },
 }
 
 ns.NARRATOR_BANKS.fallsits = { enUS = enUS }

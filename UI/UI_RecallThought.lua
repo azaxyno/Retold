@@ -65,21 +65,25 @@ local function Ink(fs, c)
     fs:SetShadowOffset(1, -1)
 end
 
-local head = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+local head = UI.BookText(f, "OVERLAY", "body", 12)
+head:SetTextColor(1, 0.82, 0)
 head:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
 head:SetJustifyH("LEFT")
-local line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+local line = UI.BookText(f, "OVERLAY", "body", 12)
 line:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
 line:SetJustifyH("LEFT")
 line:SetJustifyV("TOP")
 line:SetWordWrap(true)
 if line.SetMaxLines then pcall(line.SetMaxLines, line, 2) end
-local who = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+local who = UI.BookText(f, "OVERLAY", "body", 12)
 who:SetPoint("TOPLEFT", line, "BOTTOMLEFT", 0, -3)
 who:SetJustifyH("LEFT")
-who:SetWordWrap(false)
+-- (1.4, Recall 2.0, A-Q3, noticed 638) the who-line may wrap to a second
+-- line (a tail made it run past one); a line still cut is logged
+who:SetWordWrap(true)
+if who.SetMaxLines then pcall(who.SetMaxLines, who, 2) end
 -- the book it came from: small, muted, a little apart
-local attr = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+local attr = UI.BookText(f, "OVERLAY", "body", 12)
 attr:SetPoint("TOPLEFT", who, "BOTTOMLEFT", 0, -L.attrGap)
 attr:SetJustifyH("LEFT")
 attr:SetWordWrap(false)
@@ -256,6 +260,32 @@ local function Tick(_, dt)
     end
 end
 
+-- (1.4, noticed 638) what the game really drew: a line the font cut short
+-- is said in the debug log and kept in the self-check (kind and trigger
+-- only, never a word of the memory), and the lines drawn are noted
+function T.Measure(m, banter)
+    local function Cut(fs)
+        if not (fs and fs.IsTruncated) then return nil end
+        local ok, v = pcall(fs.IsTruncated, fs)
+        return ok and v and true or false
+    end
+    local function Rows(fs, size)
+        local h = fs and fs.GetStringHeight and (fs:GetStringHeight() or 0) or 0
+        return math.max(1, math.floor(h / math.max(1, size) + 0.5))
+    end
+    local lineCut, whoCut = Cut(line), Cut(who)
+    local what = string.format("%s %s: memory %d lines, who %d lines%s", tostring(m.trigger), tostring(m.kind),
+        Rows(line, L.lineSize), Rows(who, L.whoSize), banter and " (banter)" or "")
+    if lineCut or whoCut then
+        ns.Debug("recall", "memory cut short on screen: " .. what .. (lineCut and ", the memory" or "") .. (whoCut and ", the who-line" or ""))
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("memory line cut", tostring(m.trigger) .. " " .. tostring(m.kind) .. (whoCut and " who" or "") .. (lineCut and " memory" or "")) end
+    else
+        ns.Debug("verbose", "memory drawn: " .. what)
+    end
+    if ns.SelfCheckSeen then ns.SelfCheckSeen("memory drawn", what) end
+    return lineCut, whoCut
+end
+
 local look = {}
 function look.Show(c)
     Stop()
@@ -279,6 +309,10 @@ function look.Show(c)
     Font(line, m.quote and "italic" or "body", L.lineSize)
     Ink(line, R.COLOR.cream)
     line:SetWidth(L.width)
+    -- (1.4, A-Q3) a banter: one voice a line, three lines in all at most
+    local banter = m.line2 and m.trigger ~= "flight"
+    if line.SetMaxLines then pcall(line.SetMaxLines, line, banter and 3 or 2) end
+    if banter then quoteLine = quoteLine .. "\n" .. tostring(m.line2) end
     line:SetText(R.Dress(quoteLine, m.names))
     Font(who, "body", L.whoSize)
     Ink(who, R.COLOR.who)
@@ -298,9 +332,12 @@ function look.Show(c)
         head:GetStringWidth() or 0, S.hasAttr and (attr:GetStringWidth() or 0) or 0))))
     f:SetWidth(w)
     local lh = math.max(line:GetStringHeight() or 0, L.lineSize + 4)
-    f:SetHeight(math.ceil(14 + 4 + lh + 3 + (whoLine ~= "" and 18 or 0) + (S.hasAttr and (L.attrGap + 14) or 0)))
+    local wh = whoLine ~= "" and math.max(18, (who:GetStringHeight() or 0) + 2) or 0
+    f:SetHeight(math.ceil(14 + 4 + lh + 3 + wh + (S.hasAttr and (L.attrGap + 14) or 0)))
+    T.Measure(m, banter)
     -- a flight is often flown with the map open: stand above it then
-    f:SetFrameStrata(m.trigger == "flight" and "FULLSCREEN_DIALOG" or "MEDIUM")
+    -- (a preview is asked for with the Options window open, which stands at DIALOG: it must show above it)
+    f:SetFrameStrata((m.trigger == "flight" or R.previewing) and "FULLSCREEN_DIALOG" or "MEDIUM")
     shade:SetVertexColor(0, 0, 0, ShadeStrength(m.trigger))
     -- the ink words
     open:SetWords("Open the book", R.COLOR.link, true)

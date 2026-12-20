@@ -169,12 +169,16 @@ local function OnSystem(msg)
 end
 
 local function OnPetChange()
-    if not Run() then return end
     local name = UnitExists("pet") and ns.SafeStr(UnitName("pet")) or nil
     local now = GetTime()
     if name and (now - C.tameAt) < 20 and name ~= C.petName then
         C.tameAt = 0
-        Line("milestones", string.format("[MILESTONE] %s tamed a new pet: %s", Me(), ns.FormatPet(name, ns.GetPetSpecies("pet"))))
+        -- (1.4) told with or without a recording: { name, species, at }
+        local species = ns.GetPetSpecies and ns.GetPetSpecies("pet") or nil
+        ns.Notify("petTamed", { name = name, species = species, at = time and time() or nil })
+        if Run() then
+            Line("milestones", string.format("[MILESTONE] %s tamed a new pet: %s", Me(), ns.FormatPet(name, species)))
+        end
     end
     C.petName = name or C.petName
 end
@@ -215,12 +219,14 @@ local function OnAchievement(id)
 end
 
 local function OnNewMount(mountID)
-    if not Run() then return end
     local name
     if C_MountJournal and C_MountJournal.GetMountInfoByID then
         local ok, n = pcall(C_MountJournal.GetMountInfoByID, mountID)
         name = ok and ns.SafeStr(n) or nil
     end
+    -- (1.4) told with or without a recording: { name, mountId, at }
+    ns.Notify("newMount", { name = name, mountId = ns.SafeNum(mountID), at = time and time() or nil })
+    if not Run() then return end
     Line("milestones", string.format("[MILESTONE] %s gained a new mount%s", Me(), name and (": " .. name) or ""))
 end
 

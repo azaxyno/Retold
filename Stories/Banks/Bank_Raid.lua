@@ -151,7 +151,7 @@ local enUS = {
     } },
     ["single.meet"] = { need = { "single" }, lines = {
         "Only {lord} waited inside.",
-        "{Lord} was the only one waiting there.",
+        "No other foe waited there but {lord}.",
         "The place held {lord}, and no other foe worth the name.",
     } },
     ["single.again"] = { need = { "single", "again" }, lines = {
@@ -162,7 +162,7 @@ local enUS = {
     ["single.first"] = { need = { "single", "wipes" }, lines = {
         "The first meeting with {lord} went badly.",
         "{Lord} threw {crowd} back at the first meeting.",
-        "The first time, {lord} was too much for them.",
+        "The first time, {lord} proved too much for them.",
     } },
     ["single.still"] = { need = { "single", "wall" }, lines = {
         "And still {lord} stood.",
@@ -173,7 +173,7 @@ local enUS = {
         "Next in the way stood {lord}.",
         "{Lord} waited further on.",
         "The way led on to {lord}.",
-        "Past that, {lord} was waiting.",
+        "Beyond that threshold lay {lord}.",
     } },
     -- every lord of an act fell, and the night went on
     ["act.done"] = { need = { "done" }, lines = {
@@ -230,7 +230,7 @@ local enUS = {
     } },
     ["tries.wall"] = { need = { "wipes", "wall" }, lines = {
         "Again and again {crowd} went in against {lord}, and again and again came out beaten.",
-        "{Lord} was a wall. {Crowd} broke on that wall, gathered, and broke again.",
+        "{Lord} stood as a wall. {Crowd} broke on that wall, gathered, and broke again.",
         "Time after time they went in against {lord}, and time after time it ended the same way.",
     } },
     ["tries.wall.on"] = { need = { "wipes", "wall" }, lines = {
@@ -266,14 +266,18 @@ local enUS = {
     } },
     ["spot.wallStand"] = { need = { "wallStand" }, lines = {
         "{Lord} did not fall that night.",
-        "When {crowd} stopped at last, {lord} was still standing.",
+        "When {crowd} stopped at last, {lord} still stood.",
         "{Lord} held to the end.",
     } },
     ["spot.final"] = { need = { "final", "killed" }, lines = {
         "Last of all came {lord}, and {lord} fell like the rest.",
         "{Lord} waited at the very end of the place, and {crowd} did not turn away.",
-        "At the end only {lord} was left, and soon not even that.",
+        "At the end only {lord} remained, and soon not even that.",
     } },
+    -- a lord with no saved name: the end is told of the place, never of "a lord"
+    ["spot.nameless"] = { need = { "nameless", "killed" }, lines = {
+        "In the end, the chamber was theirs.",
+        "When it was over, the chamber belonged to them." } },
     ["spot.lord"] = { need = { "lord", "killed" }, lines = {
         "{Crowd} brought down {lord}.",
         "{Lord} fell to {crowd}.",
@@ -288,7 +292,7 @@ local enUS = {
         "The longest stand of that stretch was made by {lord}, and it ended like the others.",
     } },
     ["spot.lordStands"] = { need = { "lord", "stands" }, lines = {
-        "{Lord} was met, and was not brought down.",
+        "They met {lord}, and the fight was not won.",
         "{Crowd} faced {lord} and left that fight unfinished.",
     } },
     ["fight.long"] = { need = { "long" }, lines = {
@@ -328,7 +332,7 @@ local enUS = {
     -- night saved of that fight; the plain inner.fall stays the fallback
     ["inner.fall.kill"] = { need = { "fall", "who", "inKill" }, lines = {
         "{who} dropped in the final push as {lord} fell.",
-        "{who} was put down before {lord} was beaten.",
+        "{who} was put down before {lord} fell.",
     } },
     ["inner.fall.wall"] = { need = { "fall", "who", "afterWall" }, lines = {
         "In another hard try against {lord}, {who} was put down.",
@@ -417,7 +421,7 @@ local enUS = {
         "{Crowd} kept its footing all night long.",
     } },
     ["end.single"] = { need = { "end", "the_single_foe", "killed" }, lines = {
-        "There had been only {lord} to face, and {lord} was down.",
+        "There had been only {lord} to face, and that fight was won.",
         "{Crowd} had come for {lord} alone, and went home with that done.",
         "One foe, and it was done: {lord} had fallen.",
     } },

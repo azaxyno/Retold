@@ -73,18 +73,18 @@ local function NewRow()
     r.face = r:CreateTexture(nil, "ARTWORK", nil, 2)
     r.face:SetPoint("CENTER", r.ring, "CENTER", 0, 0)
     Mask(r, r.face)
-    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.name = UI.BookText(r, "OVERLAY", "label", 12)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
-    r.epithet = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.epithet = UI.BookText(r, "OVERLAY", "body", 12)
     r.epithet:SetJustifyH("LEFT")
     r.epithet:SetWordWrap(false)
-    r.fact = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.fact = UI.BookText(r, "OVERLAY", "body", 12)
     r.fact:SetJustifyH("RIGHT")
     r.fact:SetWordWrap(false)
     r.fact:SetPoint("RIGHT", -6, 0)
     r.Look = function(self)
-        self.wash:SetShown(self.over or (self.key and self.key == ns.state.selectedPlayerKey))
+        self.wash:SetShown((self.over or (self.key and self.key == (P.pickedKey or ns.state.selectedPlayerKey))) and true or false)
         P.PinLook(self.pin, self.key, self.over)
     end
     r:SetScript("OnEnter", function(self)
@@ -99,6 +99,7 @@ local function NewRow()
     end)
     r:SetScript("OnClick", function(self, button)
         if not self.key then return end
+        if P.RoadClick and not RetoldDB.players[self.key] then return P.RoadClick(self, button) end
         if button == "RightButton" then P.OpenPersonMenu(self, self.key) else UI.OpenCompanion(self.key) end
     end)
     r.tipAnchor = "ANCHOR_RIGHT"
@@ -115,7 +116,7 @@ local function DrawFace(r, key, near, seen)
     local y = math.max(0, top - side * 0.06)
     r.face:SetTexture(tex)
     r.face:SetTexCoord(0.5 - side / 2, 0.5 + side / 2, y, math.min(1, y + side))
-    F.InkFigure(r.face, unknown)
+    F.InkFigure(r.face, unknown, true)
     local c = near and TEAL or BRASS
     r.ring:SetVertexColor(c[1], c[2], c[3], 1)
     r.near = near and true or nil
@@ -161,7 +162,10 @@ function L.Fill(keys, near, top, bottom, pinnedHere)
             DrawFace(r, key, isNear)
             local cf = ns.CompanionLook(key).classFile
             -- (their class crest before the name)
-            r.name:SetText(cf and UI.ClassName(key, cf, 14) or ("|cff" .. PA.headHex .. key .. "|r"))
+            -- (Round B2: as big as the row allows, 18 in a tall row, 16 in most, 14 at the least)
+            local crestS = rowH >= 36 and 18 or rowH >= 28 and 16 or 14
+            L.crestSeen = crestS .. " in a " .. rowH .. " row"
+            r.name:SetText(cf and UI.ClassName(key, cf, crestS) or ("|cff" .. PA.headHex .. key .. "|r"))
             local kind = (data.kind == "npc" and "NPC") or (data.kind == "pet" and "Companion pet") or nil
             local ep = P.Trim(data.epithet)
             local sub = ep ~= "" and ep or (kind or P.WhoLine(data))
@@ -187,11 +191,28 @@ function L.Fill(keys, near, top, bottom, pinnedHere)
                 "|cff8f9ba8Click for their page; right-click to pin.|r"
             r:Look()
             r:Show()
+        elseif key and P.FillRoadRow then
+            -- (1.4, Everyone Met on the open book: a face from the road)
+            if not r then
+                r = NewRow()
+                L.rows[i] = r
+            end
+            r:ClearAllPoints()
+            r:SetSize(W - 8, rowH)
+            r:SetPoint("TOPLEFT", 4, -(top + (i - 1) * rowH))
+            r.ring:SetSize(faceS, faceS)
+            r.paper:SetSize(faceS - 3, faceS - 3)
+            r.face:SetSize(faceS - 3, faceS - 3)
+            r.rule:Hide()
+            r.line:Show()
+            P.FillRoadRow(r, key, W, faceS)
+            r:Show()
         elseif r then
             r.key = nil
             r:Hide()
         end
     end
+    if P.InkRows then P.InkRows() end
 end
 
 -- (the faces from the road, UI_CompanionTabs.lua, draw rows the same way)

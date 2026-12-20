@@ -27,6 +27,8 @@ do
           tip = "On (default): when an adventure becomes a book by itself, a note says so, with Open it, Tell it richer and Forget. Off: the book still goes on your shelf, quietly." },
         { key = "runNotes", label = "My recording",
           tip = "On (default): short notes about a recording while the window is closed: it started, it stopped, it is still writing after you left a dungeon, it became the dungeon's story. Off: none of them (a problem is still shown)." },
+        { key = "volumeNotes", label = "A new solo volume opens",
+          tip = "On (default): one short note, the first time a solo volume opens, says where to find it. It asks nothing. Off: volumes still open, quietly." },
         { key = "metAgain", label = "Met again",
           tip = "On (default): when a companion joins your group or comes into view after a while apart, a note says when and where you last saw them, with Open and Target (out of combat). At most once per person per evening." },
         { key = "finishAsk", label = "Finishing a book",

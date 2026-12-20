@@ -17,13 +17,14 @@ do
         function(key) return not (RetoldDB.capture and RetoldDB.capture[key] == false) end,
         function(key, on) RetoldDB.capture = RetoldDB.capture or {}; RetoldDB.capture[key] = on end,
         { prefix = "RetoldOptCap_", gapAbove = 2 })
+    sec:Text("Retold never reads whispers from players.", { gapAbove = 2 })
     sec:Rows({
         { key = "versionCheck", label = "Update notices",
           tip = "Sends only Retold's version number to your group and guild (and to a player you share a book with who does not answer), through the game's addon messages, and shows a note once when someone has a newer version. Nothing else is ever sent. Off: nothing is sent or read." },
         { key = "partyBookNote", label = "Party book notes",
           tip = "When you start recording a book in a group, tells the other Retold copies in your group that a tale becomes a book (only that, and whether it is a dungeon or an adventure; never from a raid), through the game's addon messages, and shows you a quiet note when someone in your group starts one. Never chat, and players without Retold see nothing. Off: nothing is sent or read." },
         { key = "readRpProfiles", label = "Read RP profiles",
-          tip = "If you use Total RP 3 or MyRolePlay: reads the RP profiles that addon already received (title, what they are doing now, the start of their description) for your copies, your stories and the Companions pages, and keeps a short copy for your companions and the people you met. Read only: nothing is asked for, sent or changed in that addon. Off: nothing is read, and the copies are deleted." },
+          tip = "If you use Total RP 3 or MyRolePlay: reads the RP profiles that addon already received (title, what they are doing now, the start of their description) for your stories and the Companions pages, and keeps a short copy for your companions and the people you met. Read only: nothing is asked for, sent or changed in that addon. Off: nothing is read, and the copies are deleted." },
         { key = "keepErrors", label = "Keep error reports",
           tip = "Keeps Retold's own last 20 errors (with the addon and game version, never chat) in its saved file, so a bug report needs no second try, with a self-check of its own windows and animations (which opened, which played). /retold debug shows them; /retold debug clear deletes them." },
         { key = "storySharing", label = "Who may offer you a story", names = { OFF = "Nobody", FRIENDS = "Friends, guild, group", ANYONE = "Anyone" },
@@ -92,19 +93,18 @@ do
         end, "tool")
     local linkBtn = K.Button(sec.frame, "Feedback link",
         "The address of Retold's page for ideas and bug reports, to copy into your browser.", function() UI.OpenFeedback() end, "tool")
-    -- part 7: the What's new page and the first visit's guide, again
+    -- part 7: the What's new page, again
     local pageBtn = K.Button(sec.frame, "What's new page", "Opens the page that showed once when this version arrived.",
         function() if UI.ShowNews then UI.ShowNews(true) end end)
-    local guideBtn = K.Button(sec.frame, "Show Welcome & Sample Book",
-        "Opens the sample book in your study with its welcome note beside it (/retold welcome). It leaves when you close it.",
-        function() if UI.ShowWelcome then UI.ShowWelcome() end end)
     -- 1.0 (the author): the author's note and the ideas ahead, in a colour that
     -- stands out on the paper (a deep amber ink, never red)
     local devBtn = K.Button(sec.frame, "|cffa86400Dev note & future updates|r",
         "Why Retold exists, the ideas planned next, and where to send yours.", function() if UI.ShowDevNote then UI.ShowDevNote() end end)
     devBtn:SetShown(ns.DEV_NOTE_ON == true)
-    O.aboutBtns = { page = pageBtn, guide = guideBtn, dev = devBtn, report = reportBtn, link = linkBtn }
-    sec:Buttons({ devBtn, pageBtn, guideBtn, reportBtn, linkBtn }, { gapAbove = 12, before = function()
+    O.aboutBtns = { page = pageBtn, dev = devBtn, report = reportBtn, link = linkBtn }
+    -- (1.4: the guided welcome is gone, the author 19 Dec; Build 6A took
+    -- its button away with it)
+    sec:Buttons({ devBtn, pageBtn, reportBtn, linkBtn }, { gapAbove = 12, before = function()
         devBtn:SetShown(ns.DEV_NOTE_ON == true)
     end })
 end

@@ -250,7 +250,7 @@ local function Card()
     f.star:SetSize(C.star, C.star)
     f.star:SetPoint("TOP", 0, -12)
     local function Text(font, size, r, g, b, justify)
-        local fs = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local fs = f:CreateFontString(nil, "OVERLAY")
         UI.BookFont(fs, font, size)
         fs:SetTextColor(r, g, b)
         fs:SetShadowOffset(0, 0)
@@ -317,11 +317,12 @@ local function Portrait(f, look)
         end
     end
     if ns.ShadowTexture and look.race then
-        local tex = ns.ShadowTexture(look.race, look.sex)
+        local tex, unknown = ns.ShadowTexture(look.race, look.sex)
         f.shadow:SetTexture(tex)
         if UI.figures and UI.figures.InkFigure then
             f.shadow:SetTexCoord(UI.figures.TEX_L or 0, UI.figures.TEX_R or 1, 0, 1)
-            pcall(UI.figures.InkFigure, f.shadow, false)
+            -- (1.4 polish) the raceless figure is cream ink now: it takes its tint
+            pcall(UI.figures.InkFigure, f.shadow, unknown and true or false)
         end
         f.shadow:Show()
     end

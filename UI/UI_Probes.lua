@@ -117,7 +117,7 @@ function P.Run()
     -- animation held on the text; without either the spine title falls
     -- back to two short lines
     local turn = false
-    local fs = holder.CreateFontString and holder:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local fs = holder.CreateFontString and UI.BookText(holder, "OVERLAY", "body", 12)
     if fs and fs.SetRotation then
         pcall(fs.SetText, fs, "Spine")
         local ok = pcall(fs.SetRotation, fs, math.pi / 2)
@@ -149,7 +149,7 @@ function P.Run()
     -- the book's own type
     for kind in pairs(UI.BOOK_THEME.fonts) do
         -- (each face on a text of its own)
-        local fs = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local fs = holder:CreateFontString(nil, "OVERLAY")
         UI.BookFont(fs, kind, 14)
         found["font " .. kind] = not UI.BookFontRefused(kind)
     end
@@ -194,7 +194,11 @@ end)
 --  * V5 IsEquippedItem and the item count for a worn item;
 --  * V6 the chat edit box readable while typing;
 --  * V7 which of the game's windows exist, UnitExists("npc");
---  * V9 the mouse functions a hover area needs.
+--  * V9 the mouse functions a hover area needs;
+--  * V10 (1.4) the game's own named points of each zone walked
+--    (C_AreaPoiInfo: name, x, y), so the static table of place names on
+--    the zone maps (Features/Way/WayLabels.lua) can be seeded from the
+--    game itself, never typed from memory.
 -- (V4, a clickable chat link, would put a line in chat, so it is not
 -- probed here; V8 is a look and is judged by eye.)
 -- =========================================================
@@ -204,6 +208,46 @@ local PLAY_WINDOWS = {
     "TaxiFrame", "ItemTextFrame", "ChatFrame1EditBox",
 }
 local PLAY_CAP = 40
+local POI_MAPS, POI_PER_MAP = 20, 40
+
+-- V10: the named points the game gives for the map the player stands on,
+-- kept as "name@x,y" (thousandths) under play.areaPois[mapId]
+function P.AreaPois(play)
+    play.areaPois = type(play.areaPois) == "table" and play.areaPois or {}
+    local api = C_AreaPoiInfo
+    if not (api and type(api.GetAreaPOIForMap) == "function" and type(api.GetAreaPOIInfo) == "function") then
+        play.areaPoiApi = "missing"
+        return
+    end
+    if not (C_Map and C_Map.GetBestMapForUnit) then play.areaPoiApi = "no map" return end
+    local okM, map = pcall(C_Map.GetBestMapForUnit, "player")
+    map = okM and ns.SafeNum(map) or nil
+    if not map then play.areaPoiApi = "no map" return end
+    local maps = 0
+    for _ in pairs(play.areaPois) do maps = maps + 1 end
+    if play.areaPois[map] or maps >= POI_MAPS then return end
+    local okI, ids = pcall(api.GetAreaPOIForMap, map)
+    local rows = {}
+    for _, id in ipairs(okI and type(ids) == "table" and ids or {}) do
+        if #rows >= POI_PER_MAP then break end
+        local okP, info = pcall(api.GetAreaPOIInfo, map, id)
+        if okP and type(info) == "table" then
+            local name = ns.SafeStr(info.name) or "?"
+            local pos, x, y = info.position, nil, nil
+            if type(pos) == "table" then
+                x, y = pos.x, pos.y
+                if pos.GetXY then
+                    local okXY, a, b = pcall(pos.GetXY, pos)
+                    if okXY then x, y = a, b end
+                end
+            end
+            x, y = ns.SafeNum(x), ns.SafeNum(y)
+            rows[#rows + 1] = (name:gsub("[@;|]", "")) .. "@" .. (x and math.floor(x * 1000 + 0.5) or "?") .. "," .. (y and math.floor(y * 1000 + 0.5) or "?")
+        end
+    end
+    play.areaPoiApi = "yes"
+    play.areaPois[map] = #rows > 0 and table.concat(rows, ";") or "none"
+end
 
 function P.PlayRun(play)
     local started = GetTime and GetTime() or 0
@@ -233,8 +277,8 @@ function P.PlayRun(play)
             if not ok then play.auraApi = "error"; break end
             if not data then break end
             readable = true
-            local id = ns.SafeNum(data.spellId)
-            if id then seen[id] = ns.SafeStr(data.name) or "?" end
+            local id = ns.SafeNum(ns.SafeField(data, "spellId"))
+            if id then seen[id] = ns.SafeStr(ns.SafeField(data, "name")) or "?" end
         end
         play.auraApi = readable and "readable" or (play.auraApi or "no auras")
         return seen
@@ -319,8 +363,13 @@ function P.PlayRun(play)
             tostring(f.SetPropagateMouseClicks ~= nil), tostring(f.SetPropagateMouseMotion ~= nil))
         Gear()
         Baseline()
+        pcall(P.AreaPois, play)
     end
     Once()
+    ns.On("ZONE_CHANGED_NEW_AREA", function()
+        local function Look() pcall(P.AreaPois, play) end
+        if C_Timer and C_Timer.After then C_Timer.After(2, Look) else Look() end
+    end)
 end
 
 if ns.IsTestBuild and ns.IsTestBuild() then

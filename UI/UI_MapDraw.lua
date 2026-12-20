@@ -52,7 +52,7 @@ end
 Mp.Tile = Tile
 
 local function Text(parent, kind, size, layer)
-    local fs = parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
+    local fs = parent:CreateFontString(nil, layer or "OVERLAY")
     UI.BookFont(fs, kind or "body", size or 12)
     fs:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
     fs:SetJustifyH("LEFT")

@@ -3,7 +3,7 @@ local UI = ns.UI
 
 -- =========================================================
 -- THE WELCOME'S MOTIONS (1.1.0). Small helpers for the welcome tour
--- (UI_WelcomeLetter.lua, UI_Welcome.lua, UI_Setup.lua): drifting and
+-- (UI_Welcome.lua, UI_Setup.lua): drifting and
 -- bursting embers, a pulsing ring, fades, a glide, a sweep of light and
 -- the stamp's press. Everything is an AnimationGroup of the game's own
 -- (no OnUpdate), each is guarded, and each follows Room motion

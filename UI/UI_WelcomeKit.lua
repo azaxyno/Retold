@@ -8,7 +8,7 @@ local UI = ns.UI
 -- lines of text and the sounds. One look, written once.
 --   Kt.ART                         the pictures (Media/Paper)
 --   Kt.Wood(frame)                 paper in a dark wood frame
---   Kt.Button(parent, w, h, text)  crimson and gold; :SetWords(text)
+--   Kt.Button(parent, w, h, text)  parchment (Build 5: was crimson and gold); :SetWords(text)
 --   Kt.Link(parent, text, pale)    an underlined line that is a button
 --   Kt.Line(parent, kind, size, width, justify)   a line of ink
 --   Kt.Ink(text, kind)             colored for paper ("head", "muted", "warm")
@@ -17,7 +17,6 @@ local UI = ns.UI
 local Kt = {}
 UI.welcomeKit = Kt
 
-local R = UI.room
 local SH = UI.ROOM_THEME.sheet
 local MEDIA = "Interface\\AddOns\\Retold\\Media\\Paper\\"
 
@@ -38,7 +37,10 @@ Kt.ART = {
 Kt.INK = { body = "24160b", head = SH.head, muted = SH.muted, warm = "5a2a10", link = SH.link, cream = "fff3d6", pale = "c9b48a" }
 -- the frame's wood, its thin lighter line, and the button
 Kt.WOOD = { dark = { 0.10, 0.06, 0.03 }, rim = { 0.42, 0.29, 0.15 }, width = 4 }
-Kt.BUTTON = { fill = { 0.431, 0.114, 0.086 }, over = { 0.56, 0.16, 0.12 }, edge = { 0.831, 0.659, 0.310 }, text = "fff3d6" }
+-- (Build 5) the welcome's buttons are the sweep's parchment button: cream
+-- paper, a 1-pixel sepia edge, dark ink, a little darker under the pointer
+-- (they were deep red with a gold rim and cream words)
+Kt.BUTTON = { fill = { 0.95, 0.90, 0.80 }, over = { 0.86, 0.78, 0.64 }, edge = { 0.62, 0.52, 0.38 }, text = "1f140d", rim = 1 }
 
 -- the game's own sounds (each guarded: a missing one is silence)
 Kt.SOUNDS = {
@@ -75,16 +77,16 @@ end
 -- game's gold face) or "chat" (the game's own chat face)
 local function Face(fs, kind, size)
     if kind == "title" then
-        pcall(fs.SetFont, fs, UI.GOLD_FONT, size or 20, "")
+        UI.BookFont(fs, "label", size or 20)
     elseif kind ~= "chat" and UI.BookFont then
         UI.BookFont(fs, kind == "italic" and "italic" or "body", size or 14)
     end
 end
 function Kt.Line(parent, kind, size, width, justify)
-    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    local fs = UI.BookText(parent, "OVERLAY", "body", 12)
     fs.ktKind, fs.ktSize = kind, size
     Face(fs, kind, size)
-    R.OnSheet(fs, width, justify or "CENTER")
+    UI.OnSheet(fs, width, justify or "CENTER")
     return fs
 end
 -- The book's faces may be refused while the game loads (a line made then
@@ -104,19 +106,21 @@ function Kt.Button(parent, w, h, text)
     b.edge:SetAllPoints(b)
     b.edge:SetColorTexture(Bn.edge[1], Bn.edge[2], Bn.edge[3], 1)
     b.fill = b:CreateTexture(nil, "BORDER")
-    b.fill:SetPoint("TOPLEFT", 2, -2)
-    b.fill:SetPoint("BOTTOMRIGHT", -2, 2)
+    b.fill:SetPoint("TOPLEFT", Bn.rim or 2, -(Bn.rim or 2))
+    b.fill:SetPoint("BOTTOMRIGHT", -(Bn.rim or 2), Bn.rim or 2)
     b.fill:SetColorTexture(Bn.fill[1], Bn.fill[2], Bn.fill[3], 1)
-    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pcall(b.label.SetFont, b.label, UI.GOLD_FONT, math.max(13, math.floor(h * 0.5)), "")
+    b.label = UI.BookText(b, "OVERLAY", "body", 12)
+    UI.BookFont(b.label, "label", math.max(13, math.floor(h * 0.5)))
+    b.label:SetTextColor(1, 0.82, 0)
     b.label:SetPoint("CENTER", 0, 0)
-    b.label:SetShadowColor(0.16, 0.03, 0.02, 1)
-    b.label:SetShadowOffset(1, -1)
+    b.label:SetShadowColor(0, 0, 0, 0)
+    b.label:SetShadowOffset(0, 0)
     function b:SetWords(t)
         self.words = t
         self.label:SetText("|cff" .. Bn.text .. tostring(t or "") .. "|r")
     end
     function b:GetText() return self.words end
+    b.paperLook = true
     b:SetWords(text)
     b:SetScript("OnEnter", function(self)
         self.fill:SetColorTexture(Bn.over[1], Bn.over[2], Bn.over[3], 1)

@@ -607,7 +607,7 @@ end
 local function PoolFS(p, i)
     local fs = p.fs[i]
     if not fs then
-        fs = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs = UI.BookText(p, "OVERLAY", "body", 12)
         fs:SetJustifyV("TOP")
         p.fs[i] = fs
     end
@@ -661,7 +661,7 @@ local function PoolLink(p, i)
     r.hl:SetTexture(UI.SOLID_TEX)
     r.hl:SetVertexColor(0.85, 0.62, 0.20, 0.16)
     r.hl:Hide()
-    r.label = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.label = UI.BookText(r, "OVERLAY", "body", 12)
     r.label:SetPoint("LEFT", 2, 0)
     r.label:SetJustifyH("LEFT")
     r.label:SetWordWrap(false)
@@ -671,7 +671,7 @@ local function PoolLink(p, i)
     r.under:SetPoint("TOPLEFT", r.label, "BOTTOMLEFT", 0, -1)
     r.under:SetPoint("TOPRIGHT", r.label, "BOTTOMRIGHT", 0, -1)
     r.under:Hide()
-    r.num = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.num = UI.BookText(r, "OVERLAY", "body", 12)
     r.num:SetPoint("RIGHT", -2, 0)
     r.num:SetJustifyH("RIGHT")
     r.label:SetPoint("RIGHT", r.num, "LEFT", -8, 0)

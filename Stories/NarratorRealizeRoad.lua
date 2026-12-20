@@ -410,7 +410,14 @@ function WALK.roadleg(w, leg)
     end
     if leg.longest then
         local each = {}
+        -- (1.4) one foe once: two rows of the same name are one row with both counts
+        local merged, order = {}, {}
         for _, f in ipairs(leg.longest) do
+            local row = merged[f.name]
+            if row then row.n = (row.n or 1) + (f.n or 1)
+            else row = { name = f.name, n = f.n or 1 } merged[f.name] = row order[#order + 1] = row end
+        end
+        for _, f in ipairs(order) do
             local n = f.n or 1
             if not HasRow(f.name) then
                 each[#each + 1] = (n > 4 and ("many " .. W.Plural(f.name))) or (n > 1 and (W.Number(n) .. " " .. W.Plural(f.name))) or W.A(f.name)

@@ -16,16 +16,12 @@ local ADDON_NAME, ns = ...
 -- * A run keeps its party's short lines as they were then
 --   (run.rpLines[name] = "Knight of the Silver Hand. A tall, scarred..."),
 --   at most ns.RP_RUN_LINE letters each, for the Full Log's [RP] lines.
--- * The live copy gets an [RP Profile] block for the people in the scene,
---   and your own profile goes with your character's journal
---   (ns.MyRpLine, read by Journal.lua's copy block).
 -- In character, a profile is how the player describes their character:
 -- the book never quotes it, it only colours how people look and act.
 -- =========================================================
 
 ns.RP_RUN_LINE = 140      -- letters of one [RP] line in the Full Log
 ns.RP_RUN_MAX = 8         -- [RP] lines in one run's Full Log
-ns.RP_COPY_MAX = 3        -- [RP Profile] blocks in one copy
 
 ns.RegisterLogGroup(75, { key = "roleplay", label = "Who people are, as played", cats = { "journal", "rpProfiles" },
     tip = "Your character's journal (the My character page in Companions, entries written before the run ended) and, when you use Total RP 3 or MyRolePlay, one short line per party member from their RP profile." })
@@ -129,20 +125,6 @@ function ns.RpLine(name, max)
     return Joined(ns.RpProfile(name), max or ns.RP_RUN_LINE)
 end
 
--- Your own, for your copies (with your character's journal): title, age,
--- height and build when given, and the start of your description
-function ns.MyRpLine()
-    local p = ns.ReadMyRpProfile()
-    if not p then return nil end
-    local looks = {}
-    if p.age then looks[#looks + 1] = "age " .. p.age end
-    if p.height then looks[#looks + 1] = "height " .. p.height end
-    if p.build then looks[#looks + 1] = "build " .. p.build end
-    local text = Joined({ title = p.title, about = p.about }, ns.RP_MY_ABOUT_MAX + ns.RP_FIELD_MAX)
-    if #looks > 0 then text = (text and (text .. " ") or "") .. "(" .. table.concat(looks, ", ") .. ")" end
-    return text
-end
-
 -- ---------------------------------------------------------
 -- A run keeps its party's lines as they were when each one joined
 -- ---------------------------------------------------------
@@ -197,32 +179,6 @@ ns.RegisterLogHeader(28, function(adv)
         out[#out + 1] = "[RP] " .. name .. ": " .. tostring(adv.rpLines[name])
     end
     return #out > 0 and out or nil
-end)
-
--- ---------------------------------------------------------
--- The live copy: an [RP Profile] block for the people in the scene
--- ---------------------------------------------------------
-ns.RegisterCopyBlock(20, function(people)
-    if not ns.RpProfilesOn() then return nil end
-    local me = ns.PlayerName and ns.PlayerName() or nil
-    local lines, n = {}, 0
-    local function Field(label, text)
-        if text then lines[#lines + 1] = ns.ColorText(label, ns.COLORS.lootType) .. " " .. ns.ColorText(text, ns.COLORS.softWhite) end
-    end
-    for _, name in ipairs(people or {}) do
-        if n >= ns.RP_COPY_MAX then break end
-        local p = name ~= me and ns.RpProfile(name)
-        if p and (p.title or p.currently or p.about) then
-            n = n + 1
-            lines[#lines + 1] = ns.ColorText("[RP Profile:", ns.COLORS.gold) .. " " .. ns.ColorText(name, ns.COLORS.speaker)
-                .. ns.ColorText("]", ns.COLORS.gold) .. (p.rpName and (" " .. ns.ColorText("(plays as " .. p.rpName .. ")", ns.COLORS.muted)) or "")
-            Field("Title:", p.title)
-            Field("Currently:", p.currently)
-            Field("Looks and manner:", p.about)
-            Field("Your Total RP 3 note:", p.notes and ns.ClipWords(p.notes, 200) or nil)
-        end
-    end
-    return n > 0 and lines or nil
 end)
 
 -- ---------------------------------------------------------

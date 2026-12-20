@@ -48,8 +48,11 @@ UI.PAPER = {
         tome     = { paper = { 1.00, 0.97, 0.90, 1 }, edge = { 0.36, 0.23, 0.10, 0.90 } },
         toast    = { paper = { 1.00, 0.97, 0.90, 1 }, edge = { 0.30, 0.48, 0.22, 0.90 } },
         notice   = { paper = { 1.00, 0.97, 0.90, 1 }, edge = { 0.36, 0.23, 0.10, 0.90 } },
-        leaf     = { paper = { 1.00, 0.98, 0.93, 1 }, edge = { 0.36, 0.23, 0.10, 0.90 } },
-        sheet    = { paper = { 1.00, 0.98, 0.93, 1 }, edge = { 0.42, 0.30, 0.14, 0.95 } },
+        -- (1.4.0) a leaf and a sheet are the window's own parchment and
+        -- leather edge: no second paper tone left on the dialogs, the drawers
+        -- and the pages that kept the older one
+        leaf     = { paper = { 1.00, 0.97, 0.90, 1 }, edge = { 0.36, 0.23, 0.10, 0.90 } },
+        sheet    = { paper = { 1.00, 0.97, 0.90, 1 }, edge = { 0.36, 0.23, 0.10, 0.90 } },
         box      = { wash = { 0.45, 0.31, 0.16, 0.07 }, edge = { 0.36, 0.23, 0.10, 0.40 } },
         field    = { wash = { 0.45, 0.31, 0.16, 0.06 }, edge = { 0.36, 0.23, 0.10, 0.35 } },
         panel    = { wash = { 0.45, 0.31, 0.16, 0.06 }, edge = { 0.36, 0.23, 0.10, 0.30 } },
@@ -108,8 +111,6 @@ UI.PAPER = {
         tex = ART .. "journal.png", aspect = 1600 / 976,
         pages = { { 0.090, 0.050, 0.478, 0.945 }, { 0.525, 0.050, 0.912, 0.945 } },
     },
-    -- Edit run: the sheet on the desk and the part of it that is written on
-    runSheet = { tex = ART .. "runsheet.png", aspect = 768 / 1024, write = { 0.12, 0.11, 0.88, 0.93 } },
 }
 local P = UI.PAPER
 
@@ -386,7 +387,13 @@ local function SkinButton(btn, kind)
             btn.rpcLabelSized = true
             local file, size, flags = btn.label:GetFont()
             if type(size) == "number" and size < B.labelSize and file then
-                pcall(btn.label.SetFont, btn.label, file, B.labelSize, flags or "")
+                -- (1.4 Round A: a book-type label keeps its face, and its
+                -- wait for the face, through UI.BookFont)
+                if btn.labelKind and UI.BookFont then
+                    UI.BookFont(btn.label, btn.labelKind, B.labelSize, flags)
+                else
+                    pcall(btn.label.SetFont, btn.label, file, B.labelSize, flags or "")
+                end
             end
         end
     end
@@ -717,4 +724,35 @@ function UI.TooLight(root)
     end
     Look(root, 0, "root")
     return bad
+end
+
+-- =========================================================
+-- A sheet of paper (the guide's notes, the What's new page, the letters):
+-- the theme's paper under a thin edge. UI.SheetInk colors a line for it
+-- ("head", "muted" or the body ink) and UI.OnSheet takes the shadow off a
+-- FontString, which paper does not want. (Build 6A: moved here from the
+-- old room's file; the theme is read when a sheet is made.)
+-- =========================================================
+function UI.Sheet(f)
+    local s = UI.ROOM_THEME.sheet
+    UI.Skin(f, "sheet", { edge = s.edge })
+    f.paper = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.paper:SetPoint("TOPLEFT", 1, -1)
+    f.paper:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.paper:SetTexture(s.paper)
+    return f
+end
+
+function UI.SheetInk(text, kind)
+    local s = UI.ROOM_THEME.sheet
+    return "|cff" .. ((kind == "head" and s.head) or (kind == "muted" and s.muted) or s.inkHex) .. tostring(text or "") .. "|r"
+end
+
+function UI.OnSheet(fs, width, justify)
+    fs:SetShadowColor(0, 0, 0, 0)
+    fs:SetTextColor(UI.ROOM_THEME.sheet.ink[1], UI.ROOM_THEME.sheet.ink[2], UI.ROOM_THEME.sheet.ink[3])
+    if width then fs:SetWidth(width) end
+    fs:SetJustifyH(justify or "LEFT")
+    if fs.SetSpacing then fs:SetSpacing(2) end
+    return fs
 end

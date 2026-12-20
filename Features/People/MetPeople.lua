@@ -277,8 +277,23 @@ function ns.ForgetMetPeople()
         if not RetoldDB.players[key] then met[key] = nil; gone = gone + 1 end
     end
     if ns.ForgetBondReceipts then ns.ForgetBondReceipts() end
+    ns.Notify("metForgotten")   -- 1.4: strangers in the volumes go too
     ns.Notify("metChanged", nil)
     return gone
+end
+
+-- Forget one person met on the road (never a companion): their record
+-- goes, and so does everything else that kept them (1.4: the volumes
+-- listen for "personForgotten"). Returns true when someone was removed.
+function ns.ForgetPerson(name)
+    local key = ns.MetKey and ns.MetKey(name)
+    if not key or RetoldDB.players[key] then return false end
+    local met = Store()
+    if met[key] == nil then return false end
+    met[key] = nil
+    ns.Notify("personForgotten", key)
+    ns.Notify("metChanged", key)
+    return true
 end
 
 -- How many people are remembered (companions left out)

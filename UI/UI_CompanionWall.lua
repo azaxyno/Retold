@@ -39,7 +39,10 @@ local function ViewOf()
     if VIEW[v] then return v end
     return P.Total() < SMART_AT and "LARGE" or "SMALL"
 end
-local function PerPage(v) local d = VIEW[v] return (d.cols or 1) * d.rows end
+-- (1.4: on the open book's page the columns and rows follow the page,
+-- P.Dims in UI_CompanionWallFit.lua; elsewhere the view's own)
+function P.Dims(v) local d = VIEW[v] return d.cols or 1, d.rows end
+local function PerPage(v) local c, r = P.Dims(v) return c * r end
 P.ViewOf, P.PerPage = ViewOf, PerPage
 -- 1.0: the sorts. 1.1.0: the pick is remembered (`companionSort`); it opens
 -- on "Recent together" (who you last shared a book or an evening with).
@@ -64,7 +67,7 @@ P.search:SetSize(130, 20)
 P.search:SetPoint("TOPLEFT", 8, -26)
 P.search:SetAutoFocus(false)
 P.search:SetMaxLetters(40)
-P.searchHint = P.search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+P.searchHint = UI.BookText(P.search, "OVERLAY", "body", 12) P.searchHint:SetTextColor(0.45, 0.40, 0.34)
 P.searchHint:SetPoint("LEFT", 2, 0)
 P.searchHint:SetText("Search")
 
@@ -77,9 +80,9 @@ P.sortBtn.tipText = "Recent together, Newest (who you met last), Last seen, Most
 -- the torn bottom edge
 P.FOOT_Y = 18
 P.TOP, P.BOTTOM = 54, 42   -- the tabs and the search line above, the foot below
-P.countText = wall:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+P.countText = UI.BookText(wall, "OVERLAY", "body", 12)
 
-P.emptyText = wall:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+P.emptyText = UI.BookText(wall, "OVERLAY", "body", 12)
 P.emptyText:SetPoint("CENTER", 0, 20)
 P.emptyText:SetWidth(320)
 P.emptyText:SetJustifyH("CENTER")
@@ -88,7 +91,7 @@ P.emptyText:Hide()
 -- A line of gold words that is clicked
 local function Link(parent, text, onClick, tipTitle, tipText)
     local b = CreateFrame("Button", nil, parent)
-    b.fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.fs = UI.BookText(b, "OVERLAY", "body", 12)
     b.fs:SetPoint("LEFT", 0, 0)
     b.fs:SetWordWrap(false)
     function b:SetLabel(str, hex)
@@ -131,7 +134,7 @@ end
 local function UndoDone()
     P.lastRemoved = nil
     P.undoLink:Hide()
-    for _, l in ipairs({ P.mineLink, P.partyLink, P.addLink }) do if l then l:Show() end end
+    for _, l in ipairs({ P.partyLink, P.addLink }) do if l then l:Show() end end
 end
 P.undoLink = Link(wall, "Undo", function()
     local r = P.lastRemoved
@@ -155,7 +158,7 @@ ns.WatchAnim(P.undoFade, "companion undo fade")
 local undoTurn = 0
 function P.ShowUndo(key)
     P.undoLink:SetLabel("Removed " .. key .. ". Undo")
-    for _, l in ipairs({ P.mineLink, P.partyLink, P.addLink }) do if l then l:Hide() end end
+    for _, l in ipairs({ P.partyLink, P.addLink }) do if l then l:Hide() end end
     P.undoFade:Stop()
     P.undoLink:SetAlpha(1)
     P.undoLink:Show()
@@ -168,7 +171,7 @@ function P.ShowUndo(key)
         if mine ~= undoTurn or not P.undoLink:IsShown() then return end
         UndoDone()
         P.undoLink:SetAlpha(1)
-        if P.view:IsVisible() then UI.RefreshPlayersTab() end
+        if P.WallLive() then UI.RefreshPlayersTab() end
     end)
 end
 
@@ -243,7 +246,7 @@ P.prevBtn.fs:SetText("<")
 P.nextBtn.fs:SetText(">")
 P.prevBtn:SetPoint("LEFT", 0, 0)
 P.nextBtn:SetPoint("RIGHT", 0, 0)
-P.pageText = P.pager:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+P.pageText = UI.BookText(P.pager, "OVERLAY", "body", 12)
 P.pageText:SetPoint("CENTER", 0, 0)
 P.prevBtn:SetScript("OnClick", function() P.pageNo = P.pageNo - 1 UI.RefreshPlayersTab() end)
 -- 1.0 (seen in game: "Add someone" ran under the page arrows): when the
@@ -252,7 +255,7 @@ function P.FitFoot()
     local room = (wall:GetWidth() or 0) - 12 - (P.pager:IsShown() and (P.pager:GetWidth() + 8) or 0)
     local function Width()
         local w = 0
-        for _, l in ipairs({ P.mineLink, P.partyLink, P.addLink }) do if l then w = w + (l:GetWidth() or 0) + 18 end end
+        for _, l in ipairs({ P.partyLink, P.addLink }) do if l then w = w + (l:GetWidth() or 0) + 18 end end
         return w
     end
     P.partyLink:SetLabel("Add the whole party")
@@ -292,9 +295,8 @@ function P.PlaceFoot()
     local y = FootNeed()
     local moved = y ~= P.footY
     P.footY, P.BOTTOM = y, y + FOOT_ROOM
-    local firstLink = P.mineLink or P.partyLink
-    firstLink:ClearAllPoints()
-    firstLink:SetPoint("BOTTOMLEFT", 8, y)
+    P.partyLink:ClearAllPoints()
+    P.partyLink:SetPoint("BOTTOMLEFT", 8, y)
     P.undoLink:ClearAllPoints()
     P.undoLink:SetPoint("BOTTOMLEFT", 8, y)
     P.pager:ClearAllPoints()
@@ -302,70 +304,9 @@ function P.PlaceFoot()
     return moved
 end
 
--- What the game really shows at the wall's foot, for the logout check:
--- each piece's box against the wall's bottom left corner, and whether any
--- two of them, or one and the foot line, lie over each other.
-local lastFoot
-function P.FootReport()
-    local wl, wb = Num("GetLeft", wall) or 0, Num("GetBottom", wall) or 0
-    local boxes, parts = {}, {}
-    local function Box(name, o, w, h)
-        if not o or (o.IsShown and not o:IsShown()) then return end
-        local l, b = Num("GetLeft", o), Num("GetBottom", o)
-        w, h = w or Num("GetWidth", o) or 0, h or Num("GetHeight", o) or 0
-        if not l or not b then parts[#parts + 1] = name .. " not placed" return end
-        local x = { name = name, l = l - wl, b = b - wb, r = l - wl + w, t = b - wb + h }
-        boxes[#boxes + 1] = x
-        parts[#parts + 1] = string.format("%s x %d-%d y %d-%d", name, x.l, x.r, x.b, x.t)
-    end
-    Box("my character", P.mineLink)
-    Box("add party", P.partyLink)
-    Box("add one", P.addLink)
-    Box("undo", P.undoLink)
-    Box("page arrows", P.pager)
-    local fs = UI.statusText
-    local text = fs and fs.GetText and fs:GetText() or ""
-    if fs and type(text) == "string" and text ~= "" and not UI.statusOnRoom then
-        Box("foot line", fs, math.min(Num("GetStringWidth", fs) or 0, Num("GetWidth", fs) or 0), Num("GetStringHeight", fs))
-    end
-    local over = {}
-    for i = 1, #boxes do
-        for j = i + 1, #boxes do
-            local a, c = boxes[i], boxes[j]
-            if a.l < c.r - 0.5 and c.l < a.r - 0.5 and a.b < c.t - 0.5 and c.b < a.t - 0.5 then
-                over[#over + 1] = a.name .. " over " .. c.name
-            end
-        end
-    end
-    local line = string.format("foot row %d px up (wall %dx%d, labels %s / %s); %s; %s",
-        P.footY, Num("GetWidth", wall) or 0, Num("GetHeight", wall) or 0, tostring(P.partyLink.text), tostring(P.addLink.text),
-        table.concat(parts, ", "), #over > 0 and ("OVERLAP: " .. table.concat(over, ", ")) or "nothing overlaps")
-    P.footOverlaps = #over
-    if line ~= lastFoot then
-        lastFoot = line
-        ns.Debug("ui", "companion wall foot: " .. line)
-        if ns.SelfCheckSeen then ns.SelfCheckSeen("companion wall foot", line) end
-    end
-    return line, #over
-end
-
--- (the window's foot line changed: the foot row keeps clear of it)
-local placing = false
-UI.statusWatch[#UI.statusWatch + 1] = function()
-    if placing or not P.view:IsVisible() then return end
-    placing = true
-    if P.PlaceFoot() then pcall(UI.RefreshPlayersTab) else pcall(P.FootReport) end
-    placing = false
-end
--- (the window places its foot line after a page is shown or resized: the
--- wall looks again on the next frame, below)
-
-do
-    local watch = UI.statusWatch[#UI.statusWatch]
-    local function Soon() if C_Timer and C_Timer.After then C_Timer.After(0, watch) end end
-    wall:HookScript("OnShow", Soon)
-    wall:HookScript("OnSizeChanged", Soon)
-end
+-- (the foot's own report and its watch on the window's foot line are in
+-- UI_CompanionWallFit.lua, with the wall's fit to a page of the 1.4 book)
+P.Num = Num
 
 -- ---------------------------------------------------------
 -- Who is on the wall: the search and the sort
@@ -393,9 +334,16 @@ end
 local NEWEST_FIRST = { TOGETHER = true, NEW = true, SEEN = true, BOOKS = true }
 
 function P.Sorted()
-    local mode = SortOf()
     local q = P.Trim(P.search:GetText()):lower()
     local keep = P.TabKeep and P.TabKeep()   -- 1.1.0: the tab's filter (UI_CompanionTabs.lua)
+    return P.SortedBy(q, keep)
+end
+
+-- (1.4, the Companions place: the wall's order for any search words and
+-- filter, so the place lists people exactly as the wall does)
+function P.SortedBy(q, keep)
+    local mode = SortOf()
+    q = tostring(q or ""):lower()
     local sorted = {}
     for k, data in pairs(RetoldDB.players) do
         if type(data) == "table" then
@@ -503,33 +451,20 @@ local function NewCell()
     c.fig.name:Hide()
     c.fig.icon:Hide()
     -- the class crest on a brass medallion, over the frame's corner
-    c.medal = CreateFrame("Frame", nil, c)
-    c.medal:SetFrameLevel(c:GetFrameLevel() + 8)
-    c.medal:SetSize(26, 26)
-    c.medal:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", 6, -6)
-    c.medal.ring = c.medal:CreateTexture(nil, "BACKGROUND")
-    c.medal.ring:SetAllPoints(c.medal)
-    c.medal.ring:SetTexture(CIRCLE)
-    c.medal.ring:SetVertexColor(0.78, 0.62, 0.28)
-    c.medal.bg = c.medal:CreateTexture(nil, "BORDER")
-    c.medal.bg:SetPoint("TOPLEFT", 2, -2)
-    c.medal.bg:SetPoint("BOTTOMRIGHT", -2, 2)
-    c.medal.bg:SetTexture(CIRCLE)
-    c.medal.bg:SetVertexColor(0.10, 0.07, 0.04)
-    c.medal.fs = c.medal:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    c.medal.fs:SetPoint("CENTER", 0, 0)
+    c.medal = P.NewMedal(c, P.MEDAL.large.size)
+    c.medal:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", P.MEDAL.large.off, -P.MEDAL.large.off)
     -- 1.0: the brass pin on the frame's top left corner
     c.pin = P.NewPin(c, c)
     c.pin:SetPoint("TOPLEFT", c.frame, "TOPLEFT", -5, 6)
     c.Look = P.CellLook
     c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    c.name = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    c.name = UI.BookText(c, "OVERLAY", "label", 12)
     c.name:SetPoint("TOP", c.frame, "BOTTOM", 0, -4)
     c.name:SetWordWrap(false)
-    c.epithet = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.epithet = UI.BookText(c, "OVERLAY", "body", 12)
     c.epithet:SetPoint("TOP", c.name, "BOTTOM", 0, -1)
     c.epithet:SetWordWrap(false)
-    c.tags = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.tags = UI.BookText(c, "OVERLAY", "body", 12)
     c.tags:SetPoint("TOP", c.epithet, "BOTTOM", 0, -1)
     c.tags:SetWordWrap(false)
     c:SetScript("OnEnter", function(self)
@@ -544,6 +479,7 @@ local function NewCell()
     end)
     c:SetScript("OnClick", function(self, button)
         if not self.key then return end
+        if P.RoadClick and not RetoldDB.players[self.key] then return P.RoadClick(self, button) end
         if button == "RightButton" then P.OpenPersonMenu(self, self.key) else UI.OpenCompanion(self.key) end
     end)
     c.tipAnchor = "ANCHOR_RIGHT"
@@ -552,15 +488,18 @@ end
 
 -- The frame around a portrait: teal while they are near, gold when picked
 function P.CellLook(c)
-    local picked = c.key and c.key == ns.state.selectedPlayerKey
+    local picked = c.key and c.key == (P.pickedKey or ns.state.selectedPlayerKey)
     local r, g, b, a = 0.52, 0.41, 0.20, 0.85
     if c.near then r, g, b, a = TEAL[1], TEAL[2], TEAL[3], 1
     elseif picked or c.over then r, g, b, a = 1.00, 0.82, 0.30, 1 end
     local shade = (picked and 0.13) or (c.over and 0.10) or 0.06
     UI.Skin(c.frame, "card", { bg = { shade, shade * 0.8, shade * 0.55, 0.96 }, edge = { r, g, b, a } })
     if c.pin then P.PinLook(c.pin, c.key, c.over) end
+    if P.wallHost and P.PaperCell then P.PaperCell(c, picked) end
 end
 
+-- (the class medallion: P.NewMedal, P.MEDAL, P.SizeMedal, P.SetMedal live
+-- in UI_CompanionWallFit.lua since the 1.4 polish, a real masked crest)
 -- Sizes a portrait to its cell
 local function PlaceCell(c, i, cellW, cellH, top, cols, small)
     local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
@@ -569,13 +508,11 @@ local function PlaceCell(c, i, cellW, cellH, top, cols, small)
     c:SetPoint("TOPLEFT", col * cellW + 4, -(top + row * cellH))
     -- (1.0: a small portrait keeps its name only: no epithet, no tags)
     c.small = small
-    c.name:SetFontObject(small and "GameFontNormalSmall" or "GameFontNormal")
+    UI.BookFont(c.name, "label", 12)
     c.epithet:SetShown(not small)
     c.tags:SetShown(not small)
-    -- (a smaller medallion on a small portrait)
-    c.medal:SetSize(small and 20 or 26, small and 20 or 26)
-    c.medal:ClearAllPoints()
-    c.medal:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", small and 4 or 6, small and -4 or -6)
+    -- (a smaller medallion on a small portrait; Round B2 made both bigger)
+    P.SizeMedal(c)
     -- (1.1.0: a figure never grows past its cell, so a tall one cannot
     -- spill over the name and epithet below it, in any view)
     local fh = math.max(small and 28 or 40, cellH - (small and 22 or 54))
@@ -599,6 +536,7 @@ local function PlaceCell(c, i, cellW, cellH, top, cols, small)
     c.name:SetWidth(textW)
     c.epithet:SetWidth(textW)
     c.tags:SetWidth(textW)
+    if P.CellFonts then P.CellFonts(c, small) end
 end
 
 -- What the portrait of `key` draws: a unit the game draws them from
@@ -607,6 +545,9 @@ end
 function P.WantFigure(key, near)
     local d = RetoldDB.players[key]
     if not d or d.kind == "npc" or d.kind == "pet" then return nil end
+    -- (1.4: something lies over the wall, a menu, a picker's list, a
+    -- dialog: the ink drawing stands in, P.cover in UI_CompanionWallFit.lua)
+    if P.cover then return nil end
     local unit = F.NearUnit(key, true)
     if unit then return unit end
     if (near or F.NearUnit(key) ~= nil) and F.HasKept(key) then return "kept" end
@@ -617,7 +558,7 @@ end
 -- `key` from a unit (or already held), on screen, and they are still near
 -- with nothing better to draw from
 function P.Holds(c, key, want, near)
-    if c.liveFor ~= key or not c.liveUnit or not c.fig.ready then return false end
+    if P.cover or c.liveFor ~= key or not c.liveUnit or not c.fig.ready then return false end
     if want and want ~= "kept" then return false end
     if c.liveUnit == "kept" then return false end
     return near and true or false
@@ -646,7 +587,7 @@ local function FillCell(c, key, near)
     local look = ns.CompanionLook(key)
     local rgb = F.ClassRGB(look)
     local s = c.fig
-    c.key, c.near = key, near and true or nil
+    c.key, c.near, c.road = key, near and true or nil, nil
     s.glow:SetVertexColor(rgb[1], rgb[2], rgb[3], 0.55)
     local tex, unknown = ns.ShadowTexture(look.race, look.sex)
     local inkTop = F.SHADOW_TOP[tostring(tex):match("([%w_]+)%.png$") or ""] or F.SHADOW_TOP.unknown
@@ -674,7 +615,7 @@ local function FillCell(c, key, near)
         F.ClearSlotModel(s)
         c.liveFor, c.liveUnit = nil, nil
         s.shadow:SetTexture(tex)
-        F.InkFigure(s.shadow, unknown)
+        F.InkFigure(s.shadow, unknown, true)
         P.InkCrop(s.shadow, inkTop)
         s.shadow:SetAlpha(1)
         s.shadow:Show()
@@ -686,11 +627,12 @@ local function FillCell(c, key, near)
             F.FitModel(s, s:GetWidth(), s:GetHeight())
         end
     end
-    local crest = ns.ClassIconText(look.classFile, c.small and 13 or 18)
-    c.medal.fs:SetText(crest)
-    if crest ~= "" then c.medal:Show() else c.medal:Hide() end
+    P.SetMedal(c, look.classFile)
     local cf = look.classFile
-    local function Named(text) return cf and UI.ClassName(text, cf) or ("|cfff5e6c8" .. text .. "|r") end
+    local function Named(text)
+        if P.wallHost and P.InkName then return P.InkName(text, cf) end
+        return cf and UI.ClassName(text, cf) or ("|cfff5e6c8" .. text .. "|r")
+    end
     c.name:SetText(Named(key))
     -- (1.0: a small portrait whose whole name doesn't fit shows the first
     -- name; the whole name is in its slip. Never "...")
@@ -699,7 +641,8 @@ local function FillCell(c, key, near)
     end
     local kind = (data.kind == "npc" and "NPC") or (data.kind == "pet" and "Companion pet") or nil
     local ep = P.Trim(data.epithet)
-    c.epithet:SetText(ep ~= "" and ("|cffb8a27a" .. ep .. "|r") or (kind and ("|cffb39ddb" .. kind .. "|r") or ""))
+    local epHex = P.wallHost and P.MUTED_INK or "b8a27a"
+    c.epithet:SetText(ep ~= "" and ("|cff" .. epHex .. ep .. "|r") or (kind and ("|cffb39ddb" .. kind .. "|r") or ""))
     c.tags:SetText(ns.CompanionTagText(data, true))
     local who = P.WhoLine(data)
     c.tipTitle = "|cffffd100" .. key .. "|r"
@@ -721,14 +664,24 @@ end
 -- ---------------------------------------------------------
 function UI.RefreshPlayersTab()
     UI.EnsureOptions()
-    local page = P.page
+    -- (1.4: while the Companions place on the open book holds the right
+    -- page, only that page is laid again, and the place redraws its lists;
+    -- the wall's portraits and their figures stay down)
+    -- (Build 4: the wall itself is lent to the left page, P.wallHost, and is
+    -- drawn here as always; on New Faces it stays down)
+    if P.hosted and not (P.wallHost and wall:IsShown()) then
+        P.Layout()
+        P.RefreshSide()
+        if P.onHostedRefresh then pcall(P.onHostedRefresh) end
+        return
+    end
     P.Layout()
     local mode, view = SortOf(), ViewOf()
     P.sortBtn:SetText(SORT_SHORT[mode])
     P.sortBtn:SetWidth(math.max(56, math.ceil((P.sortBtn.label:GetStringWidth() or 60) + 20)))
     P.SyncViewLinks()
-    P.LayoutWallHeader()
-    local road = P.TabOf() == "ROAD"
+    if not P.wallHost then P.LayoutWallHeader() end
+    local road = P.TabOf() == "ROAD" and not P.wallHost
     local sorted, pinned = P.Sorted()
     local per = PerPage(view)
     local pages = math.max(1, math.ceil(#sorted / per))
@@ -753,9 +706,9 @@ function UI.RefreshPlayersTab()
     local near = {}
     for _, n in ipairs(ns.NearbyCompanions()) do near[n.key] = true end
     local first = (P.pageNo - 1) * per
-    local d = VIEW[view]
+    local cols, rows = P.Dims(view)
     local cells = (view ~= "LIST" and not road) and per or 0
-    local cellW, cellH = math.floor(W / (d.cols or 1)), math.floor((H - top - bottom) / d.rows)
+    local cellW, cellH = math.floor(W / cols), math.floor((H - top - bottom) / rows)
     for i = 1, math.max(cells, #P.cells) do
         local key = i <= cells and sorted[first + i] or nil
         local c = P.cells[i]
@@ -764,10 +717,14 @@ function UI.RefreshPlayersTab()
                 c = NewCell()
                 P.cells[i] = c
             end
-            PlaceCell(c, i, cellW, cellH, top, d.cols, view == "SMALL")
+            PlaceCell(c, i, cellW, cellH, top, cols, view == "SMALL")
             -- (the live model shows even with RP Copy off, and so does the teal edge)
             local pd = RetoldDB.players[key]
-            FillCell(c, key, near[key] or (pd and pd.kind ~= "npc" and pd.kind ~= "pet" and F.NearUnit(key) ~= nil) or false)
+            if pd then
+                FillCell(c, key, near[key] or (pd.kind ~= "npc" and pd.kind ~= "pet" and F.NearUnit(key) ~= nil) or false)
+            else
+                P.FillRoadCell(c, key)   -- (Everyone Met: a face from the road)
+            end
         elseif c then
             F.ClearSlotModel(c.fig)
             c.key, c.liveFor, c.liveUnit = nil, nil, nil
@@ -809,12 +766,20 @@ function UI.RefreshPlayersTab()
     P.FitFoot()
     pcall(P.FootReport)
     -- 1.1.0: the bookmark tabs, and the faces from the road (UI_CompanionTabs.lua)
-    P.SyncTabs(near, total)
-    P.road.Sync(road, #sorted, total, view, cellH, top, bottom)
+    if P.wallHost then
+        P.FitPlace(view, cols, rows, #sorted, pages)
+    else
+        P.SyncTabs(near, total)
+        P.road.Sync(road, #sorted, total, view, cellH, top, bottom)
+    end
+    P.RefreshSide()
+    if P.wallHost and P.onHostedRefresh then pcall(P.onHostedRefresh) end
+end
 
-    -- 0.8.2: "SELF" is your own character's journal (UI_MyCharacter.lua)
-    if P.mine then P.mine:SetShown(P.mode == "SELF") end
-    if P.SyncMineLink then P.SyncMineLink() end
+-- The right page: their page, the editor, Ready to Pull, the faces from the
+-- road or your own journal, by P.mode (the wall and the Companions place)
+function P.RefreshSide()
+    local page = P.page
     -- 1.0: with nobody picked, the page shows the faces from the road
     -- (UI_NearFriends.lua), when there are any
     local sel = ns.state.selectedPlayerKey
@@ -826,11 +791,7 @@ function UI.RefreshPlayersTab()
     if P.mode == "PAGE" and faces then P.mode = "FACES" end
     if P.mode == "FACES" and not faces then P.mode = "PAGE" end
     if P.near and P.near.frame:IsShown() and not (P.NEAR_MODES and P.NEAR_MODES[P.mode]) then P.near.Hide() end
-    if P.mode == "SELF" and P.ShowMine then
-        page:Hide()
-        P.editor:Hide()
-        P.ShowMine()
-    elseif P.mode == "EDIT" then
+    if P.mode == "EDIT" then
         page:Hide()
         P.editor:Show()
         P.Layout()
@@ -851,6 +812,9 @@ function UI.RefreshPlayersTab()
 end
 
 -- What the wall shows now, portraits or rows (for the tests)
+-- (the wall is on screen: in the old window, or lent to the 1.4 book)
+function P.WallLive() return P.view:IsVisible() or (P.wallHost ~= nil and wall:IsShown()) end
+
 function P.WallKeys()
     local out = {}
     for _, c in ipairs(P.cells) do if c:IsShown() and c.key then out[#out + 1] = c.key end end
@@ -861,7 +825,7 @@ end
 P.search:SetScript("OnTextChanged", function(self)
     if (self:GetText() or "") == "" and not self:HasFocus() then P.searchHint:Show() else P.searchHint:Hide() end
     P.pageNo = 1
-    if P.view:IsVisible() then UI.RefreshPlayersTab() end
+    if P.WallLive() then UI.RefreshPlayersTab() end
 end)
 P.search:SetScript("OnEditFocusGained", function() P.searchHint:Hide() end)
 P.search:SetScript("OnEditFocusLost", function(self)
@@ -883,7 +847,7 @@ function P.OpenSortMenu()
             UI.RefreshPlayersTab()
         end }
     end
-    UI.OpenMenu(P.sortBtn, items, { width = 180 })
+    UI.OpenMenu(P.sortAnchor or P.sortBtn, items, { width = 180 })
 end
 P.sortBtn:SetScript("OnClick", function() P.OpenSortMenu() end)
 
@@ -901,11 +865,11 @@ end)
 -- asks again; a portrait whose name changed is pinned again (ink drawing
 -- until the model has drawn), and one who walked off turns back to ink.
 local function KeepPinned()
-    if not P.view:IsVisible() or P.mode == "EDIT" then return end
+    if not P.WallLive() or (P.mode == "EDIT" and not P.wallHost) then return end
     for _, c in ipairs(P.cells) do
         local key = c.key
         local d = key and RetoldDB.players[key]
-        if d and c:IsShown() then
+        if d and c:IsShown() and not c.road then
             local person = d.kind ~= "npc" and d.kind ~= "pet"
             local near = person and F.NearUnit(key) ~= nil or false
             local want = P.WantFigure(key, near)
@@ -928,10 +892,11 @@ local function QueuePin()
     local function Run() pinQueued = nil; KeepPinned() end
     if C_Timer and C_Timer.After then C_Timer.After(0, Run) else Run() end
 end
-ns.Listen("figureKept", function() if P.view:IsVisible() then QueuePin() end end)
+ns.Listen("figureKept", function() if P.WallLive() then QueuePin() end end)
+P.KeepPinned = KeepPinned
 ns.On({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
     "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE" }, function()
-    if P.view:IsVisible() then QueuePin() end
+    if P.WallLive() then QueuePin() end
 end)
 -- and every two seconds while the wall is open (someone stepping out of
 -- sight keeps their nameplate name for a moment)
@@ -945,13 +910,13 @@ wall:HookScript("OnUpdate", function(_, elapsed)
 end)
 
 ns.Listen("rpProfilesChanged", function()
-    if P.view:IsVisible() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
+    if P.WallLive() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
 end)
 ns.Listen("companionChanged", function()
-    if P.view:IsVisible() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
+    if P.WallLive() and P.mode ~= "EDIT" then UI.RefreshPlayersTab() end
 end)
 ns.Listen("setting", function(key)
-    if (key == "bookPages" or key == "companionView" or key == "companionSort") and P.view:IsVisible() then
+    if (key == "bookPages" or key == "companionView" or key == "companionSort") and P.WallLive() then
         if key == "companionView" or key == "companionSort" then P.pageNo = 1 end
         UI.RefreshPlayersTab()
     end

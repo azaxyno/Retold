@@ -20,7 +20,7 @@ local UI = ns.UI
 -- wood itself.
 --
 -- Where the boards are, how big a book is and which spine pictures
--- exist: UI_RoomTheme.lua. Saved data changes only through the shelf
+-- exist: UI_StudyTheme.lua. Saved data changes only through the shelf
 -- functions in Stories/Shelves.lua.
 -- =========================================================
 local B = UI.storyBook
@@ -42,9 +42,24 @@ function B.Hash(s)
     return h
 end
 
--- The spine a story stands in (an entry of the theme's spines): dungeon,
--- world and raid stories pick from their own sets
+-- The spine a story stands in. 1.4 (Build 3, one rule for every screen): a dungeon's or a
+-- party's book wears its PLACE's leather (`placeLeathers`); raids black; the rest by story id.
+local placeLeather = {}
+local function PlaceSpine(st)
+    local PL, kind = T.placeLeathers, type(st) == "table" and (st.kind or "world") or nil
+    if not PL or kind ~= "dungeon" and (kind ~= "world" or st.volumeId ~= nil or st.shared or ns.SoloStory(st)) then return nil end
+    local place = kind == "dungeon" and (st.instanceName or st.zone) or (st.zone or st.instanceName)
+    place = type(place) == "string" and place:lower():match("^%s*(.-)%s*$") or ""
+    local i = place ~= "" and (B.Hash(place) % #PL) + 1
+    if not i then return nil end
+    local got = placeLeather[i] or {}
+    if not placeLeather[i] then for k, v in pairs(T.spines[PL[i].spine] or T.spines[1]) do got[k] = v end end
+    got.color, got.placeLeather, placeLeather[i] = PL[i].color, i, got
+    return got
+end
 function B.SpineOf(st)
+    local own = PlaceSpine(st)
+    if own then return own end
     local set = T.spineSets[(st and st.kind) or "world"] or T.spineSets.world
     return T.spines[set[(B.Hash(st and st.id) % #set) + 1]] or T.spines[1]
 end
@@ -162,26 +177,12 @@ do
     S.spines, S.plates, S.rows = {}, {}, {}
     S.page = 1
 
-    -- 0.8.1: the bookcase's boards, posts and the globe, drawn again over
-    -- the books' feet, so the books stand between the back and the front
-    -- edge; the brass on the bookcase stands over it
+    -- (1.4.0: the bookcase's front layer, painted over the books' feet, is
+    -- gone with the old room; this frame only holds the levels of what
+    -- stands over the books, and the brass stands over it)
     S.front = CreateFrame("Frame", nil, f)
     S.front:SetAllPoints(f)
     S.front:SetFrameLevel(f:GetFrameLevel() + 4)
-    S.frontPair = R.Painted(S.front, T.layers.bookcase.rect, T.layers.bookcase, "bookcase")
-    -- 1.1.1: "A dimmer room" darkens the painting under the books
-    -- (R.dimmer); this cut of the same painting stands over them, so it
-    -- takes the same shade, or the bookcase shows through lighter
-    function S.SyncFrontDim()
-        local k = ns.Get("roomDim") and (1 - (T.dimmer[4] or 0)) or 1
-        for _, when in ipairs({ "day", "night" }) do
-            local t = S.frontPair[when]
-            if t then t:SetVertexColor(k, k, k) end
-        end
-        return k
-    end
-    S.SyncFrontDim()
-    ns.Listen("setting", function(key) if key == "roomDim" then S.SyncFrontDim() end end)
     local over = S.front:GetFrameLevel() + 1
 
     local function Brass(parent, w, h)
@@ -232,26 +233,6 @@ do
         UI.Tooltip(self, GOLD .. "Your books|r")
     end)
     S.sortBtn:SetScript("OnClick", function(self) S.OpenSortMenu(self) end)
-
-    -- the brass arrows at the end of the lowest board, when there is
-    -- more than one bookcase (which one is in their tooltips)
-    S.pager = CreateFrame("Frame", nil, f)
-    S.pager:SetFrameLevel(over)
-    R.Place(S.pager, BC.pager)
-    S.prevBtn, S.nextBtn = Brass(S.pager), Brass(S.pager)
-    S.prevBtn.bg:SetTexture(BC.arrows.prev)
-    S.nextBtn.bg:SetTexture(BC.arrows.next)
-    S.prevBtn.fs:Hide()
-    S.nextBtn.fs:Hide()
-    S.prevBtn:SetPoint("LEFT", 0, 0)
-    S.nextBtn:SetPoint("RIGHT", 0, 0)
-    R.Ground(S.prevBtn, "arrow")
-    R.Ground(S.nextBtn, "arrow")
-    S.prevBtn:SetScript("OnClick", function() S.TurnTo(S.page - 1) end)
-    S.nextBtn:SetScript("OnClick", function() S.TurnTo(S.page + 1) end)
-    local function Which() return "Bookcase " .. (S.page or 1) .. " of " .. #(S.pages or { 1 }) .. "." end
-    S.prevBtn:HookScript("OnEnter", function(self) UI.Tooltip(self, GOLD .. "The bookcase before|r", Which()) end)
-    S.nextBtn:HookScript("OnEnter", function(self) UI.Tooltip(self, GOLD .. "The next bookcase|r") end)
 
     -- a line across the upper boards when there is nothing to show yet
     S.emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -392,6 +373,17 @@ local function SpineLeave(self)
     if ResetCursor then pcall(ResetCursor) end
 end
 
+-- 1.4: a book from the shelf opens its Chronicle as before; the book of a
+-- solo volume opens on the volume's own pages. `open`: { kind, id }.
+function S.OpenStory(open)
+    local st = open and open.kind == "story" and ns.FindStory(open.id) or nil
+    if st and st.volumeId ~= nil and UI.OpenVolumeOf then
+        if S.CloseCloseup then S.CloseCloseup() end
+        if UI.OpenVolumeOf(st) then return end
+    end
+    if B.OpenFromShelf then B.OpenFromShelf(open) end
+end
+
 -- `parent`: the frame it stands in (the bookcase)
 local function MakeSpine(parent)
     local b = CreateFrame("Button", nil, parent or S.frame)
@@ -443,7 +435,7 @@ local function MakeSpine(parent)
         end
         -- 0.8.1 part 6: a puff of dust where the book left the shelf
         UI.motion.Dust(self)
-        if B.OpenFromShelf then B.OpenFromShelf(self.open) end
+        S.OpenStory(self.open)
     end)
     -- 0.8.1 fix part 4: a gift is tied with a red ribbon round its spine
     -- (it was a small wax seal)
@@ -527,76 +519,35 @@ function S.Dress(b, st, bw, bh, a, said)
     -- its title and its place, stamped on the leather
     S.Stamp(b, st, bw, bh, a, said)
     MarkNew(b, B.IsNew(st))
+    S.VolumeMark(b, st, bw, bh, a, said)
 end
 
-local SLANTED = { "art", "shine", "faded" }
-
--- How far (pixels, up is +) the right corners of a box `w` wide whose
--- left side runs from `top` to `bottom` (pixels from the painting's top)
--- at `left` move so its top and bottom run toward the vanishing point.
--- 0, 0 without one.
-function S.ToVanish(left, top, bottom, w)
-    local vx, vy = S.Vanish()
-    if not vx then return 0, 0 end
-    local W, H = R.Size()
-    local VX, VY = vx * W, vy * H
-    if VX - left <= w then return 0, 0 end
-    return -(VY - top) * w / (VX - left), -(VY - bottom) * w / (VX - left)
-end
-
--- Moves the right corners of textures (vertex 3: top right, 4: bottom right)
-function S.Corners(texes, top, bottom)
-    for _, t in ipairs(texes) do
-        if t and t.SetVertexOffset then
-            pcall(t.SetVertexOffset, t, 3, 0, top)
-            pcall(t.SetVertexOffset, t, 4, 0, bottom)
+-- 1.4: a solo volume's book on the shelf. A living volume that grew since
+-- it was read keeps its ribbon bookmark out; a bound one wears a red wax
+-- seal near the head of its spine. Both are drawn again on every dressing,
+-- so a spine that took another book loses them.
+function S.VolumeMark(b, st, bw, bh, a, said)
+    local vol = st and st.volumeId ~= nil and ns.VolumeOf and ns.VolumeOf(st.volumeId) or nil
+    if b.volSeal then b.volSeal:Hide() end
+    if not vol then return end
+    if vol.state == "bound" then
+        if not b.volSeal then
+            b.volSeal = b:CreateTexture(nil, "OVERLAY", nil, 4)
+            b.volSeal:SetTexture(T.seal)
         end
+        local size = bw * 0.72
+        b.volSeal:SetSize(size, size)
+        b.volSeal:ClearAllPoints()
+        b.volSeal:SetPoint("CENTER", b, "TOP", 0, -bh * 0.1)
+        if b.volSeal.SetRotation then pcall(b.volSeal.SetRotation, b.volSeal, a) end
+        b.volSeal:Show()
+        said.sealed = (said.sealed or 0) + 1
+    elseif ns.VolumeNewMoments and ns.VolumeNewMoments(vol) > 0 then
+        b.ribbon:Show()
+        said.growing = (said.growing or 0) + 1
     end
 end
 
--- 0.8.2: a standing book's top and foot run toward the bookcase's
--- vanishing point: its right corners are moved down or up (a leaning
--- book and a client without vertex offsets keep a plain rectangle).
--- `left`, `floor`: its left foot (pixels from the painting's left and
--- top); `footR`: where its right foot stands.
-function S.Slant(b, left, floor, footR, bw, bh, a)
-    local texes = {}
-    for _, key in ipairs(SLANTED) do texes[#texes + 1] = b[key] end
-    b.slant = S.SlantTextures(texes, left, floor, footR, bw, bh, a == 0) or nil
-end
-
--- 0.8.3: the same for any upright thing on a board (a book, a stack of
--- unfinished books): its foot runs from `floor` to `footR` along the
--- board, its top toward the vanishing point. `on` false (or a client
--- without vertex offsets) keeps a plain rectangle. True when slanted.
-function S.SlantTextures(texes, left, floor, footR, w, h, on)
-    local top, foot = 0, 0
-    if B.canSlant and on then
-        top = S.ToVanish(left, floor - h, floor, w)
-        if top ~= 0 then foot = floor - footR end
-    end
-    if B.canSlant then S.Corners(texes, top, foot) end
-    return top ~= 0 or foot ~= 0
-end
-
--- Stands a book with its left foot at `left`, `floor` (pixels from the
--- painting's left and top). Leaning left by `a`: its top rests on the
--- book before it and its lower left corner on the board (the upright
--- frame is placed round the turned book's middle).
-function S.Stand(b, left, floor, bw, bh, a)
-    if a ~= 0 then
-        local cx = left + bw / 2 * math.cos(a) + bh / 2 * math.sin(a)
-        local cy = floor - (bw / 2 * math.sin(a) + bh / 2 * math.cos(a))
-        b.px = cx - bw / 2
-        b.py = -(cy + bh / 2)
-    else
-        b.px = left
-        b.py = -floor
-    end
-    b.lean = a
-    b:SetAlpha(1)
-    Lift(b, 0)
-end
 
 -- A shelf's name on a strip of parchment hanging from its board (0.8.2:
 -- it was a small brass tag). Click: the close-up of that shelf; right
@@ -626,15 +577,12 @@ local function Plate(i)
         local sh = ns.FindShelf(self.shelfId)
         UI.Tooltip(self, GOLD .. tostring(sh and sh.name or "Shelf") .. "|r")
     end)
-    p:HookScript("OnEnter", function() if S.LightCase then S.LightCase(true) end end)
-    p:HookScript("OnLeave", function() if S.LightCase then S.LightCase(false) end end)
     p:SetScript("OnClick", function(self, button)
         UI.HideTooltip()
         if ResetCursor then pcall(ResetCursor) end
         if not self.shelfId then return end
         if button == "RightButton" or not S.OpenCloseup then S.OpenShelfMenu(self, self.shelfId, nil)
         else
-            if R.Used then R.Used("bookcase") end
             S.OpenCloseup(self.shelfId)
         end
     end)
@@ -804,12 +752,6 @@ function S.Spread(page, pn)
     for _, row in ipairs(spread) do rows[#rows + 1] = row end
 end
 
-function S.TurnTo(n)
-    S.page = n
-    B.Sound("IG_ABILITY_PAGE_TURN")
-    S.Refresh()
-end
-
 -- =========================================================
 -- Draws the bookcase
 -- =========================================================
@@ -865,15 +807,6 @@ function S.Refresh()
         -- (0.8.3: its top runs along the painted board and the strip
         -- narrows toward the vanishing point, as the board's front does)
         local up, down = 0, 0
-        if B.canSlant and S.Vanish() then
-            local pw = p:GetWidth()
-            up = -(board.drop or 0) * H * pw / math.max(1, board[3] * W)
-            local top = (board[2] + (board.tagDy or BC.plate.dy)) * H
-            local t, b = S.ToVanish((board[1] + BC.plate.dx) * W, top, top + h, pw)
-            down = up + (b - t)
-            S.Corners({ p.bg }, up, down)
-            if up ~= 0 then said.tags = said.tags + 1 end
-        end
         -- the words sit on the middle of the slanted strip, and turn with it
         local mid = (up + down) / 2
         p.fs:ClearAllPoints()
@@ -908,19 +841,8 @@ function S.Refresh()
             said.thick = math.max(said.thick, bw)
             local a = (leanLast and k == #row.items) and math.rad(lean.angle) or 0
             S.Dress(b, st, bw, bh, a, said)
-            if B.canSlant and a == 0 and S.Vanish() then
-                -- (its left foot on the board; its right foot follows)
-                local floor = S.BoardY(board, bk.at) * H
-                S.Stand(b, (board[1] + bk.at) * W, floor, bw, bh, a)
-                S.Slant(b, (board[1] + bk.at) * W, floor, S.BoardY(board, bk.at + bk.w) * H, bw, bh, a)
-                -- (turned with the bookcase: a little of its cover shows, UI_BookSide.lua)
-                if S.Side(b, k, (board[1] + bk.at) * W, floor, bw, bh, B.SpineOf(st), b.slant) then said.sides = said.sides + 1 end
-            else
-                S.Side(b, k, 0, 0, bw, bh, nil, false)
-                S.Slant(b, 0, 0, 0, bw, bh, a)
-                S.Stand(b, (board[1] + bk.at) * W, S.BoardY(board, bk.at + bk.w / 2) * H, bw, bh, a)
-            end
-            if b.slant then said.slant = said.slant + 1 end
+            S.Side(b, k, 0, 0, bw, bh, nil, false)
+            S.Stand(b, (board[1] + bk.at) * W, S.BoardY(board, bk.at + bk.w / 2) * H, bw, bh, a)
             b:SetShown(st.id ~= S.away)
         end
     end
@@ -938,31 +860,22 @@ function S.Refresh()
         end
     end
 
-    -- the arrows, only when there is another bookcase
-    if #pages > 1 then
-        local ph = S.pager:GetHeight() or 16
-        S.prevBtn:SetSize(ph * 2, ph)
-        S.nextBtn:SetSize(ph * 2, ph)
-        if S.page > 1 then S.prevBtn:Show() else S.prevBtn:Hide() end
-        if S.page < #pages then S.nextBtn:Show() else S.nextBtn:Hide() end
-        S.pager:Show()
-    else
-        S.pager:Hide()
-    end
-
     -- 0.8.1 fix part 4: one line in the debug log whenever what stands in
     -- the bookcase changes (books, leaning ones, gifts, the titles' type)
-    local line = string.format("bookcase %d of %d: %d books (%d to %d wide), %d unfinished, %d tags, %d leaning%s, %d in perspective%s (%d tags, %d stacks, %d covers showing), %d gift ribbons, wear %d faded/%d caps/%d bookmarks, %d titles stamped%s (%d shortened, %d cut), tag font %s, sorted %s",
+    local line = string.format("bookcase %d of %d: %d books (%d to %d wide), %d unfinished, %d tags, %d leaning%s (%d stacks), %d gift ribbons, wear %d faded/%d caps/%d bookmarks, %d titles stamped%s (%d shortened, %d cut), tag font %s, sorted %s",
         S.page, #pages, nSpine, nSpine > 0 and math.floor(said.thin + 0.5) or 0, math.floor(said.thick + 0.5), nLoose, nPlate, said.lean,
         B.canLean and "" or " (this client can't turn them)",
-        said.slant, B.canSlant and "" or " (no vertex offsets: only smaller)", said.tags, said.stacks, said.sides,
+        said.stacks,
         said.gifts, said.faded, said.caps, said.ribbons,
         said.titled or 0, B.canRotate and "" or " (this client can't turn text: none)", said.shortened or 0, said.cut or 0,
         UI.BookFontRefused(T.nameFace) and "game (IM Fell refused)" or "IM Fell", tostring(ns.Get("shelfSort")))
+    if (said.sealed or 0) + (said.growing or 0) > 0 then
+        line = line .. string.format(", %d volume books sealed, %d growing", said.sealed or 0, said.growing or 0)
+    end
     if line ~= S.lastSaid then
         S.lastSaid = line
         ns.Debug("ui", line)
-        if ns.SelfCheckSeen then ns.SelfCheckSeen("bookcase", string.format("%d books, %d leaning, %d in perspective, %d covers, %d gifts, %d titles stamped (%d shortened, %d cut)", nSpine, said.lean, said.slant, said.sides, said.gifts, said.titled or 0, said.shortened or 0, said.cut or 0)) end
+        if ns.SelfCheckSeen then ns.SelfCheckSeen("bookcase", string.format("%d books, %d leaning, %d gifts, %d titles stamped (%d shortened, %d cut)", nSpine, said.lean, said.gifts, said.titled or 0, said.shortened or 0, said.cut or 0)) end
     end
 
     if #ns.GetStories() == 0 then

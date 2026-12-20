@@ -14,9 +14,9 @@ A small ASCII subset of Cinzel is embedded in StoryViewer.html for story titles.
 
 **Altered:** the bold weight is taken from the variable font as a fixed font, and cut down to the Latin letters the game can show; nothing else is changed.
 
-## EB Garamond and IM FELL English SC (the book's type, 0.8.0)
+## Crimson Pro, Pinyon Script and IM FELL English SC (the book's type)
 
-- **EB Garamond**: https://github.com/octaviopardo/EBGaramond12. Copyright 2017 The EB Garamond Project Authors. Used for the pages of the book (regular and italic).
+- **Crimson Pro**: https://github.com/Fonthausen/CrimsonPro. Copyright 2018 The Crimson Pro Project Authors. Used since 1.4 for the pages of the book, the study's desk journal and the letters (medium, medium italic, semibold and bold). SIL Open Font License 1.1; the license text is beside the fonts in Media/Fonts (OFL-CrimsonPro.txt). Altered: cut down to the Latin letters the game can show; nothing else is changed.
 - **Pinyon Script**: https://github.com/SorkinType/Pinyon. Copyright 2024 The Pinyon Project Authors. Used for signatures, written in ink (1.0.1).
 - **IM FELL English SC**: https://fonts.google.com/specimen/IM+Fell+English+SC. Copyright (c) 2010, Igino Marini. Used for titles in the book.
 - **License**: SIL Open Font License 1.1 (https://openfontlicense.org). The full license texts are next to the fonts in `Media/Fonts`.
@@ -45,17 +45,17 @@ The key in `Media/Book` is our own, made by `Dev/book/make_ui_art.py`.
 
 ## The painted book, chapter emblems and place icons (0.8.0)
 
-The leather covers, the marbled endpaper, the cream paper and the book's icons in `Media/Book`, the chapter emblems in `Media/Emblems` and the place icons in `Media/Icons` were painted for Retold and are part of it. `Dev/book/make_book_paint.py` cuts them from their sheets and sizes them; the black leather is made there from the navy one, and the shadow in the fold and the page edges are drawn by the same script. The bookcase's spines, shelf tags, sort knob and arrows and the key's tag (`Dev/room/make_key_tag.py`) in `Media/Room`, the back covers, cover bindings and scene buttons in `Media/Book`, the party scene pages in `Media/Scene/page_*.png` and the newer place icons were painted for Retold too; `Dev/book/make_bookcase_art.py` cuts and sizes them.
+The leather covers, the marbled endpaper, the cream paper and the book's icons in `Media/Book`, the chapter emblems in `Media/Emblems` and the place icons in `Media/Icons` were painted for Retold and are part of it. `Dev/book/make_book_paint.py` cuts them from their sheets and sizes them; the black leather is made there from the navy one, and the shadow in the fold and the page edges are drawn by the same script. The bookcase's spines, shelf tags, sort knob and arrows in `Media/Shelf`, the back covers, cover bindings and scene buttons in `Media/Book`, the party scene pages in `Media/Scene/page_*.png` and the newer place icons were painted for Retold too; `Dev/book/make_bookcase_art.py` cuts and sizes them.
 
 The frames of the turning page (`Media/Book/turn.png`) are our own, drawn from the book's paper by `Dev/book/make_page_turn.py`.
 
 ## The paper windows (0.8.0)
 
-The ledger open on the desk and the sheet of paper on the desk (`Media/Paper/journal.png`, `runsheet.png`) were painted for Retold and are part of it. `Dev/book/make_paper_art.py` takes their painted lines off and crops them; it also makes the brass button and the scroll grip from the study's brass plate, and draws the ink tick box.
+The ledger open on the desk (`Media/Paper/journal.png`) was painted for Retold and is part of it. `Dev/book/make_paper_art.py` takes its painted lines off and crops it; it also makes the brass button and the scroll grip from the study's brass plate, and draws the ink tick box.
 
 ## The study (0.8.0)
 
-The paintings of the study in `Media/Room` (the room by day and by night, the village outside its window by day, at sunset and at night, dry and in the rain, the fire burning high and low, the candle flames, the sunlight, window light and firelight, the rain and the fog, the book spines, the unfinished books) and the brass pieces (the key, the quill, the wax seal, the ring, the flourish, the guide's arrow) were made for Retold and are part of it. `Dev/room/make_room_art.py` cuts them to the sizes the game wants and cuts the bookcase's front and the hearth's stones out of the room paintings, so books and flames stand inside the room, and lays out the painted frames of the fire, the candles and the rain as sheets the game flips through.
+The study's moving pictures in `Media/FX` (the fire burning high and low, the candle flames, the rain, the fog, the motes, the glow, and the mist and smoke of reading by the fire), the Library's pieces in `Media/Shelf` (the book spines, the bookcase's front, the unfinished books, the shelf tags and the place stamps) and the brass pieces (the quill, the wax seal, the ring, the flourish, the dropdown's arrow) were made for Retold and are part of it. `Dev/room/make_room_art.py` and `Dev/room/make_motion_art.py` cut them to the sizes the game wants and lay out the painted frames of the fire, the candles and the rain as sheets the game flips through.
 
 ## The ink figures and the seal (0.8.0)
 
@@ -64,3 +64,7 @@ The ink drawing of each race (`Media/Shadows/*.png`) was painted for Retold and 
 ## The way map (0.8.0)
 
 The map's old paper, its ink marks and the numbered stop (`Media/Map/`) are drawn by `Dev/map/make_map_art.py` and are part of Retold. Outside dungeons the map shows the game's own map of the zone, read from the game at the time; nothing of it is copied into the addon.
+
+## The study's banners (1.4)
+
+The two faction crests on the study's chimney banners (the lion and the Horde's crest) are Blizzard Entertainment's marks, shown as the player's faction badge. The banners' cloth, the neutral banner and the rest of the study were painted for Retold.

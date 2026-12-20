@@ -73,13 +73,19 @@ local enUS = {
 
     -- ---- a lord, mapped or not ----
     ["lord.plain"] = { need = { "lord" }, lines = {
-        "{Lord} was waiting where the way gave out.",
+        "The way gave out at {lord}.",
         "There was no going on while {lord} stood.",
         "{Lord} held that ground as though nothing had ever taken it.",
         "The way on ran through {lord}, and there was no other.",
         "{Lord} stood waiting ahead.",
         "Next in their path was {lord}.",
+        "No road ran past {lord}.",
+        "Beyond that threshold lay {lord}.",
         "The way forward led straight to {lord}." } },
+    -- a lord the night kept no name for: no name, no verb to agree with one
+    ["lord.nameless"] = { need = { "lord", "nameless" }, lines = {
+        "At the far end of the hall, the fight waited.",
+        "Whatever ruled that chamber held the floor ahead." } },
     ["lord.look"] = { need = { "lord", "look" }, lines = {
         "{Lord} was {look}.",
         "They had known before they came what {lord} was: {look}.",
